@@ -6,7 +6,7 @@ const DAY: i64 = 86_400;
 const ACTIVITY_DAYS: u16 = 730;
 const AMBIENT_DAYS: u16 = 90;
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RetentionCounts {
     pub activity: u64,
     pub moments: u64,
@@ -135,27 +135,27 @@ impl Record {
         activity_days: u16,
         ambient_days: u16,
     ) -> Result<RetentionCounts> {
-        self.expire_with_policy(now, Some((activity_days, ambient_days)))
-    }
-
-    fn expire_with_policy(&self, now: i64, days: Option<(u16, u16)>) -> Result<RetentionCounts> {
         let mut writer = self.writer.lock().unwrap();
-        let transaction =
-            writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let (activity_days, ambient_days) = match days {
-            Some(days) => days,
-            None => retention_days(&transaction)?,
-        };
-        let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
-        delete_entry_dependencies(&transaction, EXPIRED_ACTIVITY, &[&activity])?;
-        let counts = RetentionCounts {
-            activity: delete(&transaction, "entries", EXPIRED_ACTIVITY, activity)?,
-            moments: delete(&transaction, "moments", EXPIRED_MOMENTS, ambient)?,
-            screenshots: delete(&transaction, "screenshots", EXPIRED_SCREENSHOTS, ambient)?,
-        };
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let counts = expire_in_transaction(&transaction, now, activity_days, ambient_days)?;
         transaction.commit()?;
         Ok(counts)
     }
+}
+
+fn expire_in_transaction(
+    transaction: &rusqlite::Transaction<'_>,
+    now: i64,
+    activity_days: u16,
+    ambient_days: u16,
+) -> Result<RetentionCounts> {
+    let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
+    delete_entry_dependencies(transaction, EXPIRED_ACTIVITY, &[&activity])?;
+    Ok(RetentionCounts {
+        activity: delete(transaction, "entries", EXPIRED_ACTIVITY, activity)?,
+        moments: delete(transaction, "moments", EXPIRED_MOMENTS, ambient)?,
+        screenshots: delete(transaction, "screenshots", EXPIRED_SCREENSHOTS, ambient)?,
+    })
 }
 
 fn delete_entry_dependencies(
@@ -231,89 +231,97 @@ fn delete(db: &rusqlite::Connection, table: &str, predicate: &str, cutoff: i64) 
 impl Record {
     /// Freeze one evidence-backed digest per project and day. The caller supplies local-day bounds.
     pub fn day_digests(&self, start: i64, end: i64) -> Result<Vec<i64>> {
-        use std::collections::BTreeMap;
-        use std::fmt::Write;
-
-        if !end
-            .checked_sub(start)
-            .is_some_and(|duration| (1..=93_600).contains(&duration))
-        {
-            return Err(rusqlite::Error::InvalidParameterName(
-                "Invalid digest day bounds".into(),
-            ));
-        }
+        validate_digest_window(start, end)?;
         let mut writer = self.writer.lock().unwrap();
-        let transaction =
-            writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let mut digests: BTreeMap<Option<i64>, String> = BTreeMap::new();
-        {
-            let mut statement = transaction.prepare_cached(
-                "SELECT entries.id, entries.project_id, entries.kind, entries.content, shell_commands.exit_code
-                 FROM entries LEFT JOIN shell_commands ON entries.id = shell_commands.entry_id
-                 WHERE occurred_at >= ?1 AND occurred_at < ?2 AND tombstoned = 0
-                   AND tier = 2 ORDER BY occurred_at, entries.id",
-            )?;
-            let mut rows = statement.query(params![start, end])?;
-            while let Some(row) = rows.next()? {
-                let id = row.get::<_, i64>(0)?;
-                let project = row.get::<_, Option<i64>>(1)?;
-                let kind = row.get::<_, String>(2)?;
-                let bytes = row.get::<_, Vec<u8>>(3)?;
-                let exit = row.get::<_, Option<i32>>(4)?;
-                let digest = digests.entry(project).or_insert_with(|| {
-                    format!("# Day digest\n\nWindow {start}–{end} UTC Unix seconds\n\n")
-                });
-                let text = String::from_utf8_lossy(&bytes);
-                let caption: String = text
-                    .split_whitespace()
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .chars()
-                    .take(240)
-                    .collect();
-                let label = match (kind.as_str(), exit) {
-                    (_, Some(code)) if code != 0 => format!("Failed (exit {code})"),
-                    ("visit" | "read" | "search", _) => "Read or searched".to_string(),
-                    ("commit", _) => "Committed".to_string(),
-                    _ => "Attempted".to_string(),
-                };
-                writeln!(digest, "- [entry:{id}] {label} · {caption}")
-                    .expect("formatting a string");
-            }
-        }
-        let mut ids = Vec::with_capacity(digests.len());
-        for (project, digest) in digests {
-            let source_ref = format!(
-                "{start}:{}",
-                project.map_or_else(|| "unattributed".into(), |id| id.to_string())
-            );
-            let mut hash = Sha256::new();
-            hash.update(b"day-digest\0");
-            hash.update(source_ref.as_bytes());
-            let digest_hash = hash.finalize();
-            let id = transaction.query_row(
-                "INSERT INTO entries (source, source_ref, kind, tier, project_id, occurred_at, content, content_hash)
-                 VALUES ('day-digest', ?1, 'digest', 1, ?2, ?3, ?4, ?5)
-                 ON CONFLICT(source_ref) WHERE source = 'day-digest' DO NOTHING
-                 RETURNING id",
-                params![source_ref, project, start, digest.as_bytes(), digest_hash.as_slice()],
-                |row| row.get(0),
-            ).optional()?;
-            ids.push(match id {
-                Some(id) => id,
-                None => transaction.query_row(
-                    "SELECT id FROM entries WHERE source = 'day-digest' AND source_ref = ?1",
-                    [source_ref],
-                    |row| row.get(0),
-                )?,
-            });
-        }
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let ids = write_day_digests(&transaction, start, end)?;
         transaction.commit()?;
         Ok(ids)
     }
 }
 
-#[derive(Debug, serde::Serialize)]
+fn validate_digest_window(start: i64, end: i64) -> Result<()> {
+    if end.checked_sub(start).is_some_and(|duration| (1..=93_600).contains(&duration)) {
+        return Ok(());
+    }
+    Err(rusqlite::Error::InvalidParameterName("Invalid digest day bounds".into()))
+}
+
+fn write_day_digests(
+    transaction: &rusqlite::Transaction<'_>,
+    start: i64,
+    end: i64,
+) -> Result<Vec<i64>> {
+    use std::collections::BTreeMap;
+    use std::fmt::Write;
+
+    let mut digests: BTreeMap<Option<i64>, String> = BTreeMap::new();
+    {
+        let mut statement = transaction.prepare_cached(
+            "SELECT entries.id, entries.project_id, entries.kind, entries.content, shell_commands.exit_code
+             FROM entries LEFT JOIN shell_commands ON entries.id = shell_commands.entry_id
+             WHERE occurred_at >= ?1 AND occurred_at < ?2 AND tombstoned = 0
+               AND tier = 2 ORDER BY occurred_at, entries.id",
+        )?;
+        let mut rows = statement.query(params![start, end])?;
+        while let Some(row) = rows.next()? {
+            let id = row.get::<_, i64>(0)?;
+            let project = row.get::<_, Option<i64>>(1)?;
+            let kind = row.get::<_, String>(2)?;
+            let bytes = row.get::<_, Vec<u8>>(3)?;
+            let exit = row.get::<_, Option<i32>>(4)?;
+            let digest = digests.entry(project).or_insert_with(|| {
+                format!("# Day digest\n\nWindow {start}–{end} UTC Unix seconds\n\n")
+            });
+            let text = String::from_utf8_lossy(&bytes);
+            let caption: String = text
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(240)
+                .collect();
+            let label = match (kind.as_str(), exit) {
+                (_, Some(code)) if code != 0 => format!("Failed (exit {code})"),
+                ("visit" | "read" | "search", _) => "Read or searched".to_string(),
+                ("commit", _) => "Committed".to_string(),
+                _ => "Attempted".to_string(),
+            };
+            writeln!(digest, "- [entry:{id}] {label} · {caption}")
+                .expect("formatting a string");
+        }
+    }
+    let mut ids = Vec::with_capacity(digests.len());
+    for (project, digest) in digests {
+        let source_ref = format!(
+            "{start}:{}",
+            project.map_or_else(|| "unattributed".into(), |id| id.to_string())
+        );
+        let mut hash = Sha256::new();
+        hash.update(b"day-digest\0");
+        hash.update(source_ref.as_bytes());
+        let digest_hash = hash.finalize();
+        let id = transaction.query_row(
+            "INSERT INTO entries (source, source_ref, kind, tier, project_id, occurred_at, content, content_hash)
+             VALUES ('day-digest', ?1, 'digest', 1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(source_ref) WHERE source = 'day-digest' DO NOTHING
+             RETURNING id",
+            params![source_ref, project, start, digest.as_bytes(), digest_hash.as_slice()],
+            |row| row.get(0),
+        ).optional()?;
+        ids.push(match id {
+            Some(id) => id,
+            None => transaction.query_row(
+                "SELECT id FROM entries WHERE source = 'day-digest' AND source_ref = ?1",
+                [source_ref],
+                |row| row.get(0),
+            )?,
+        });
+    }
+    Ok(ids)
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub struct MaintenanceReport {
     pub digest_ids: Vec<i64>,
     pub expired: RetentionCounts,
@@ -331,12 +339,31 @@ impl Record {
                 "Maintenance time precedes the digest window".into(),
             ));
         }
-        let digest_ids = self.day_digests(yesterday_start, today_start)?;
-        let expired = self.expire_with_policy(now, None)?;
-        Ok(MaintenanceReport {
-            digest_ids,
-            expired,
-        })
+        validate_digest_window(yesterday_start, today_start)?;
+        let mut writer = self.writer.lock().unwrap();
+        let transaction = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let previous = transaction.query_row(
+            "SELECT report FROM maintenance_runs WHERE day_start = ?1",
+            [today_start],
+            |row| row.get::<_, String>(0),
+        ).optional()?;
+        if let Some(previous) = previous {
+            return serde_json::from_str(&previous).map_err(|error|
+                rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(error))
+            );
+        }
+        let digest_ids = write_day_digests(&transaction, yesterday_start, today_start)?;
+        let (activity_days, ambient_days) = retention_days(&transaction)?;
+        let expired = expire_in_transaction(&transaction, now, activity_days, ambient_days)?;
+        let report = MaintenanceReport { digest_ids, expired };
+        let json = serde_json::to_string(&report)
+            .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
+        transaction.execute(
+            "INSERT INTO maintenance_runs (day_start, completed_at, report) VALUES (?1, ?2, ?3)",
+            params![today_start, now, json],
+        )?;
+        transaction.commit()?;
+        Ok(report)
     }
 }
 
@@ -369,8 +396,18 @@ impl Record {
             .as_str()
             .ok_or("Expected a retention action")?;
         if action == "read" {
-            let (activity, ambient) = self.read(retention_days)?;
-            return Ok(json!({"activity_days": activity, "ambient_days": ambient}));
+            let (activity, ambient, last_run) = self.read(|db| {
+                let (activity, ambient) = retention_days(db)?;
+                let report = db.query_row(
+                    "SELECT json_object('completed_at', completed_at, 'expired', json_extract(report, '$.expired'))
+                     FROM maintenance_runs ORDER BY completed_at DESC LIMIT 1",
+                    [],
+                    |row| row.get::<_, String>(0),
+                ).optional()?;
+                Ok((activity, ambient, report))
+            })?;
+            let last_run = last_run.as_deref().map(serde_json::from_str::<serde_json::Value>).transpose()?;
+            return Ok(json!({"activity_days": activity, "ambient_days": ambient, "last_run": last_run}));
         }
         if !matches!(action, "preview" | "apply") {
             return Err("Expected read, preview or apply".into());

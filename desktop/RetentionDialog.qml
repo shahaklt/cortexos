@@ -14,6 +14,7 @@ Dialog {
     property bool busy: false
     property bool loaded: false
     property var preview: null
+    property var lastRun: null
     property string status: ""
 
     function send(action) {
@@ -43,6 +44,8 @@ Dialog {
             } else {
                 activity.value = result.activity_days
                 ambient.value = result.ambient_days
+                if (action === "read")
+                    retention.lastRun = result.last_run
                 retention.loaded = true
                 retention.preview = null
                 if (action === "apply")
@@ -90,6 +93,20 @@ Dialog {
             }
         }
 
+        Label {
+            Layout.fillWidth: true
+            visible: retention.loaded
+            wrapMode: Text.Wrap
+            text: {
+                if (!retention.lastRun)
+                    return qsTr("No scheduled expiry has run yet.")
+                const counts = retention.lastRun.expired
+                const date = new Date(retention.lastRun.completed_at * 1000)
+                return qsTr("Last expiry: %1\n%2 activity entries · %3 moments · %4 screenshots")
+                    .arg(Qt.formatDateTime(date, Qt.locale().dateTimeFormat(Locale.ShortFormat)))
+                    .arg(counts.activity).arg(counts.moments).arg(counts.screenshots)
+            }
+        }
         Label {
             Layout.fillWidth: true
             visible: retention.preview !== null

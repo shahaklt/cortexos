@@ -1,0 +1,9 @@
+[Unit]
+Description=Schedule nightly corpusbrain record maintenance
+
+[Timer]
+OnCalendar=*-*-* 04:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

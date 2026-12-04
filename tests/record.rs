@@ -518,6 +518,45 @@ fn promotion_keeps_old_activity_out_of_retention_preview() {
 }
 
 #[test]
+fn daily_maintenance_commits_digest_expiry_and_report_together() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let today = 731 * 86_400;
+    let yesterday = today - 86_400;
+    record
+        .import(&[
+            entry("recent evidence fixture", Tier::Activity, yesterday + 1),
+            entry("obsolete fixture", Tier::Activity, 1),
+        ])
+        .unwrap();
+    let db = Connection::open(fixture.path()).unwrap();
+    db.execute_batch(
+        "INSERT INTO moments(start, end, dominant_app, dominant_title, titles_json, screenshot_ids, keystrokes, idle_seconds)
+         VALUES (0, 300, 'fixture', 'fixture', '[]', '[]', 0, 0);
+         CREATE TRIGGER fail_maintenance BEFORE INSERT ON maintenance_runs
+         BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+    )
+    .unwrap();
+    assert!(record.daily_maintenance(yesterday, today, today).is_err());
+    assert_eq!(record.search("obsolete", 10).unwrap().len(), 1);
+    assert!(record.moment_at(100).unwrap().is_some());
+    assert!(record.search("digest", 10).unwrap().is_empty());
+    db.execute_batch("DROP TRIGGER fail_maintenance").unwrap();
+
+    let report = record.daily_maintenance(yesterday, today, today).unwrap();
+    assert_eq!(report.digest_ids.len(), 1);
+    assert_eq!(report.expired.activity, 1);
+    assert_eq!(report.expired.moments, 1);
+    assert!(record.search("obsolete", 10).unwrap().is_empty());
+    assert!(record.moment_at(100).unwrap().is_none());
+    drop(record);
+    let reopened = Record::open(&fixture.path()).unwrap();
+    let repeated = reopened.daily_maintenance(yesterday, today, today + 60).unwrap();
+    assert_eq!(repeated.digest_ids, report.digest_ids);
+    assert_eq!(repeated.expired, report.expired);
+}
+
+#[test]
 fn expiry_preserves_promoted_content_and_matches_preview() {
     let fixture = Fixture::new();
     let record = Record::open(&fixture.path()).unwrap();

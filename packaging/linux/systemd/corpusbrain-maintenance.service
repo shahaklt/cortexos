@@ -1,0 +1,6 @@
+[Unit]
+Description=Write corpusbrain digests and expire old activity
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/corpusbrain/corpusbrain-maintenance /usr/bin/corpusbrain

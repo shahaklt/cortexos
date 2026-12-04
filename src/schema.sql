@@ -86,6 +86,11 @@ CREATE VIEW IF NOT EXISTS effective_entry_tags AS
     WHERE d.kind = 'tag' AND d.accepted = 1;
 CREATE TABLE IF NOT EXISTS spaces (id INTEGER PRIMARY KEY, name TEXT NOT NULL, view TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS maintenance_runs (
+    day_start INTEGER PRIMARY KEY,
+    completed_at INTEGER NOT NULL,
+    report TEXT NOT NULL CHECK (json_valid(report))
+);
 CREATE TABLE IF NOT EXISTS source_tiers (
     source TEXT NOT NULL,
     project_id INTEGER REFERENCES projects(id),

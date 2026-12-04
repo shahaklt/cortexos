@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+backend=${1:-/usr/bin/corpusbrain}
+database=${2:---default-record}
+today=$(date +%F)
+yesterday=$(date --date="$today 12:00 yesterday" +%F)
+start=$(date --date="$yesterday 00:00" +%s)
+end=$(date --date="$today 00:00" +%s)
+now=$(date +%s)
+
+exec "$backend" "$database" --daily-maintenance "$start" "$end" "$now"
