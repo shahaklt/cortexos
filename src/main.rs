@@ -180,7 +180,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&domains)?);
             return Ok(());
         }
-        if query == "--day-ribbon" || query == "--spine-rungs" {
+        if query == "--day-ribbon" || query == "--spine-rungs" || query == "--day-digests" {
             let mut bounds = arguments.map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"));
             let start = bounds
                 .next()
@@ -195,6 +195,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             let output = if query == "--spine-rungs" {
                 serde_json::to_string(&record.spine_rungs(start, end)?)?
+            } else if query == "--day-digests" {
+                serde_json::to_string(&record.day_digests(start, end)?)?
             } else {
                 serde_json::to_string(&record.day_ribbon(start, end)?)?
             };
@@ -282,6 +284,37 @@ fn main() -> Result<(), Box<dyn Error>> {
                     println!("Captured {count} moments");
                 }
             }
+        }
+        if query == "--promote" || query == "--promote-moment" || query == "--retention-preview" {
+            let values = arguments
+                .map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let output = match (query.to_str(), values.as_slice()) {
+                (Some("--promote"), [id]) => serde_json::json!({
+                    "promoted": record.promote_entry(id.parse()?)?
+                }),
+                (Some("--promote-moment"), [time]) => serde_json::json!({
+                    "entry_id": record.promote_moment(time.parse()?)?
+                }),
+                (Some("--retention-preview"), [time, activity, ambient]) =>
+                    serde_json::to_value(record.retention_preview(time.parse()?, activity.parse()?, ambient.parse()?)?)?,
+                _ => return Err("Expected --promote <id> or --retention-preview <unix-time> <activity-days> <ambient-days>".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
+        if query == "--daily-maintenance" {
+            let values = arguments
+                .map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [start, end, now] = values.as_slice() else {
+                return Err(
+                    "Expected --daily-maintenance <yesterday-start> <today-start> <now>".into(),
+                );
+            };
+            let report = record.daily_maintenance(start.parse()?, end.parse()?, now.parse()?)?;
+            println!("{}", serde_json::to_string(&report)?);
+            return Ok(());
         }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");

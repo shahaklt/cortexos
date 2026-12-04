@@ -489,3 +489,129 @@ fn spine_rungs_group_activity_and_include_screenshot_only_minutes() {
         (3720, 0, false, true)
     );
 }
+
+#[test]
+fn promotion_keeps_old_activity_out_of_retention_preview() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let ids = record
+        .import(&[
+            entry("pin this fixture", Tier::Activity, 100),
+            entry("expire this fixture", Tier::Activity, 100),
+            entry("authored fixture", Tier::Authored, 100),
+        ])
+        .unwrap();
+    let now = 731 * 86_400;
+    assert_eq!(record.retention_preview(now, 730, 90).unwrap().activity, 2);
+    assert!(record.promote_entry(ids[0]).unwrap());
+    assert!(!record.promote_entry(ids[0]).unwrap());
+    assert_eq!(record.retention_preview(now, 730, 90).unwrap().activity, 1);
+    assert_eq!(record.search("pin", 10).unwrap(), [ids[0]]);
+}
+
+#[test]
+fn expiry_preserves_promoted_content_and_matches_preview() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let ids = record
+        .import(&[
+            entry("preserved fixture", Tier::Activity, 100),
+            entry("expired fixture", Tier::Activity, 100),
+        ])
+        .unwrap();
+    assert!(record.promote_entry(ids[0]).unwrap());
+    let db = Connection::open(fixture.path()).unwrap();
+    db.execute("INSERT INTO entry_versions(entry_id, content, editor) VALUES (?1, X'65787069726564', 'fixture')", [ids[1]]).unwrap();
+    db.execute("INSERT INTO links(from_entry, to_entry, kind, score, source) VALUES (?1, ?2, 'user', 1, 'fixture')", [ids[0], ids[1]]).unwrap();
+    db.execute_batch(
+        "INSERT INTO screenshots(id, occurred_at, mime, image, ocr_text) VALUES (1, 100, 'image/png', X'00', '');
+         INSERT INTO moments(start, end, dominant_app, dominant_title, titles_json, screenshot_ids, keystrokes, idle_seconds)
+         VALUES (0, 300, 'fixture', 'fixture', '[]', '[1]', 0, 0);",
+    ).unwrap();
+
+    let now = 731 * 86_400;
+    let preview = record.retention_preview(now, 730, 90).unwrap();
+    assert_eq!(
+        (preview.activity, preview.moments, preview.screenshots),
+        (1, 1, 1)
+    );
+    assert_eq!(record.expire(now, 730, 90).unwrap(), preview);
+    assert_eq!(record.expire(now, 730, 90).unwrap().activity, 0);
+    assert_eq!(record.search("preserved", 10).unwrap(), [ids[0]]);
+    assert!(record.search("expired", 10).unwrap().is_empty());
+    assert!(record.moment_at(100).unwrap().is_none());
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM links", [], |row| row.get::<_, u64>(0))
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn promoted_moment_is_idempotent_and_preserves_its_screenshot() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let db = Connection::open(fixture.path()).unwrap();
+    db.execute_batch(
+        "INSERT INTO screenshots(id, occurred_at, mime, image, ocr_text) VALUES (1, 100, 'image/png', X'00', '');
+         INSERT INTO moments(start, end, dominant_app, dominant_title, titles_json, screenshot_ids, keystrokes, idle_seconds)
+         VALUES (0, 300, 'editor', 'harbour notebook', '[]', '[1]', 0, 0);",
+    ).unwrap();
+    let id = record.promote_moment(100).unwrap().unwrap();
+    assert_eq!(record.promote_moment(299).unwrap(), Some(id));
+    assert_eq!(
+        record.moment_at(299).unwrap().unwrap().promoted_entry_id,
+        Some(id)
+    );
+    assert_eq!(record.promote_moment(300).unwrap(), None);
+    let preview = record.retention_preview(731 * 86400, 730, 90).unwrap();
+    assert_eq!((preview.moments, preview.screenshots), (1, 0));
+    assert_eq!(record.expire(731 * 86400, 730, 90).unwrap(), preview);
+    assert_eq!(record.promote_moment(100).unwrap(), Some(id));
+    assert_eq!(record.search("harbour", 10).unwrap(), [id]);
+    assert_eq!(
+        db.query_row(
+            "SELECT screenshot_id FROM entry_screenshots WHERE entry_id = ?1",
+            [id],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn day_digest_keeps_evidence_and_is_stable_on_retry() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let events = record
+        .import(&[
+            entry("cargo test thesis", Tier::Activity, 100),
+            entry("authored outlines", Tier::Authored, 100),
+        ])
+        .unwrap();
+    let db = Connection::open(fixture.path()).unwrap();
+    db.execute(
+        "INSERT INTO shell_commands(entry_id, exit_code) VALUES (?1, 101)",
+        [events[0]],
+    )
+    .unwrap();
+    let ids = record.day_digests(0, 86400).unwrap();
+    assert_eq!(ids.len(), 1);
+    assert_eq!(record.day_digests(0, 86400).unwrap(), ids);
+    assert_eq!(record.search("digest", 10).unwrap(), ids);
+    record.expire(731 * 86400, 730, 90).unwrap();
+    let (text, tier) = db
+        .query_row(
+            "SELECT cast(content AS TEXT), tier FROM entries WHERE id = ?1",
+            [ids[0]],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .unwrap();
+    assert_eq!(tier, 1);
+    assert!(text.contains(&format!(
+        "[entry:{}] Failed (exit 101) · cargo test thesis",
+        events[0]
+    )));
+    assert!(!text.contains("authored outlines"));
+}

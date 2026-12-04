@@ -180,6 +180,7 @@ pub struct MomentCard {
     pub keystrokes: u32,
     pub idle_seconds: u16,
     pub project_id: Option<i64>,
+    pub promoted_entry_id: Option<i64>,
 }
 
 impl Record {
@@ -192,8 +193,9 @@ impl Record {
         self.read(|connection| {
             connection.query_row(
                 "SELECT start, end, dominant_app, dominant_title, titles_json, clipboard_digest IS NOT NULL,
-                        screenshot_ids, keystrokes, idle_seconds, project_id
-                 FROM moments WHERE start = ?1",
+                        screenshot_ids, keystrokes, idle_seconds, project_id, moment_promotions.entry_id
+                 FROM moments LEFT JOIN moment_promotions ON moment_promotions.moment_start = moments.start
+                 WHERE start = ?1",
                 [start],
                 |row| Ok(MomentCard {
                     start: row.get(0)?,
@@ -208,6 +210,7 @@ impl Record {
                     keystrokes: row.get(7)?,
                     idle_seconds: row.get(8)?,
                     project_id: row.get(9)?,
+                    promoted_entry_id: row.get(10)?,
                 }),
             ).optional()
         })

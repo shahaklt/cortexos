@@ -7,6 +7,7 @@ mod clipboard_capture;
 pub mod file_capture;
 #[cfg(target_os = "linux")]
 pub mod git_capture;
+pub mod lifecycle;
 #[cfg(target_os = "linux")]
 pub mod screenshot_capture;
 use rusqlite::{Connection, OpenFlags, Result, params};

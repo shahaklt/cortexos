@@ -12,15 +12,21 @@ TestCase {
     QtObject {
         id: backend
         property real requested: -1
+        property real pinRequested: -1
         signal ribbonReady(var data)
         signal momentReady(real timestamp, var data)
         signal queryFailed(string message)
+        signal momentPinned(real timestamp, bool success)
 
         function day(offset) {
             ribbonReady([
                 { start: 3600, authored: 1, activity: 2, ambient: 0, failures: 0, screenshots: 0 },
                 { start: 7200, authored: 0, activity: 1, ambient: 1, failures: 1, screenshots: 1 }
             ])
+        }
+
+        function pinMoment(timestamp) {
+            pinRequested = timestamp
         }
 
         function moment(timestamp) {
@@ -62,4 +68,28 @@ TestCase {
         compare(window.currentMoment, null)
         testCase.parent = originalParent
     }
+    function test_pinMoment() {
+        const window = createTemporaryObject(ribbonWindow, testCase)
+        verify(window)
+        const pin = findChild(window, "pinMoment")
+        verify(pin)
+        window.selectMoment(3600)
+        const card = {
+            dominant_title: "Generated fixture",
+            idle_seconds: 0,
+            screenshot_ids: [],
+            promoted_entry_id: null
+        }
+        backend.momentReady(3600, card)
+        verify(pin.enabled)
+        mouseClick(pin)
+        compare(backend.pinRequested, 3600)
+        verify(!pin.enabled)
+        backend.momentPinned(3600, true)
+        card.promoted_entry_id = 7
+        backend.momentReady(3600, card)
+        compare(pin.text, "Pinned")
+        verify(!pin.enabled)
+    }
+
 }

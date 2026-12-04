@@ -20,6 +20,7 @@ ApplicationWindow {
     property var currentMoment: null
     property real selected: -1
     property bool loadingMoment: false
+    property bool pinPending: false
     property string error: ""
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
@@ -71,6 +72,15 @@ ApplicationWindow {
                 window.currentMoment = data
                 window.loadingMoment = false
             }
+        }
+        function onMomentPinned(timestamp, success) {
+            window.pinPending = false
+            if (timestamp !== window.selected)
+                return
+            if (success)
+                recordBackend.moment(timestamp)
+            else
+                window.error = qsTr("Could not pin the moment.")
         }
         function onQueryFailed(message) {
             window.error = message
@@ -140,6 +150,17 @@ ApplicationWindow {
                     visible: Boolean(window.currentMoment)
                     text: window.currentMoment ? qsTr("%1 idle seconds · %2 screenshots")
                         .arg(window.currentMoment.idle_seconds).arg(window.currentMoment.screenshot_ids.length) : ""
+                }
+                Button {
+                    objectName: "pinMoment"
+                    visible: Boolean(window.currentMoment)
+                    enabled: !window.pinPending && window.currentMoment && !window.currentMoment.promoted_entry_id
+                    text: window.currentMoment && window.currentMoment.promoted_entry_id
+                        ? qsTr("Pinned") : qsTr("Pin moment")
+                    onClicked: {
+                        window.pinPending = true
+                        recordBackend.pinMoment(window.selected)
+                    }
                 }
             }
         }

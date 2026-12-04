@@ -1,12 +1,15 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QJsonParseError>
 #include <QJsonValue>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QVariant>
+#include <QTimer>
+#include <QDebug>
 
 class RecordBackend final : public QObject
 {
@@ -14,7 +17,11 @@ class RecordBackend final : public QObject
 
 public:
     RecordBackend(QString executable, QString database)
-        : executable(std::move(executable)), database(std::move(database)) {}
+        : executable(std::move(executable)), database(std::move(database)) {
+        connect(&maintenanceTimer, &QTimer::timeout, this, &RecordBackend::maintain);
+        maintenanceTimer.start(60000);
+        QTimer::singleShot(0, this, &RecordBackend::maintain);
+    }
 
     Q_INVOKABLE void day(int offset) {
         const auto date = QDate::currentDate().addDays(offset);
@@ -27,12 +34,61 @@ public:
         run({"--moment-at", QString::number(qint64(timestamp))}, true, qint64(timestamp));
     }
 
+    Q_INVOKABLE void pinMoment(double timestamp) {
+        if (pinProcess.state() != QProcess::NotRunning)
+            return;
+        pinProcess.disconnect(this);
+        const auto time = qint64(timestamp);
+        connect(&pinProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this, time](int code, QProcess::ExitStatus status) {
+            const auto result = QJsonDocument::fromJson(pinProcess.readAllStandardOutput()).object();
+            const bool pinned = code == 0 && status == QProcess::NormalExit &&
+                result.value(QStringLiteral("entry_id")).isDouble();
+            emit momentPinned(time, pinned);
+        });
+        connect(&pinProcess, &QProcess::errorOccurred, this, [this, time](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit momentPinned(time, false);
+        });
+        pinProcess.start(executable, {database, "--promote-moment", QString::number(time)});
+    }
+
 signals:
     void ribbonReady(const QVariantList &hours);
     void momentReady(qint64 timestamp, const QVariant &moment);
+    void momentPinned(qint64 timestamp, bool success);
     void queryFailed(const QString &message);
 
 private:
+    void maintain() {
+        const auto now = QDateTime::currentDateTime();
+        const auto today = now.date();
+        if (now.time() < QTime(4, 0) || completedMaintenance == today ||
+            maintenanceProcess.state() != QProcess::NotRunning)
+            return;
+
+        maintenanceProcess.disconnect(this);
+        connect(&maintenanceProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this, today](int code, QProcess::ExitStatus status) {
+            if (code == 0 && status == QProcess::NormalExit) {
+                completedMaintenance = today;
+                qInfo().noquote() << maintenanceProcess.readAllStandardOutput().trimmed();
+            } else {
+                qWarning().noquote() << maintenanceProcess.readAllStandardError().trimmed();
+            }
+        });
+        connect(&maintenanceProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                qWarning().noquote() << maintenanceProcess.errorString();
+        });
+        maintenanceProcess.start(executable, {
+            database, "--daily-maintenance",
+            QString::number(today.addDays(-1).startOfDay().toSecsSinceEpoch()),
+            QString::number(today.startOfDay().toSecsSinceEpoch()),
+            QString::number(now.toSecsSinceEpoch()),
+        });
+    }
+
     void run(QStringList arguments, bool moment, qint64 timestamp = 0) {
         QProcess *&active = moment ? momentProcess : dayProcess;
         if (active) {
@@ -84,6 +140,10 @@ private:
 
     QString executable;
     QString database;
+    QTimer maintenanceTimer;
+    QProcess maintenanceProcess;
+    QProcess pinProcess;
+    QDate completedMaintenance;
     QProcess *dayProcess = nullptr;
     QProcess *momentProcess = nullptr;
 };

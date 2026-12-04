@@ -146,3 +146,13 @@ test('renders an empty local day ribbon as hourly bins', () => {
   expect(hours).toHaveLength(23);
   expect(hours[22]).toEqual({ start: 79200, authored: 0, activity: 0, ambient: 0, failures: 0, screenshots: 0 });
 });
+
+test('daily maintenance reports digest IDs and expiry counts', () => {
+  const database = join(directory, 'record.db');
+  const output = execFileSync('./target/debug/corpusbrain',
+    [database, '--daily-maintenance', '0', '86400', '100800'], { encoding: 'utf8' });
+  expect(JSON.parse(output)).toEqual({
+    digest_ids: [],
+    expired: { activity: 0, moments: 0, screenshots: 0 },
+  });
+});

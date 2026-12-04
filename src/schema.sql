@@ -138,3 +138,17 @@ CREATE TABLE IF NOT EXISTS screenshots (
     ocr_text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS screenshots_time ON screenshots(occurred_at);
+
+CREATE TABLE IF NOT EXISTS moment_promotions (
+    moment_start INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL UNIQUE REFERENCES entries(id)
+);
+CREATE TABLE IF NOT EXISTS entry_screenshots (
+    entry_id INTEGER NOT NULL REFERENCES entries(id),
+    screenshot_id INTEGER NOT NULL REFERENCES screenshots(id),
+    PRIMARY KEY(entry_id, screenshot_id)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS entry_screenshots_image ON entry_screenshots(screenshot_id);
+
+CREATE UNIQUE INDEX IF NOT EXISTS daily_digest_identity
+ON entries (source_ref) WHERE source = 'day-digest';
