@@ -17,6 +17,9 @@
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
+#ifdef Q_OS_LINUX
+#include "platform/portalhotkey.h"
+#endif
 #include <QDebug>
 
 class RecordBackend final : public QObject
@@ -475,21 +478,36 @@ int main(int argc, char *argv[])
     if (engine.rootObjects().isEmpty())
         return 1;
     DailyHotkey hotkey;
+#ifdef Q_OS_LINUX
+    PortalHotkey portalHotkey;
+#endif
     auto *window = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+    const auto activateDaily = [&] {
+        if (window) {
+            if (window->visibility() == QWindow::Minimized)
+                window->showNormal();
+            window->raise();
+            window->requestActivate();
+        }
+        emit backend.globalDailyShortcutPressed();
+    };
     QObject::connect(&backend, &RecordBackend::vaultChanged, &backend, [&] {
+#ifdef Q_OS_LINUX
+        if (QGuiApplication::platformName().startsWith(QStringLiteral("wayland"))) {
+            if (backend.vaultPath().isEmpty())
+                portalHotkey.stop();
+            else
+                portalHotkey.start(activateDaily, [&](bool registered) {
+                    backend.setGlobalDailyShortcut(registered);
+                });
+            return;
+        }
+#endif
         if (backend.vaultPath().isEmpty()) {
             hotkey.stop();
             backend.setGlobalDailyShortcut(false);
         } else {
-            backend.setGlobalDailyShortcut(hotkey.start([&] {
-                if (window) {
-                    if (window->visibility() == QWindow::Minimized)
-                        window->showNormal();
-                    window->raise();
-                    window->requestActivate();
-                }
-                emit backend.globalDailyShortcutPressed();
-            }));
+            backend.setGlobalDailyShortcut(hotkey.start(activateDaily));
         }
     });
     return app.exec();

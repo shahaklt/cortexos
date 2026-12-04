@@ -65,7 +65,7 @@ ApplicationWindow {
             }
             Label {
                 visible: recordBackend.vaultPath.length > 0
-                text: recordBackend.globalDailyShortcut ? qsTr("Ctrl+Alt+D from any app")
+                text: recordBackend.globalDailyShortcut ? qsTr("Global daily-note shortcut enabled")
                     : qsTr("Ctrl+Alt+D works inside corpusbrain")
             }
         }
