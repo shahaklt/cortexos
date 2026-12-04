@@ -8,9 +8,15 @@ Dialog {
     title: qsTr("Search record")
     anchors.centerIn: parent
     width: Math.min(680, parent.width - 48)
-    height: Math.min(495, parent.height - 48)
+    height: Math.min(496, parent.height - 48)
     modal: true
     closePolicy: Popup.CloseOnEscape
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     signal tableRequested()
     signal dayRequested(string date)
@@ -125,10 +131,11 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         TextField {
             id: input
             Layout.fillWidth: true
-            placeholderText: qsTr("Search entries, folders, and tags")
+            placeholderText: qsTr("Search")
             Accessible.name: qsTr("Search entries, folders, and tags")
             maximumLength: 256
             onTextChanged: {
@@ -147,6 +154,9 @@ Dialog {
         Label {
             Layout.fillWidth: true
             visible: text.length > 0
+            color: "#a3a3a3"
+            font.family: "Ubuntu Mono"
+            font.pixelSize: 12
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             text: search.message || (input.text.startsWith("/") ?
@@ -157,6 +167,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
+            spacing: 4
             model: search.rows
             ScrollBar.vertical: ScrollBar {}
             delegate: ItemDelegate {
@@ -164,12 +175,21 @@ Dialog {
                 required property var modelData
                 required property int index
                 width: list.width - 12
+                implicitHeight: 36
                 highlighted: index === list.currentIndex
                 text: qsTr("%1 · %2").arg(modelData.kind || modelData.type).arg(modelData.label)
+                background: Rectangle {
+                    radius: 6
+                    color: searchRow.highlighted ? "#ffffff"
+                        : searchRow.hovered ? "#141414" : "transparent"
+                }
                 contentItem: Label {
                     text: searchRow.text
+                    font.pixelSize: 13
+                    color: searchRow.highlighted ? "#000000" : "#ffffff"
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
+                    verticalAlignment: Text.AlignVCenter
                 }
                 onClicked: search.choose(modelData)
             }

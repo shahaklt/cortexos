@@ -8,9 +8,15 @@ Dialog {
     title: qsTr("Numbers")
     anchors.centerIn: parent
     width: Math.min(840, parent.width - 48)
-    height: Math.min(650, parent.height - 48)
+    height: Math.min(648, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property var report: null
     property bool loading: false
@@ -44,7 +50,9 @@ Dialog {
         required property string title
         required property var records
         Label {
-            font.weight: Font.DemiBold
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            color: "#a3a3a3"
             text: breakdown.title
         }
         ListView {
@@ -58,22 +66,28 @@ Dialog {
             delegate: Rectangle {
                 id: line
                 required property var modelData
-                width: list.width - 10
-                height: 45
-                radius: 4
-                color: "#202735"
+                width: list.width - 12
+                height: 48
+                radius: 6
+                color: "#000000"
+                border.width: 1
+                border.color: "#262626"
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: 6
-                    spacing: 1
+                    anchors.margins: 8
+                    spacing: 2
                     Label {
                         Layout.fillWidth: true
+                        color: "#ffffff"
+                        font.pixelSize: 13
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: line.modelData.label
                     }
                     Label {
-                        color: "#bdc9d9"
+                        color: "#a3a3a3"
+                        font.family: "Ubuntu Mono"
+                        font.pixelSize: 12
                         text: qsTr("%1 authored · %2 activity · %3 words")
                             .arg(line.modelData.counts.authored)
                             .arg(line.modelData.counts.activity)
@@ -84,6 +98,7 @@ Dialog {
             Label {
                 anchors.centerIn: parent
                 visible: !list.count
+                color: "#737373"
                 text: qsTr("No entries")
             }
         }
@@ -93,6 +108,7 @@ Dialog {
         spacing: 12
         RowLayout {
             Layout.fillWidth: true
+            spacing: 12
             visible: !!numbers.report
             Repeater {
                 model: numbers.report ? [
@@ -105,19 +121,25 @@ Dialog {
                     id: total
                     required property var modelData
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 73
-                    color: "#202735"
-                    radius: 6
+                    Layout.preferredHeight: 76
+                    color: "#000000"
+                    border.width: 1
+                    border.color: "#262626"
+                    radius: 8
                     ColumnLayout {
                         anchors.fill: parent
-                        anchors.margins: 10
+                        anchors.margins: 12
+                        spacing: 4
                         Label {
-                            color: "#bdc9d9"
+                            color: "#a3a3a3"
+                            font.pixelSize: 12
                             text: total.modelData.label
                         }
                         Label {
-                            font.pixelSize: 23
-                            font.weight: Font.DemiBold
+                            color: "#ffffff"
+                            font.family: "Ubuntu Mono"
+                            font.pixelSize: 24
+                            font.weight: Font.Medium
                             text: Number(total.modelData.value).toLocaleString(Qt.locale(), "f", 0)
                         }
                     }
@@ -128,10 +150,10 @@ Dialog {
         RowLayout {
             Layout.fillWidth: true
             visible: !!numbers.report
-            Label { text: qsTr("Daily growth · Last 30 days (UTC)"); font.weight: Font.DemiBold }
+            Label { text: qsTr("Daily growth · Last 30 days (UTC)"); font.pixelSize: 13; font.weight: Font.Medium; color: "#ffffff" }
             Item { Layout.fillWidth: true }
-            Label { text: qsTr("Authored"); color: "#91e1ce" }
-            Label { text: qsTr("Activity"); color: "#bfaef4" }
+            Label { text: qsTr("Authored"); color: "#91e1ce"; font.pixelSize: 12 }
+            Label { text: qsTr("Activity"); color: "#bfaef4"; font.pixelSize: 12 }
         }
         Canvas {
             id: chart
@@ -177,7 +199,7 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             visible: !!numbers.report
-            spacing: 14
+            spacing: 16
             Breakdown {
                 Layout.fillWidth: true
                 Layout.fillHeight: true

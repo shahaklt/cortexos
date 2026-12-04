@@ -7,9 +7,15 @@ Dialog {
     title: qsTr("Hosted evidence lookup")
     anchors.centerIn: parent
     width: Math.min(720, parent.width - 48)
-    height: Math.min(690, parent.height - 48)
+    height: Math.min(688, parent.height - 48)
     modal: true
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property bool busy: false
     property var preview: null
@@ -56,8 +62,10 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         RowLayout {
             Layout.fillWidth: true
+            spacing: 8
             TextField {
                 id: modelName
                 Layout.fillWidth: true

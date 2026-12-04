@@ -26,29 +26,33 @@ Pane {
     }
 
     visible: step >= 0
-    padding: 12
+    padding: 16
     background: Rectangle {
-        radius: 6
-        color: "#1a202c"
-        border.color: "#354051"
+        radius: 8
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
     }
 
     contentItem: ColumnLayout {
-        spacing: 7
+        spacing: 8
         Label {
             Layout.fillWidth: true
-            color: "#e6edf6"
-            font.weight: Font.DemiBold
+            color: "#ffffff"
+            font.pixelSize: 14
+            font.weight: Font.Medium
             text: tour.step >= 0 ? qsTr("%1 of %2 · %3").arg(tour.step + 1)
                 .arg(tour.steps.length).arg(tour.steps[tour.step].title) : ""
         }
         Label {
             Layout.fillWidth: true
-            color: "#e6edf6"
+            color: "#a3a3a3"
+            font.pixelSize: 13
             wrapMode: Text.Wrap
             text: tour.step >= 0 ? tour.steps[tour.step].hint : ""
         }
         RowLayout {
+            spacing: 8
             Button { text: qsTr("Exit"); onClicked: tour.step = -1 }
             Item { Layout.fillWidth: true }
             Button {

@@ -6,10 +6,16 @@ Dialog {
     id: table
     title: qsTr("Table builder")
     anchors.centerIn: parent
-    width: Math.min(990, parent.width - 48)
-    height: Math.min(690, parent.height - 48)
+    width: Math.min(992, parent.width - 48)
+    height: Math.min(688, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     readonly property var properties: [
         { label: qsTr("Time"), key: "time" }, { label: qsTr("Folder"), key: "folder" },
@@ -86,8 +92,10 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         RowLayout {
             Layout.fillWidth: true
+            spacing: 8
             Label { text: qsTr("Columns") }
             ComboBox {
                 id: xAxis

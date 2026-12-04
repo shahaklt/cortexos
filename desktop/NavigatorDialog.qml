@@ -7,10 +7,16 @@ Dialog {
     id: navigator
     title: qsTr("Navigator")
     anchors.centerIn: parent
-    width: Math.min(610, parent.width - 48)
-    height: Math.min(540, parent.height - 48)
+    width: Math.min(608, parent.width - 48)
+    height: Math.min(544, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     required property var groups
     required property var currentId
@@ -22,9 +28,10 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         GroupMap {
             Layout.fillWidth: true
-            Layout.preferredHeight: 170
+            Layout.preferredHeight: 168
             groups: navigator.groups
             currentId: navigator.currentId
             onGroupChosen: group => navigator.jump(group)

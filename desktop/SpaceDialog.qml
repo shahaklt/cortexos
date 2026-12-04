@@ -7,10 +7,16 @@ Dialog {
     id: spaces
     title: qsTr("Mindspaces")
     anchors.centerIn: parent
-    width: Math.min(500, parent.width - 48)
+    width: Math.min(504, parent.width - 48)
     height: Math.min(480, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property var items: []
     property string requestedName: ""
@@ -62,6 +68,7 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         ListView {
             id: list
             Layout.fillWidth: true

@@ -6,10 +6,16 @@ Dialog {
     id: review
     title: qsTr("Review")
     anchors.centerIn: parent
-    width: Math.min(810, parent.width - 48)
-    height: Math.min(670, parent.height - 48)
+    width: Math.min(808, parent.width - 48)
+    height: Math.min(672, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property var rows: []
     property var selectedIds: []
@@ -55,8 +61,10 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         RowLayout {
             Layout.fillWidth: true
+            spacing: 8
             TextField {
                 id: runFilter
                 placeholderText: qsTr("Run ID")
@@ -124,8 +132,16 @@ Dialog {
             delegate: Pane {
                 required property var modelData
                 width: ListView.view.width - 16
+                padding: 12
+                background: Rectangle {
+                    color: "#000000"
+                    border.width: 1
+                    border.color: "#262626"
+                    radius: 6
+                }
                 RowLayout {
                     width: parent.width
+                    spacing: 12
                     CheckBox {
                         visible: !decided.checked
                         enabled: !review.busy
@@ -137,8 +153,12 @@ Dialog {
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
+                        spacing: 4
                         Label {
                             Layout.fillWidth: true
+                            color: "#a3a3a3"
+                            font.family: "Ubuntu Mono"
+                            font.pixelSize: 12
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                             text: qsTr("%1 · Entry %2 · Run %3 · %4")
@@ -147,6 +167,9 @@ Dialog {
                         }
                         Label {
                             Layout.fillWidth: true
+                            color: "#ffffff"
+                            font.pixelSize: 14
+                            font.weight: Font.Medium
                             textFormat: Text.PlainText
                             wrapMode: Text.WrapAnywhere
                             text: modelData.value
@@ -154,6 +177,8 @@ Dialog {
                         Label {
                             Layout.fillWidth: true
                             visible: modelData.evidence.length > 0
+                            color: "#a3a3a3"
+                            font.pixelSize: 12
                             textFormat: Text.PlainText
                             wrapMode: Text.WrapAnywhere
                             text: qsTr("Source excerpt: %1").arg(modelData.evidence)

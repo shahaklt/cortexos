@@ -2,6 +2,8 @@
 #include "platform/dailyhotkey.h"
 #include <QDateTime>
 #include <QFileInfo>
+#include <QFont>
+#include <QPalette>
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -828,6 +830,28 @@ int main(int argc, char *argv[])
     app.setDesktopFileName("corpusbrain");
     app.setOrganizationName("corpusbrain");
     app.setApplicationName("corpusbrain");
+    {
+        QFont uiFont(QStringLiteral("Ubuntu"), 10);
+        uiFont.setStyleHint(QFont::SansSerif);
+        app.setFont(uiFont);
+
+        QPalette mono;
+        mono.setColor(QPalette::Window, QColor(QStringLiteral("#000000")));
+        mono.setColor(QPalette::WindowText, QColor(QStringLiteral("#ffffff")));
+        mono.setColor(QPalette::Base, QColor(QStringLiteral("#0a0a0a")));
+        mono.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#141414")));
+        mono.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#0a0a0a")));
+        mono.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#ffffff")));
+        mono.setColor(QPalette::Text, QColor(QStringLiteral("#ffffff")));
+        mono.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#737373")));
+        mono.setColor(QPalette::Button, QColor(QStringLiteral("#0a0a0a")));
+        mono.setColor(QPalette::ButtonText, QColor(QStringLiteral("#ffffff")));
+        mono.setColor(QPalette::Highlight, QColor(QStringLiteral("#ffffff")));
+        mono.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#000000")));
+        mono.setColor(QPalette::Mid, QColor(QStringLiteral("#262626")));
+        mono.setColor(QPalette::Dark, QColor(QStringLiteral("#141414")));
+        app.setPalette(mono);
+    }
     const auto args = app.arguments();
     if (args.size() < 2 || args.size() > 4) {
         qCritical("Usage: corpusbrain-desktop <record executable> [database [atlas.json]]");
@@ -835,7 +859,6 @@ int main(int argc, char *argv[])
     }
 
     auto database = args.value(2);
-#ifdef Q_OS_LINUX
     {
         QStringList locatorArgs{QStringLiteral("--record-path")};
         if (!database.isEmpty())
@@ -856,13 +879,6 @@ int main(int argc, char *argv[])
             return 1;
         }
     }
-
-#else
-    if (database.isEmpty()) {
-        qCritical("A database path is required on this platform.");
-        return 2;
-    }
-#endif
 
     RecordBackend backend(args.at(1), database);
     qmlRegisterType<AtlasView>("Corpusbrain", 1, 0, "AtlasView");

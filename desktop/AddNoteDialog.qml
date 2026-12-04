@@ -6,10 +6,16 @@ Dialog {
     id: add
     title: qsTr("New note")
     anchors.centerIn: parent
-    width: Math.min(630, parent.width - 48)
-    height: Math.min(450, parent.height - 48)
+    width: Math.min(632, parent.width - 48)
+    height: Math.min(448, parent.height - 48)
     modal: true
     closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property bool saving: false
     property string error: ""
@@ -42,6 +48,7 @@ Dialog {
         }
     }
     contentItem: ColumnLayout {
+        spacing: 12
         ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true

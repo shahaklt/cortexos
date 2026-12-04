@@ -11,6 +11,12 @@ Dialog {
     height: Math.min(680, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property var report: null
     property string error: ""
@@ -24,7 +30,9 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         RowLayout {
+            spacing: 8
             Label { text: qsTr("Range") }
             ComboBox {
                 id: range

@@ -20,12 +20,13 @@ Pane {
     signal tableRequested()
     signal closeRequested()
 
-    padding: 14
+    padding: 16
     background: Rectangle {
         color: panel.activeTheme.panel
         Rectangle {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
+            anchors.left: parent.left
             width: 1
             color: panel.activeTheme.border
         }
@@ -40,6 +41,67 @@ Pane {
         property bool displayOpen: true
     }
 
+    component SectionToggle: ToolButton {
+        id: sectionToggle
+        required property bool open
+        required property string heading
+        Layout.fillWidth: true
+        Layout.topMargin: 8
+        implicitHeight: 32
+        padding: 0
+        hoverEnabled: true
+        Accessible.name: heading
+        background: Rectangle {
+            radius: 6
+            color: sectionToggle.hovered || sectionToggle.visualFocus ? "#141414" : "transparent"
+            border.width: sectionToggle.visualFocus ? 1 : 0
+            border.color: panel.activeTheme.accent
+        }
+        contentItem: RowLayout {
+            spacing: 8
+            Label {
+                text: sectionToggle.open ? "▾" : "▸"
+                font.pixelSize: 12
+                color: "#737373"
+            }
+            Label {
+                Layout.fillWidth: true
+                text: sectionToggle.heading
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                color: "#a3a3a3"
+            }
+        }
+    }
+
+    component FlatButton: Button {
+        id: flatBtn
+        implicitHeight: 32
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        background: Rectangle {
+            radius: 6
+            color: flatBtn.checked ? panel.activeTheme.accent
+                : flatBtn.down ? "#1f1f1f"
+                : flatBtn.hovered ? "#141414" : "#0a0a0a"
+            border.width: 1
+            border.color: flatBtn.checked || flatBtn.visualFocus
+                ? panel.activeTheme.accent : panel.activeTheme.border
+        }
+        contentItem: Label {
+            text: flatBtn.text
+            font.pixelSize: 13
+            font.weight: flatBtn.checked ? Font.Medium : Font.Normal
+            color: flatBtn.checked ? "#000000" : "#ffffff"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            elide: Text.ElideRight
+        }
+    }
+
     ScrollView {
         anchors.fill: parent
         contentWidth: availableWidth
@@ -47,37 +109,66 @@ Pane {
 
         ColumnLayout {
             width: panel.availableWidth
-            spacing: 10
+            spacing: 8
 
             RowLayout {
                 Layout.fillWidth: true
+                spacing: 8
                 Label {
                     Layout.fillWidth: true
                     text: qsTr("View")
-                    font.pixelSize: 17
-                    font.weight: Font.DemiBold
+                    font.pixelSize: 16
+                    font.weight: Font.Medium
+                    color: "#ffffff"
                 }
                 ToolButton {
-                    text: qsTr("×")
+                    id: closeBtn
+                    implicitWidth: 32
+                    implicitHeight: 32
+                    padding: 0
+                    hoverEnabled: true
                     Accessible.name: qsTr("Close View panel")
                     onClicked: panel.closeRequested()
+                    background: Rectangle {
+                        radius: 6
+                        color: closeBtn.hovered ? "#141414" : "transparent"
+                        border.width: closeBtn.visualFocus ? 1 : 0
+                        border.color: panel.activeTheme.accent
+                    }
+                    contentItem: Label {
+                        text: qsTr("×")
+                        font.pixelSize: 16
+                        color: "#a3a3a3"
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
                 }
             }
-            ToolButton {
+
+            Rectangle {
                 Layout.fillWidth: true
-                text: (settings.themeOpen ? "▾  " : "▸  ") + qsTr("Theme")
+                height: 1
+                color: panel.activeTheme.border
+            }
+
+            SectionToggle {
+                open: settings.themeOpen
+                heading: qsTr("Theme")
                 onClicked: settings.themeOpen = !settings.themeOpen
             }
             GridLayout {
                 Layout.fillWidth: true
                 visible: settings.themeOpen
                 columns: 2
+                rowSpacing: 8
+                columnSpacing: 8
                 Repeater {
                     model: panel.themes
                     delegate: Button {
                         id: thumbnail
                         required property var modelData
                         required property int index
+                        Layout.fillWidth: true
                         implicitWidth: 96
                         implicitHeight: 64
                         padding: 0
@@ -86,6 +177,7 @@ Pane {
                         Accessible.name: modelData.name
                         onClicked: panel.themeEdited(index)
                         background: Rectangle {
+                            radius: 6
                             color: thumbnail.modelData.background
                             border.width: thumbnail.checked || thumbnail.activeFocus ? 2 : 1
                             border.color: thumbnail.checked || thumbnail.activeFocus
@@ -94,7 +186,7 @@ Pane {
                         contentItem: Item {
                             Canvas {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                width: 66
+                                width: 64
                                 height: 40
                                 onPaint: {
                                     const ctx = getContext("2d")
@@ -117,7 +209,7 @@ Pane {
                             Label {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 5
+                                anchors.bottomMargin: 4
                                 text: thumbnail.modelData.name
                                 color: thumbnail.modelData.accent
                                 font.pixelSize: 11
@@ -126,9 +218,10 @@ Pane {
                     }
                 }
             }
-            ToolButton {
-                Layout.fillWidth: true
-                text: (settings.paletteOpen ? "▾  " : "▸  ") + qsTr("Data colours")
+
+            SectionToggle {
+                open: settings.paletteOpen
+                heading: qsTr("Data colours")
                 onClicked: settings.paletteOpen = !settings.paletteOpen
             }
             Flow {
@@ -137,7 +230,7 @@ Pane {
                 spacing: 4
                 Repeater {
                     model: ["Default", "Lava", "Ocean", "Forest", "Aurora", "Mono", "Sunset"]
-                    delegate: Button {
+                    delegate: FlatButton {
                         required property string modelData
                         text: modelData
                         checkable: true
@@ -146,23 +239,24 @@ Pane {
                     }
                 }
             }
-            ToolButton {
-                Layout.fillWidth: true
-                text: (settings.formOpen ? "▾  " : "▸  ") + qsTr("Form")
-                Accessible.name: qsTr("Form")
+
+            SectionToggle {
+                open: settings.formOpen
+                heading: qsTr("Form")
                 onClicked: settings.formOpen = !settings.formOpen
             }
             RowLayout {
                 Layout.fillWidth: true
                 visible: settings.formOpen
-                Button {
+                spacing: 8
+                FlatButton {
                     Layout.fillWidth: true
                     text: qsTr("Anatomy")
                     checkable: true
                     checked: panel.appearance.form === "anatomy"
                     onClicked: panel.appearanceEdited({form: "anatomy"})
                 }
-                Button {
+                FlatButton {
                     Layout.fillWidth: true
                     text: qsTr("Layout")
                     checkable: true
@@ -180,17 +274,19 @@ Pane {
                 currentIndex: indexOfValue(panel.appearance.layout)
                 onActivated: panel.appearanceEdited({layout: currentValue})
             }
-            ToolButton {
-                Layout.fillWidth: true
-                text: (settings.displayOpen ? "▾  " : "▸  ") + qsTr("Display")
-                Accessible.name: qsTr("Display")
+
+            SectionToggle {
+                open: settings.displayOpen
+                heading: qsTr("Display")
                 onClicked: settings.displayOpen = !settings.displayOpen
             }
             GridLayout {
                 Layout.fillWidth: true
                 columns: 2
+                rowSpacing: 8
+                columnSpacing: 12
                 visible: settings.displayOpen
-                Label { text: qsTr("Labels") }
+                Label { text: qsTr("Labels"); color: "#a3a3a3"; font.pixelSize: 13 }
                 ComboBox {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Labels")
@@ -201,7 +297,7 @@ Pane {
                     currentIndex: indexOfValue(panel.appearance.labels)
                     onActivated: panel.appearanceEdited({labels: currentValue})
                 }
-                Label { text: qsTr("Brightness") }
+                Label { text: qsTr("Brightness"); color: "#a3a3a3"; font.pixelSize: 13 }
                 Slider {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Brightness")
@@ -211,7 +307,7 @@ Pane {
                     value: panel.appearance.brightness
                     onMoved: panel.appearanceEdited({brightness: Math.round(value * 100) / 100})
                 }
-                Label { text: qsTr("Quality") }
+                Label { text: qsTr("Quality"); color: "#a3a3a3"; font.pixelSize: 13 }
                 Slider {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Quality")
@@ -223,29 +319,39 @@ Pane {
                     onMoved: panel.appearanceEdited({quality: Math.round(value)})
                 }
             }
+
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                height: 1
+                color: panel.activeTheme.border
+            }
+
             Switch {
+                Layout.fillWidth: true
                 text: qsTr("Split canvas")
                 checked: panel.split
                 onClicked: panel.splitEdited(checked)
             }
-            Button {
+            FlatButton {
                 Layout.fillWidth: true
                 text: qsTr("Table builder")
                 onClicked: panel.tableRequested()
             }
-            Button {
+            FlatButton {
                 Layout.fillWidth: true
                 text: qsTr("Walkthrough")
                 onClicked: panel.walkthroughRequested()
             }
-            Button {
+            FlatButton {
                 Layout.fillWidth: true
                 visible: panel.demoAvailable
                 text: qsTr("Demo record")
                 onClicked: panel.demoRequested()
             }
-            Button {
+            FlatButton {
                 Layout.fillWidth: true
+                Layout.topMargin: 4
                 text: qsTr("Reset display settings")
                 onClicked: {
                     panel.themeEdited(0)

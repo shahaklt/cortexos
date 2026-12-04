@@ -11,6 +11,12 @@ Dialog {
     width: Math.min(760, parent.width - 48)
     height: Math.min(640, parent.height - 48)
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property var report: null
     property string error: ""
@@ -28,6 +34,7 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         ComboBox {
             id: selector
             Layout.fillWidth: true

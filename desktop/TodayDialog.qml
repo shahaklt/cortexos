@@ -8,9 +8,15 @@ Dialog {
     title: qsTr("Today")
     modal: true
     anchors.centerIn: parent
-    width: Math.min(650, parent.width - 48)
-    height: Math.min(540, parent.height - 48)
+    width: Math.min(648, parent.width - 48)
+    height: Math.min(544, parent.height - 48)
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     signal ribbonRequested()
     property var entries: []
@@ -28,6 +34,7 @@ Dialog {
         function onDaySummaryFailed(reason) { today.error = reason; today.loading = false }
     }
     contentItem: ColumnLayout {
+        spacing: 12
         RowLayout {
             Button {
                 text: qsTr("Open day ribbon")

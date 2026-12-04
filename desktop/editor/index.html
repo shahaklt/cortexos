@@ -4,7 +4,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src qrc:; style-src 'unsafe-inline';">
 <title>Markdown editor</title>
 <style>
-html, body, #editor { height: 100%; margin: 0; background: #141822; }
+html, body, #editor {
+  height: 100%;
+  margin: 0;
+  background: #000000;
+  color: #ffffff;
+  font-family: "Ubuntu Mono", ui-monospace, monospace;
+}
+.cm-editor { background: #000000 !important; color: #ffffff !important; height: 100%; }
+.cm-gutters { background: #0a0a0a !important; color: #737373 !important; border-right: 1px solid #262626 !important; }
+.cm-activeLine { background: #141414 !important; }
+.cm-activeLineGutter { background: #141414 !important; color: #ffffff !important; }
+.cm-cursor { border-left-color: #ffffff !important; }
+.cm-selectionBackground, ::selection { background: #262626 !important; }
 </style>
 <div id="editor"></div>
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>

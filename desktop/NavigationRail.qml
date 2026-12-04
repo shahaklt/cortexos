@@ -8,30 +8,56 @@ Rectangle {
     required property bool compact
     required property string active
     required property var actions
+    property color surfaceColor: "#0a0a0a"
+    property color borderColor: "#262626"
+    property color hoverColor: "#141414"
+    property color accentColor: "#ffffff"
+    property color accentTextColor: "#000000"
+    property color secondaryTextColor: "#a3a3a3"
     signal activated(string key)
 
-    color: "#181e29"
+    color: surfaceColor
     implicitWidth: compact ? 360 : 56
     implicitHeight: compact ? 56 : 480
+
+    Rectangle {
+        anchors.right: parent.right
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        width: 1
+        visible: !navigation.compact
+        color: navigation.borderColor
+    }
+
+    Rectangle {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 1
+        visible: navigation.compact
+        color: navigation.borderColor
+    }
 
     GridLayout {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.margins: 4
+        anchors.margins: 8
         rows: navigation.compact ? 1 : -1
         columns: navigation.compact ? navigation.actions.length : 1
-        rowSpacing: 3
-        columnSpacing: 2
+        rowSpacing: 4
+        columnSpacing: 4
 
         Repeater {
             model: navigation.actions
             delegate: ToolButton {
                 id: item
                 required property var modelData
+                readonly property bool isCurrent: navigation.active === modelData.key
                 Layout.fillWidth: true
-                Layout.preferredHeight: modelData.divider ? 8 : navigation.compact ? 48 : 40
+                Layout.preferredHeight: modelData.divider ? 12 : navigation.compact ? 40 : 36
                 Layout.preferredWidth: 40
+                padding: 0
                 enabled: !modelData.divider
                 hoverEnabled: true
                 text: modelData.label || ""
@@ -43,31 +69,36 @@ Rectangle {
                 background: Rectangle {
                     anchors.fill: parent
                     radius: 6
-                    color: !item.enabled ? "transparent" :
-                        navigation.active === item.modelData.key ? "#293b41" :
-                        item.hovered || item.visualFocus ? "#283142" : "transparent"
+                    color: !item.enabled ? "transparent"
+                        : item.isCurrent ? navigation.accentColor
+                        : item.hovered || item.visualFocus ? navigation.hoverColor : "transparent"
+                    border.width: item.visualFocus && !item.isCurrent ? 1 : 0
+                    border.color: navigation.accentColor
                     Rectangle {
                         anchors.centerIn: parent
                         visible: !item.enabled
-                        width: 27
+                        width: 24
                         height: 1
-                        color: "#354051"
+                        color: navigation.borderColor
                     }
                 }
                 contentItem: ColumnLayout {
-                    spacing: 1
+                    spacing: 2
                     Label {
                         Layout.alignment: Qt.AlignHCenter
                         text: item.modelData.icon || ""
-                        font.pixelSize: navigation.compact ? 18 : 22
-                        color: navigation.active === item.modelData.key ? "#a5e6d2" : "#c5d1e4"
+                        font.pixelSize: navigation.compact ? 16 : 18
+                        font.weight: Font.Normal
+                        color: item.isCurrent ? navigation.accentTextColor
+                            : item.hovered ? "#ffffff" : navigation.secondaryTextColor
                     }
                     Label {
                         Layout.alignment: Qt.AlignHCenter
                         visible: navigation.compact
                         text: item.text
-                        font.pixelSize: 10
-                        color: "#dce5f2"
+                        font.pixelSize: 11
+                        font.weight: item.isCurrent ? Font.Medium : Font.Normal
+                        color: item.isCurrent ? navigation.accentTextColor : "#ffffff"
                     }
                 }
             }

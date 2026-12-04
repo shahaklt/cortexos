@@ -304,10 +304,17 @@ Item {
         Label {
             visible: !!orbitDrag.rung
             z: 2
-            x: Math.min(canvas.width - width, Math.max(0, orbitDrag.centroid.position.x + 15))
-            y: Math.min(canvas.height - height, Math.max(0, orbitDrag.centroid.position.y + 15))
+            x: Math.min(canvas.width - width, Math.max(0, orbitDrag.centroid.position.x + 16))
+            y: Math.min(canvas.height - height, Math.max(0, orbitDrag.centroid.position.y + 16))
             padding: 8
-            background: Rectangle { color: orbitDrag.overCortex ? "#36554d" : "#222a38"; radius: 4 }
+            color: orbitDrag.overCortex ? "#000000" : "#ffffff"
+            font.pixelSize: 12
+            background: Rectangle {
+                color: orbitDrag.overCortex ? "#ffffff" : "#0a0a0a"
+                border.width: 1
+                border.color: orbitDrag.overCortex ? "#ffffff" : "#262626"
+                radius: 6
+            }
             text: orbitDrag.overCortex ? qsTr("Release to promote %1 entries").arg(orbitDrag.rung?.count || 0)
                 : qsTr("Drag to the cortex to promote")
         }
@@ -348,11 +355,20 @@ Item {
         Pane {
             visible: surface.appearance.labels !== "off" && !!surface.preview && !canvas.selected
             width: 320
-            x: Math.max(0, Math.min(canvas.width - width, pointer.point.position.x + 15))
-            y: Math.max(0, Math.min(canvas.height - height, pointer.point.position.y + 15))
+            padding: 12
+            x: Math.max(0, Math.min(canvas.width - width, pointer.point.position.x + 16))
+            y: Math.max(0, Math.min(canvas.height - height, pointer.point.position.y + 16))
+            background: Rectangle {
+                color: "#0a0a0a"
+                border.width: 1
+                border.color: "#262626"
+                radius: 8
+            }
 
             Label {
-                width: 292
+                width: 296
+                color: "#ffffff"
+                font.pixelSize: 13
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 maximumLineCount: 8
@@ -388,6 +404,12 @@ Item {
         width: Math.min(760, surface.width - 32)
         height: Math.min(600, surface.height)
         closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
+        background: Rectangle {
+            color: "#0a0a0a"
+            border.width: 1
+            border.color: "#262626"
+            radius: 8
+        }
 
         property real entryId: 0
         property real baseVersion: 0
@@ -498,7 +520,7 @@ Item {
                 text: noteEditor.error
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
-                color: "#ffc0ac"
+                color: "#ffffff"
             }
             Loader {
                 anchors.top: saveError.visible ? saveError.bottom : parent.top
@@ -560,8 +582,14 @@ Item {
         anchors.centerIn: parent
         modal: true
         width: Math.min(820, surface.width - 32)
-        height: Math.min(570, surface.height)
+        height: Math.min(568, surface.height)
         closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
+        background: Rectangle {
+            color: "#0a0a0a"
+            border.width: 1
+            border.color: "#262626"
+            radius: 8
+        }
 
         property real entryId: 0
         property var rows: []
@@ -650,9 +678,16 @@ Item {
         id: detail
         visible: canvas.selected !== 0
         width: 320
+        padding: 16
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
+        background: Rectangle {
+            color: "#0a0a0a"
+            border.width: 1
+            border.color: "#262626"
+            radius: 8
+        }
 
         Button {
             id: close
@@ -670,7 +705,7 @@ Item {
 
         Button {
             anchors.left: editButton.right
-            anchors.leftMargin: 6
+            anchors.leftMargin: 8
             visible: editButton.visible
             text: qsTr("History")
             onClicked: history.showEntry(surface.entry.id)
@@ -678,7 +713,7 @@ Item {
 
         Button {
             anchors.right: close.left
-            anchors.rightMargin: 6
+            anchors.rightMargin: 8
             visible: !!surface.entry && surface.entry.source === "markdown-vault"
             text: qsTr("Today")
             onClicked: recordBackend.openDailyNote(surface.entry.id)
@@ -687,10 +722,12 @@ Item {
         Label {
             id: entryTags
             anchors.top: close.bottom
-            anchors.topMargin: visible ? 10 : 0
+            anchors.topMargin: visible ? 12 : 0
             anchors.left: parent.left
             anchors.right: parent.right
             visible: !!surface.entry && !!surface.entry.tags && surface.entry.tags.length > 0
+            color: "#a3a3a3"
+            font.pixelSize: 12
             textFormat: Text.PlainText
             wrapMode: Text.WrapAnywhere
             text: visible ? surface.entry.tags.join(" · ") : ""
@@ -706,6 +743,8 @@ Item {
 
             TextArea {
                 readOnly: true
+                color: "#ffffff"
+                font.pixelSize: 13
                 textFormat: TextEdit.PlainText
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap

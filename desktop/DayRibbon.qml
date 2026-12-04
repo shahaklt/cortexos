@@ -14,8 +14,11 @@ ApplicationWindow {
     visible: true
     title: recordBackend.isDemo ? qsTr("corpusbrain · Demo") : qsTr("corpusbrain")
     color: activeTheme.background
+    font.family: "Ubuntu"
     Material.theme: Material.Dark
     Material.accent: activeTheme.accent
+    Material.primary: activeTheme.accent
+    Material.foreground: "#ffffff"
     Material.background: activeTheme.background
 
     property int dayOffset: 0
@@ -44,12 +47,12 @@ ApplicationWindow {
     readonly property var defaultAppearance: ({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
     property var canvasAppearance: defaultAppearance
     readonly property var themes: [
-        {name: qsTr("Graphite"), background: "#111111", panel: "#202020", border: "#454545", accent: "#f1f1f1"},
-        {name: qsTr("Midnight"), background: "#141822", panel: "#1a202c", border: "#354051", accent: "#a5e6d2"},
-        {name: qsTr("Ink"), background: "#111926", panel: "#1a2739", border: "#41516a", accent: "#a9d2ff"},
-        {name: qsTr("Pine"), background: "#101b16", panel: "#192820", border: "#3c5144", accent: "#b3e3bc"},
-        {name: qsTr("Ember"), background: "#211715", panel: "#2f211e", border: "#62443a", accent: "#ffbd9e"},
-        {name: qsTr("Plum"), background: "#1a1521", panel: "#292033", border: "#51425d", accent: "#e5bfff"}
+        {name: qsTr("Graphite"), background: "#000000", panel: "#0a0a0a", border: "#262626", accent: "#ffffff"},
+        {name: qsTr("Midnight"), background: "#090b10", panel: "#10131b", border: "#232a36", accent: "#e5ecf7"},
+        {name: qsTr("Ink"), background: "#080c12", panel: "#0f151f", border: "#222d3d", accent: "#dce8ff"},
+        {name: qsTr("Pine"), background: "#080d0a", panel: "#0f1713", border: "#223028", accent: "#dceee0"},
+        {name: qsTr("Ember"), background: "#0e0a09", panel: "#17110f", border: "#302420", accent: "#f5e1d8"},
+        {name: qsTr("Plum"), background: "#0c0910", panel: "#15101b", border: "#2d2338", accent: "#ece0f7"}
     ]
     readonly property var activeTheme: themes[shellSettings.themeIndex] || themes[0]
     Settings {
@@ -190,11 +193,18 @@ ApplicationWindow {
         id: vault
         title: qsTr("Markdown vault")
         anchors.centerIn: parent
-        width: Math.min(490, window.width - 48)
+        width: Math.min(480, window.width - 48)
         modal: true
         standardButtons: Dialog.Close
+        background: Rectangle {
+            color: window.activeTheme.panel
+            border.width: 1
+            border.color: window.activeTheme.border
+            radius: 8
+        }
         ColumnLayout {
             width: parent.width
+            spacing: 12
             Label {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
@@ -289,6 +299,12 @@ ApplicationWindow {
         width: 480
         modal: true
         standardButtons: Dialog.Close
+        background: Rectangle {
+            color: window.activeTheme.panel
+            border.width: 1
+            border.color: window.activeTheme.border
+            radius: 8
+        }
 
         contentItem: Label {
             wrapMode: Text.Wrap
@@ -304,9 +320,16 @@ ApplicationWindow {
         title: qsTr("Discard recent capture")
         modal: true
         standardButtons: Dialog.Cancel
+        background: Rectangle {
+            color: window.activeTheme.panel
+            border.width: 1
+            border.color: window.activeTheme.border
+            radius: 8
+        }
 
         ColumnLayout {
             anchors.fill: parent
+            spacing: 12
             Label {
                 text: qsTr("Pause capture and permanently discard recent capture from this record.")
                 wrapMode: Text.Wrap
@@ -331,8 +354,14 @@ ApplicationWindow {
         anchors.centerIn: parent
         title: qsTr("Capture")
         modal: true
-        width: 510
+        width: 512
         standardButtons: Dialog.Close
+        background: Rectangle {
+            color: window.activeTheme.panel
+            border.width: 1
+            border.color: window.activeTheme.border
+            radius: 8
+        }
         property var report: null
 
         onOpened: recordBackend.captureStatus(0, "")
@@ -388,9 +417,16 @@ ApplicationWindow {
         modal: true
         width: Math.min(window.width - 32, 440)
         standardButtons: Dialog.Close
+        background: Rectangle {
+            color: window.activeTheme.panel
+            border.width: 1
+            border.color: window.activeTheme.border
+            radius: 8
+        }
         onClosed: if (window.encryptionStatus)
             shellSettings.acknowledgedEncryptionStatus = window.encryptionStatus
         contentItem: ColumnLayout {
+            spacing: 8
             Label {
                 Layout.fillWidth: true
                 text: window.encryptionLabel
@@ -464,6 +500,31 @@ ApplicationWindow {
         }
     }
 
+    component TopBarAction: ToolButton {
+        id: topBtn
+        implicitHeight: 28
+        leftPadding: 12
+        rightPadding: 12
+        topPadding: 0
+        bottomPadding: 0
+        hoverEnabled: true
+        background: Rectangle {
+            radius: 6
+            color: topBtn.checked ? window.activeTheme.accent
+                : topBtn.hovered || topBtn.visualFocus ? "#141414" : "transparent"
+            border.width: topBtn.checked || topBtn.visualFocus ? 1 : 0
+            border.color: window.activeTheme.accent
+        }
+        contentItem: Label {
+            text: topBtn.text
+            font.pixelSize: 13
+            font.weight: topBtn.checked ? Font.Medium : Font.Normal
+            color: topBtn.checked ? "#000000" : topBtn.hovered ? "#ffffff" : "#d4d4d4"
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+    }
+
     Rectangle {
         id: topBar
         anchors.top: parent.top
@@ -471,55 +532,97 @@ ApplicationWindow {
         anchors.right: parent.right
         height: 40
         color: window.activeTheme.panel
+        Rectangle {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 1
+            color: window.activeTheme.border
+        }
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 12
             anchors.rightMargin: 12
+            spacing: 8
             ToolButton {
+                id: wordmarkBtn
+                implicitHeight: 28
+                leftPadding: 8
+                rightPadding: 8
+                topPadding: 0
+                bottomPadding: 0
+                hoverEnabled: true
                 text: qsTr("corpusbrain")
-                font.pixelSize: 19
-                font.weight: Font.DemiBold
                 Accessible.name: qsTr("corpusbrain mindspaces")
                 onClicked: spaces.showSpace("")
+                background: Rectangle {
+                    radius: 6
+                    color: wordmarkBtn.hovered || wordmarkBtn.visualFocus ? "#141414" : "transparent"
+                    border.width: wordmarkBtn.visualFocus ? 1 : 0
+                    border.color: window.activeTheme.accent
+                }
+                contentItem: Label {
+                    text: wordmarkBtn.text
+                    font.pixelSize: 16
+                    font.weight: Font.Medium
+                    color: "#ffffff"
+                    verticalAlignment: Text.AlignVCenter
+                }
             }
             Item { Layout.fillWidth: true }
-            ToolButton {
+            TopBarAction {
                 text: qsTr("Focus brain")
                 checkable: true
                 checked: Boolean(brainCanvas.item?.brainFocused)
                 onClicked: if (brainCanvas.item) brainCanvas.item.brainFocused = checked
             }
-            ToolButton {
+            TopBarAction {
                 text: qsTr("Neurons")
                 checkable: true
                 checked: Boolean(brainCanvas.item?.neuronMode)
                 onClicked: if (brainCanvas.item) brainCanvas.item.neuronMode = checked
             }
-            ToolButton {
+            TopBarAction {
                 visible: window.compactShell
                 text: qsTr("Record protection")
                 onClicked: window.showRecordTrust()
             }
-            ToolButton {
+            TopBarAction {
                 text: qsTr("View")
                 checkable: true
                 checked: shellSettings.showViewPanel
                 onClicked: shellSettings.showViewPanel = checked
             }
             ToolButton {
+                id: themeChip
+                implicitWidth: 32
+                implicitHeight: 28
+                padding: 0
+                hoverEnabled: true
                 Accessible.name: qsTr("Theme: %1").arg(window.activeTheme.name)
                 onClicked: shellSettings.showViewPanel = !shellSettings.showViewPanel
-                contentItem: Rectangle {
-                    implicitWidth: 24
-                    implicitHeight: 16
-                    color: window.activeTheme.background
+                background: Rectangle {
+                    radius: 6
+                    color: themeChip.hovered || themeChip.visualFocus ? "#141414" : "transparent"
+                    border.width: themeChip.visualFocus ? 1 : 0
                     border.color: window.activeTheme.accent
+                }
+                contentItem: Item {
                     Rectangle {
                         anchors.centerIn: parent
-                        width: 5
-                        height: 5
-                        radius: width / 2
-                        color: window.activeTheme.accent
+                        width: 20
+                        height: 14
+                        radius: 3
+                        color: window.activeTheme.background
+                        border.width: 1
+                        border.color: window.activeTheme.accent
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 4
+                            height: 4
+                            radius: 2
+                            color: window.activeTheme.accent
+                        }
                     }
                 }
                 ToolTip.visible: hovered
@@ -538,27 +641,38 @@ ApplicationWindow {
         compact: false
         active: window.activeView
         actions: window.railActions
+        surfaceColor: window.activeTheme.panel
+        borderColor: window.activeTheme.border
+        accentColor: window.activeTheme.accent
         onActivated: key => window.navigate(key)
     }
 
     ToolButton {
         anchors.horizontalCenter: rail.horizontalCenter
         anchors.bottom: rail.bottom
+        anchors.bottomMargin: 4
         width: 40
-        height: 22
+        height: 20
+        padding: 0
         visible: rail.visible
         Accessible.name: window.encryptionLabel
         ToolTip.visible: hovered
         ToolTip.text: window.encryptionLabel
         onClicked: window.showRecordTrust()
+        background: Rectangle {
+            radius: 4
+            color: parent.hovered ? "#141414" : "transparent"
+        }
         contentItem: Item {
             Rectangle {
                 anchors.centerIn: parent
                 width: 6
                 height: 6
                 radius: 3
-                color: window.encryptionStatus === "encrypted" ? "#a5e6d2"
-                       : window.encryptionStatus === "unencrypted" ? "#ffc0ac" : "#9ea9ba"
+                color: window.encryptionStatus === "encrypted" ? "#ffffff"
+                       : window.encryptionStatus === "unencrypted" ? "#000000" : "#737373"
+                border.width: window.encryptionStatus === "unencrypted" ? 1 : 0
+                border.color: "#ffffff"
             }
         }
     }
@@ -566,15 +680,22 @@ ApplicationWindow {
     ToolButton {
         anchors.left: rail.left
         anchors.bottom: rail.bottom
-        anchors.bottomMargin: 24
+        anchors.bottomMargin: 28
         anchors.leftMargin: 4
         width: 48
         height: 48
+        padding: 0
         visible: rail.visible
         Accessible.name: qsTr("Open group map")
         ToolTip.visible: hovered
         ToolTip.text: qsTr("Group map")
         onClicked: navigator.open()
+        background: Rectangle {
+            radius: 6
+            color: parent.hovered ? "#141414" : "transparent"
+            border.width: 1
+            border.color: window.activeTheme.border
+        }
         contentItem: GroupMap {
             groups: navigator.groups
             currentId: navigator.currentId
@@ -592,6 +713,9 @@ ApplicationWindow {
         compact: true
         active: window.activeView
         actions: window.bottomActions
+        surfaceColor: window.activeTheme.panel
+        borderColor: window.activeTheme.border
+        accentColor: window.activeTheme.accent
         onActivated: key => window.navigate(key)
     }
 
@@ -637,7 +761,8 @@ ApplicationWindow {
         Label {
             visible: window.error.length > 0
             text: window.error
-            color: "#ffc0ac"
+            color: "#ffffff"
+            font.pixelSize: 13
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
@@ -645,6 +770,8 @@ ApplicationWindow {
         Label {
             visible: window.captureNotice.length > 0
             text: window.captureNotice
+            color: "#a3a3a3"
+            font.pixelSize: 13
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }
@@ -652,7 +779,7 @@ ApplicationWindow {
         RowLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 10
+            spacing: 12
             Loader {
                 id: brainCanvas
                 Layout.preferredWidth: 1
@@ -671,7 +798,7 @@ ApplicationWindow {
                 visible: comparisonLoader.active
                 Layout.fillHeight: true
                 Layout.preferredWidth: 1
-                color: "#354051"
+                color: window.activeTheme.border
             }
             Loader {
                 id: comparisonLoader
@@ -724,24 +851,36 @@ ApplicationWindow {
         Pane {
             Layout.fillWidth: true
             visible: window.selected >= 0
-            padding: 20
+            padding: 16
+            background: Rectangle {
+                color: window.activeTheme.panel
+                border.width: 1
+                border.color: window.activeTheme.border
+                radius: 8
+            }
             ColumnLayout {
                 width: parent.width
                 spacing: 8
                 Label {
                     text: Qt.formatTime(new Date(window.selected * 1000), Qt.locale().timeFormat(Locale.ShortFormat))
-                    font.pixelSize: 18
-                    font.weight: Font.DemiBold
+                    font.family: "Ubuntu Mono"
+                    font.pixelSize: 16
+                    font.weight: Font.Medium
+                    color: "#ffffff"
                 }
                 Label {
                     text: window.currentMoment
                         ? window.currentMoment.dominant_title || window.currentMoment.dominant_app
                         : window.loadingMoment ? qsTr("Loading moment…") : qsTr("No ambient moment recorded")
+                    color: "#e5e5e5"
+                    font.pixelSize: 14
                     wrapMode: Text.Wrap
                     Layout.fillWidth: true
                 }
                 Label {
                     visible: Boolean(window.currentMoment)
+                    color: "#a3a3a3"
+                    font.pixelSize: 12
                     text: window.currentMoment ? qsTr("%1 idle seconds · %2 screenshots")
                         .arg(window.currentMoment.idle_seconds).arg(window.currentMoment.screenshot_ids.length) : ""
                 }
@@ -761,6 +900,7 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
+            spacing: 8
             ToolButton {
                 text: qsTr("‹")
                 Accessible.name: qsTr("Previous day")
@@ -772,7 +912,9 @@ ApplicationWindow {
                     day.setDate(day.getDate() + window.dayOffset)
                     return Qt.formatDate(day, Qt.locale().dateFormat(Locale.LongFormat))
                 }
-                font.weight: Font.DemiBold
+                font.pixelSize: 14
+                font.weight: Font.Medium
+                color: "#ffffff"
             }
             ToolButton {
                 text: qsTr("›")

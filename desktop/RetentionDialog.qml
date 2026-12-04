@@ -10,6 +10,12 @@ Dialog {
     modal: true
     standardButtons: Dialog.Close
     closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property bool busy: false
     property bool loaded: false
@@ -60,9 +66,12 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         GridLayout {
             Layout.fillWidth: true
             columns: 2
+            rowSpacing: 8
+            columnSpacing: 12
             Label {
                 Layout.fillWidth: true
                 text: qsTr("Activity days")

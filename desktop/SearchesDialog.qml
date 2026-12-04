@@ -8,9 +8,15 @@ Dialog {
     title: qsTr("Searches")
     modal: true
     anchors.centerIn: parent
-    width: Math.min(690, parent.width - 48)
-    height: Math.min(630, parent.height - 48)
+    width: Math.min(688, parent.width - 48)
+    height: Math.min(632, parent.height - 48)
     standardButtons: Dialog.Close
+    background: Rectangle {
+        color: "#0a0a0a"
+        border.width: 1
+        border.color: "#262626"
+        radius: 8
+    }
 
     property int page: 0
     property double before: 0
@@ -50,6 +56,7 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
+        spacing: 12
         Label {
             visible: text.length > 0
             textFormat: Text.PlainText
@@ -80,27 +87,30 @@ Dialog {
                 Label {
                     Layout.leftMargin: 12
                     text: Qt.formatDateTime(new Date(item.modelData.at * 1000), Locale.ShortFormat)
-                    color: "#bcc8da"
+                    font.family: "Ubuntu Mono"
+                    font.pixelSize: 12
+                    color: "#a3a3a3"
                 }
                 Label {
                     Layout.leftMargin: 12
                     visible: item.modelData.clicked.length === 0
                     text: qsTr("No linked clicks recorded")
-                    color: "#bcc8da"
+                    font.pixelSize: 12
+                    color: "#737373"
                 }
                 Repeater {
                     model: item.modelData.clicked
                     delegate: ItemDelegate {
                         id: click
                         required property var modelData
-                        Layout.leftMargin: 18
+                        Layout.leftMargin: 16
                         Layout.fillWidth: true
                         text: modelData.label
                         onClicked: history.openEntry(modelData.id)
-                        contentItem: Label { text: click.text; textFormat: Text.PlainText; elide: Text.ElideRight }
+                        contentItem: Label { text: click.text; color: "#ffffff"; font.pixelSize: 13; textFormat: Text.PlainText; elide: Text.ElideRight }
                     }
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#394250" }
+                Rectangle { Layout.fillWidth: true; height: 1; color: "#262626" }
             }
         }
         RowLayout {

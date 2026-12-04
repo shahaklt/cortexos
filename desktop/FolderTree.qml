@@ -22,7 +22,7 @@ ListView {
     }
 
     clip: true
-    spacing: 3
+    spacing: 4
     ScrollBar.vertical: ScrollBar {}
     model: {
         const groups = new Map()
@@ -71,7 +71,8 @@ ListView {
     delegate: ItemDelegate {
         id: branch
         required property var modelData
-        width: Math.max(0, tree.width - 14)
+        width: Math.max(0, tree.width - 12)
+        implicitHeight: 36
         highlighted: !modelData.note && tree.filter?.query === modelData.name
         text: modelData.note ? modelData.name
             : qsTr("%1, %2 entries").arg(modelData.name).arg(modelData.entries.length)
@@ -85,29 +86,36 @@ ListView {
             }
         }
         background: Rectangle {
-            color: branch.highlighted ? "#303c49" :
-                branch.hovered || branch.visualFocus ? "#282f3d" : "#1b222e"
+            radius: 6
+            color: branch.highlighted ? "#1a1a1a" :
+                branch.hovered || branch.visualFocus ? "#141414" : "#0a0a0a"
+            border.width: 1
+            border.color: branch.highlighted || branch.visualFocus ? "#ffffff" : "#262626"
         }
         contentItem: RowLayout {
+            spacing: 8
             Item { Layout.preferredWidth: Math.min(branch.modelData.depth, 12) * 16 }
             Rectangle {
                 Layout.preferredWidth: 6
                 Layout.preferredHeight: 6
-                radius: 2
-                color: branch.modelData.note ? "#b6c4d7"
+                radius: 3
+                color: branch.modelData.note ? "#737373"
                     : recordBackend.tableColour("folder", String(branch.modelData.id), recordBackend.dataPalette)
             }
             Label {
                 Layout.fillWidth: true
                 text: branch.modelData.name
-                color: "#e6edf6"
+                color: "#ffffff"
+                font.pixelSize: 13
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
             }
             Label {
                 visible: !branch.modelData.note
                 text: branch.modelData.entries?.length ?? ""
-                color: "#b6c4d7"
+                font.family: "Ubuntu Mono"
+                font.pixelSize: 12
+                color: "#a3a3a3"
             }
         }
     }
