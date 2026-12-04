@@ -477,3 +477,6 @@ mod import_recovery;
 
 #[cfg(target_os = "linux")]
 pub mod record_location;
+
+#[cfg(target_os = "linux")]
+pub mod record_encryption;

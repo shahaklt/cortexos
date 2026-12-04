@@ -394,6 +394,17 @@ public:
         emit dataPaletteChanged();
     }
 
+    Q_INVOKABLE void checkRecordEncryption() {
+#ifdef Q_OS_LINUX
+        canvasQuery(encryptionProcess, {"--record-encryption"},
+                    [this](const QJsonDocument &document) {
+                        emit recordEncryptionReady(document.object().value(QStringLiteral("status")).toString());
+                    }, [this](const QString &) { emit recordEncryptionReady(QStringLiteral("unknown")); });
+#else
+        emit recordEncryptionReady(QStringLiteral("unknown"));
+#endif
+    }
+
     Q_INVOKABLE QColor tableColour(const QString &property, const QString &key,
                                    const QString &palette = {}) const {
         return recordColour(property, key, palette.isEmpty() ? currentPalette : palette);
@@ -498,6 +509,7 @@ public:
 
 signals:
     void dataPaletteChanged();
+    void recordEncryptionReady(const QString &status);
     void addNoteReady();
     void addNoteFailed(const QString &reason);
     void rungPromoted(int count);
@@ -790,6 +802,7 @@ private:
     QProcess wikiCreateProcess;
     QProcess dailyNoteProcess;
     QProcess previewProcess;
+    QProcess encryptionProcess;
     QProcess captureProcess;
     QProcess panicProcess;
     QDate completedMaintenance;

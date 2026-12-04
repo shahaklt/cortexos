@@ -2,7 +2,7 @@ use corpusbrain::Record;
 use std::{error::Error, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let mut arguments = std::env::args_os().skip(1);
+    let mut arguments = std::env::args_os().skip(1).peekable();
     let Some(path) = arguments.next().map(PathBuf::from) else {
         eprintln!(
             "Usage: corpusbrain <database> [FTS5 query | --import-shell-history <format> <path> | --import-git <repo> | --watch-files <root>]"
@@ -40,6 +40,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         let status =
             corpusbrain::terminal_capture::run(&database).map_err(std::io::Error::other)?;
         std::process::exit(status.code().unwrap_or(1));
+    }
+    #[cfg(target_os = "linux")]
+    if arguments.peek().is_some_and(|arg| arg == "--record-encryption") {
+        if arguments.count() != 1 {
+            return Err("Unexpected argument after --record-encryption".into());
+        }
+        corpusbrain::record_location::check_sync_location(&path)?;
+        println!("{}", serde_json::json!({"status": corpusbrain::record_encryption::status(&path)}));
+        return Ok(());
     }
     let record = Record::open(&path)?;
     if let Some(query) = arguments.next() {

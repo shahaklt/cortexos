@@ -27,6 +27,15 @@ ApplicationWindow {
     property bool pinPending: false
     property string error: ""
     property string captureNotice: ""
+    property string encryptionStatus: ""
+    readonly property string encryptionLabel: {
+        switch (encryptionStatus) {
+        case "encrypted": return qsTr("Encrypted block device detected")
+        case "unencrypted": return qsTr("Record volume has an unencrypted backing device")
+        case "unknown": return qsTr("Could not verify the record volume’s encryption")
+        default: return qsTr("Checking record volume encryption…")
+        }
+    }
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
 
@@ -47,6 +56,7 @@ ApplicationWindow {
         property bool showViewPanel: false
         property bool splitCanvas: false
         property int themeIndex: 0
+        property string acknowledgedEncryptionStatus: ""
     }
     Shortcut {
         sequence: "V"
@@ -242,8 +252,16 @@ ApplicationWindow {
         selectSlot(selected < 0 ? 0 : Math.floor((selected - hours[0].start) / 300) + delta)
     }
 
+    function showRecordTrust() {
+        recordTrust.open()
+        if (!window.encryptionStatus)
+            recordBackend.checkRecordEncryption()
+    }
+
     Component.onCompleted: {
         recordBackend.day(0)
+        if (!recordBackend.isDemo)
+            recordBackend.checkRecordEncryption()
         if (recordBackend.startWalkthrough)
             walkthrough.start()
     }
@@ -359,8 +377,30 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: recordTrust
+        objectName: "recordTrust"
+        title: qsTr("Record protection")
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(window.width - 32, 440)
+        standardButtons: Dialog.Close
+        onClosed: if (window.encryptionStatus)
+            shellSettings.acknowledgedEncryptionStatus = window.encryptionStatus
+        contentItem: Label {
+            text: window.encryptionLabel
+            wrapMode: Text.WordWrap
+        }
+    }
+
     Connections {
         target: recordBackend
+        function onRecordEncryptionReady(status) {
+            window.encryptionStatus = status
+            if (!recordBackend.isDemo && status !== "encrypted"
+                    && status !== shellSettings.acknowledgedEncryptionStatus)
+                recordTrust.open()
+        }
         function onCanvasViewReady(view) {
             window.canvasAppearance = Object.assign({}, window.defaultAppearance, view.appearance || {})
         }
@@ -434,6 +474,11 @@ ApplicationWindow {
                 onClicked: if (brainCanvas.item) brainCanvas.item.neuronMode = checked
             }
             ToolButton {
+                visible: window.compactShell
+                text: qsTr("Record protection")
+                onClicked: window.showRecordTrust()
+            }
+            ToolButton {
                 text: qsTr("View")
                 checkable: true
                 checked: shellSettings.showViewPanel
@@ -475,9 +520,32 @@ ApplicationWindow {
     }
 
     ToolButton {
+        anchors.horizontalCenter: rail.horizontalCenter
+        anchors.bottom: rail.bottom
+        width: 40
+        height: 22
+        visible: rail.visible
+        Accessible.name: window.encryptionLabel
+        ToolTip.visible: hovered
+        ToolTip.text: window.encryptionLabel
+        onClicked: window.showRecordTrust()
+        contentItem: Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: 6
+                height: 6
+                radius: 3
+                color: window.encryptionStatus === "encrypted" ? "#a5e6d2"
+                       : window.encryptionStatus === "unencrypted" ? "#ffc0ac" : "#9ea9ba"
+            }
+        }
+    }
+
+    ToolButton {
         anchors.left: rail.left
         anchors.bottom: rail.bottom
-        anchors.margins: 4
+        anchors.bottomMargin: 24
+        anchors.leftMargin: 4
         width: 48
         height: 48
         visible: rail.visible

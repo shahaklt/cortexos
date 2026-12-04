@@ -20,6 +20,8 @@ TestCase {
         property string dataPalette: "Default"
         property bool isDemo: false
         property bool startWalkthrough: false
+        signal recordEncryptionReady(string status)
+        function checkRecordEncryption() {}
         signal vaultUpdated()
         signal canvasViewReady(var view)
         signal omniboxReady(int ticket, var result)
@@ -106,6 +108,21 @@ TestCase {
         compare(window.currentMoment, null)
         testCase.parent = originalParent
     }
+    function test_encryptionWarningAndAcknowledgment() {
+        const window = createTemporaryObject(ribbonWindow, testCase)
+        verify(window)
+        const dialog = findChild(window, "recordTrust")
+        verify(dialog)
+        backend.recordEncryptionReady("encrypted")
+        verify(!dialog.visible)
+        backend.recordEncryptionReady("unencrypted")
+        tryCompare(dialog, "opened", true)
+        dialog.close()
+        tryCompare(dialog, "visible", false)
+        backend.recordEncryptionReady("unencrypted")
+        verify(!dialog.visible)
+    }
+
     function test_themeControlsChangeWindowColour() {
         const window = createTemporaryObject(ribbonWindow, testCase)
         verify(window)
