@@ -1,3 +1,7 @@
+#[cfg(target_os = "linux")]
+pub mod file_capture;
+#[cfg(target_os = "linux")]
+pub mod git_capture;
 use rusqlite::{Connection, OpenFlags, Result, params};
 use sha2::{Digest, Sha256};
 use std::{
@@ -6,6 +10,9 @@ use std::{
     time::Duration,
 };
 
+#[cfg(target_os = "linux")]
+pub mod linux_capture;
+pub mod shell_history;
 pub mod source;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +54,8 @@ pub struct Moment<'a> {
     pub attribution: Attribution<'a>,
 }
 
+pub(crate) type CommandMetadata<'a> = (Option<i32>, Option<i64>, Option<&'a str>, Option<&'a str>);
+
 pub struct Record {
     writer: Mutex<Connection>,
     readers: Mutex<Vec<Connection>>,
@@ -63,6 +72,13 @@ impl Record {
             include_str!("schema.sql"),
             "PRAGMA user_version = 1; COMMIT;"
         ))?;
+        let has_session_ref: bool = writer.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('shell_commands') WHERE name = 'session_ref')",
+            [], |row| row.get(0),
+        )?;
+        if !has_session_ref {
+            writer.execute_batch("ALTER TABLE shell_commands ADD COLUMN session_ref TEXT")?;
+        }
         Ok(Self {
             writer: Mutex::new(writer),
             readers: Mutex::new(Vec::new()),
@@ -71,6 +87,29 @@ impl Record {
     }
 
     pub fn import(&self, entries: &[Entry<'_>]) -> Result<Vec<i64>> {
+        self.import_batch(entries, None).map(|(ids, _)| ids)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn import_shell_history(
+        &self,
+        entries: &[Entry<'_>],
+        metadata: &[CommandMetadata<'_>],
+    ) -> Result<u64> {
+        self.import_batch(entries, Some(metadata))
+            .map(|(_, count)| count)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn import_git_commits(&self, entries: &[Entry<'_>]) -> Result<u64> {
+        self.import_batch(entries, None).map(|(_, count)| count)
+    }
+
+    fn import_batch(
+        &self,
+        entries: &[Entry<'_>],
+        metadata: Option<&[CommandMetadata<'_>]>,
+    ) -> Result<(Vec<i64>, u64)> {
         let mut writer = self.writer.lock().unwrap();
         let transaction = writer.transaction()?;
         let mut project_query = transaction.prepare(
@@ -79,6 +118,7 @@ impl Record {
         let projects = read_projects(&mut project_query)?;
         drop(project_query);
         let mut ids = Vec::with_capacity(entries.len());
+        let mut captured = 0;
         {
             let mut resolve_tier = transaction.prepare_cached(
                 "SELECT tier FROM source_tiers WHERE source = ?1
@@ -91,7 +131,7 @@ impl Record {
                  ON CONFLICT(content_hash) DO UPDATE SET occurred_at = excluded.occurred_at
                  RETURNING id",
             )?;
-            for entry in entries {
+            for (index, entry) in entries.iter().enumerate() {
                 use rusqlite::OptionalExtension;
                 let project = attribute(&projects, &entry.attribution);
                 let tier = resolve_tier
@@ -108,8 +148,31 @@ impl Record {
                 } else {
                     entry.content.len()
                 };
-                let digest = Sha256::digest(entry.content.as_bytes());
-                ids.push(insert.query_row(
+                let mut hash = Sha256::new();
+                if metadata.is_some() {
+                    hash.update(b"corpusbrain shell history\0");
+                    hash.update((entry.source_ref.len() as u64).to_le_bytes());
+                    hash.update(entry.source_ref);
+                }
+                if entry.source == "git" {
+                    hash.update(b"corpusbrain git commit\0");
+                    hash.update(entry.source_ref);
+                } else if matches!(entry.source, "file-events" | "terminal-session") {
+                    hash.update(entry.source);
+                    hash.update(b"\0");
+                    hash.update(entry.source_ref);
+                } else {
+                    hash.update(entry.content.as_bytes());
+                }
+                let digest = hash.finalize();
+                let is_new_git = entry.source == "git"
+                    && !transaction.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM entries WHERE content_hash = ?1)",
+                        [digest.as_slice()],
+                        |row| row.get::<_, bool>(0),
+                    )?;
+                captured += u64::from(is_new_git);
+                let id = insert.query_row(
                     params![
                         entry.source,
                         entry.source_ref,
@@ -121,11 +184,20 @@ impl Record {
                         digest.as_slice()
                     ],
                     |row| row.get(0),
-                )?);
+                )?;
+                if let Some(metadata) = metadata {
+                    let (exit_code, duration_ns, cwd, session) = metadata[index];
+                    captured += transaction.execute(
+                        "INSERT INTO shell_commands (entry_id, exit_code, duration_ns, cwd, session_ref)
+                         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT(entry_id) DO NOTHING",
+                        params![id, exit_code, duration_ns, cwd, session],
+                    )? as u64;
+                }
+                ids.push(id);
             }
         }
         transaction.commit()?;
-        Ok(ids)
+        Ok((ids, captured))
     }
 
     pub fn write_moment(&self, moment: &Moment<'_>) -> Result<i64> {
@@ -269,3 +341,6 @@ fn attribute(projects: &[Project], evidence: &Attribution<'_>) -> Option<i64> {
             })
         })
 }
+
+#[cfg(target_os = "linux")]
+pub mod terminal_capture;

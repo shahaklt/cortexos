@@ -155,3 +155,85 @@ fn moments_coalesce_and_attribution_prefers_cwd() {
         .unwrap();
     assert_eq!(row, (1, 1, 4));
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn atuin_backfill_persists_command_metadata_and_respects_pause() {
+    use corpusbrain::linux_capture::{HistoryFormat, ShellHistory};
+    use corpusbrain::source::Source;
+
+    let fixture = Fixture::new();
+    let history_path = fixture.0.join("history.db");
+    let history = Connection::open(&history_path).unwrap();
+    history
+        .execute_batch(
+            "CREATE TABLE history (
+            id TEXT PRIMARY KEY, command TEXT, timestamp INTEGER, duration INTEGER,
+            exit INTEGER, cwd TEXT, deleted_at INTEGER
+        );
+        INSERT INTO history VALUES
+            ('a', 'cargo test', 1700000000000000000, 4000000, 101, '/demo', NULL),
+            ('b', 'deleted command', 1700000001000000000, 0, 0, '/demo', 1);",
+        )
+        .unwrap();
+    let record = Record::open(&fixture.path()).unwrap();
+    let mut source = ShellHistory::new(history_path, HistoryFormat::Atuin);
+    assert!(source.backfill(&record).is_err());
+    source.enable().unwrap();
+    assert_eq!(source.backfill(&record).unwrap(), 1);
+    assert_eq!(source.backfill(&record).unwrap(), 0);
+    assert_eq!(source.health().captured, 1);
+    source.pause().unwrap();
+    assert!(!source.health().enabled);
+    assert!(source.backfill(&record).is_err());
+
+    let connection = Connection::open(fixture.path()).unwrap();
+    let event = connection
+        .query_row(
+            "SELECT kind, occurred_at, exit_code, duration_ns, cwd
+         FROM entries JOIN shell_commands ON entry_id = id",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, i64>(1)?,
+                    row.get::<_, i32>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        event,
+        ("test".into(), 1_700_000_000, 101, 4_000_000, "/demo".into())
+    );
+    assert!(record.search("deleted", 10).unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn file_watcher_coalesces_edits_and_ignores_excluded_files() {
+    use corpusbrain::{file_capture::FileSource, source::Source};
+    use std::time::{Duration, Instant};
+
+    let fixture = Fixture::new();
+    let root = fixture.0.join("watched");
+    std::fs::create_dir(&root).unwrap();
+    let record = Record::open(&fixture.path()).unwrap();
+    let mut source = FileSource::new(root.clone());
+    source.enable().unwrap();
+    std::fs::write(root.join("note.md"), "initial fixture").unwrap();
+    std::fs::write(root.join("note.md"), "updated fixture").unwrap();
+    std::fs::write(root.join(".env"), "excluded fixture").unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while source.health().captured == 0 && Instant::now() < deadline {
+        source.live(&record).unwrap();
+    }
+    assert_eq!(source.health().captured, 1);
+    assert_eq!(record.search("updated", 10).unwrap().len(), 1);
+    assert!(record.search("excluded", 10).unwrap().is_empty());
+    source.pause().unwrap();
+    assert!(source.live(&record).is_err());
+}

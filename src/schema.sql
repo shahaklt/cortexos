@@ -119,3 +119,13 @@ CREATE TRIGGER IF NOT EXISTS entries_search_delete AFTER DELETE ON entries
 BEGIN
     DELETE FROM entry_search WHERE rowid = OLD.id;
 END;
+
+CREATE TABLE IF NOT EXISTS shell_commands (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    exit_code INTEGER,
+    duration_ns INTEGER CHECK(duration_ns >= 0),
+    cwd TEXT,
+    session_ref TEXT
+);
+CREATE INDEX IF NOT EXISTS shell_failures ON shell_commands(exit_code)
+WHERE exit_code <> 0;

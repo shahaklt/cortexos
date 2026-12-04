@@ -4,11 +4,123 @@ use std::{error::Error, path::PathBuf};
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1);
     let Some(path) = arguments.next().map(PathBuf::from) else {
-        eprintln!("Usage: corpusbrain <database> [FTS5 query]");
+        eprintln!(
+            "Usage: corpusbrain <database> [FTS5 query | --import-shell-history <format> <path> | --import-git <repo> | --watch-files <root>]"
+        );
         std::process::exit(2);
     };
+    #[cfg(target_os = "linux")]
+    if path.as_os_str() == "shell" {
+        let database = arguments
+            .next()
+            .map(PathBuf::from)
+            .ok_or("Usage: corpusbrain shell <database>")?;
+        if arguments.next().is_some() {
+            return Err("Unexpected argument after database path".into());
+        }
+        let status =
+            corpusbrain::terminal_capture::run(&database).map_err(std::io::Error::other)?;
+        std::process::exit(status.code().unwrap_or(1));
+    }
     let record = Record::open(&path)?;
     if let Some(query) = arguments.next() {
+        #[cfg(target_os = "linux")]
+        if query == "--import-shell-history" {
+            use corpusbrain::linux_capture::{HistoryFormat, ShellHistory};
+            use corpusbrain::shell_history::TextHistory;
+            use corpusbrain::source::Source;
+
+            let format = match arguments
+                .next()
+                .as_deref()
+                .and_then(std::ffi::OsStr::to_str)
+            {
+                Some("bash") => HistoryFormat::Text(TextHistory::Bash),
+                Some("zsh") => HistoryFormat::Text(TextHistory::Zsh),
+                Some("fish") => HistoryFormat::Text(TextHistory::Fish),
+                Some("atuin") => HistoryFormat::Atuin,
+                _ => return Err("Expected bash, zsh, fish, or atuin".into()),
+            };
+            let history = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a history path")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected argument after history path".into());
+            }
+            let mut source = ShellHistory::new(history, format);
+            source.enable().map_err(std::io::Error::other)?;
+            println!(
+                "Imported {} shell commands",
+                source.backfill(&record).map_err(std::io::Error::other)?
+            );
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--import-git" {
+            use corpusbrain::{git_capture::GitSource, source::Source};
+            let root = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a Git repository path")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected argument after repository path".into());
+            }
+            let mut source = GitSource::new(root);
+            source.enable().map_err(std::io::Error::other)?;
+            println!(
+                "Imported {} Git commits",
+                source.backfill(&record).map_err(std::io::Error::other)?
+            );
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--watch-files" {
+            use corpusbrain::{file_capture::FileSource, source::Source};
+            let root = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a file watch root")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected argument after watch root".into());
+            }
+            let mut source = FileSource::new(root);
+            source.enable().map_err(std::io::Error::other)?;
+            println!("Watching files");
+            loop {
+                let count = source.live(&record).map_err(std::io::Error::other)?;
+                if count > 0 {
+                    println!("Captured {count} file events");
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--capture-shell" {
+            use std::io::Read;
+            let mut metadata = arguments.map(|arg| {
+                arg.into_string()
+                    .map_err(|_| "Shell metadata must be UTF-8")
+            });
+            let status = metadata.next().ok_or("Expected exit code")??.parse()?;
+            let cwd = metadata.next().ok_or("Expected cwd")??;
+            let start = metadata.next().ok_or("Expected start time")??;
+            let end = metadata.next().ok_or("Expected end time")??;
+            if metadata.next().is_some() {
+                return Err("Unexpected shell metadata".into());
+            }
+            let mut command = String::new();
+            std::io::stdin()
+                .take(1_048_577)
+                .read_to_string(&mut command)?;
+            if command.len() > 1_048_576 {
+                return Err("Shell command exceeds the capture limit".into());
+            }
+            corpusbrain::linux_capture::capture_command(
+                &record, &command, &cwd, status, &start, &end,
+            )
+            .map_err(std::io::Error::other)?;
+            return Ok(());
+        }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");
         }
