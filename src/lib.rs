@@ -466,3 +466,7 @@ pub mod wayland_capture;
 
 #[cfg(target_os = "linux")]
 pub mod compositor_capture;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "tests/import_recovery.rs"]
+mod import_recovery;
