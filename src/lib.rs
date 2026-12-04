@@ -35,6 +35,10 @@ pub mod source;
 mod tag_runs;
 mod tables;
 mod view_state;
+mod waves;
+mod today;
+mod searches;
+mod project_view;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

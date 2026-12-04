@@ -7,6 +7,7 @@ pub struct BrainPoint {
     pub id: i64,
     pub folder_id: Option<i64>,
     pub folder_name: Option<String>,
+    pub title: String,
     pub occurred_at: i64,
     pub words: usize,
     pub links: u64,
@@ -65,16 +66,35 @@ impl Record {
             )?;
             query.query_map([], |row| {
                 let content = row.get::<_, Vec<u8>>(3)?;
+                let text = String::from_utf8_lossy(&content);
                 Ok(BrainPoint {
+                    title: text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim().chars().take(100).collect(),
                     id: row.get(0)?,
                     folder_id: row.get(1)?,
                     folder_name: row.get(6)?,
                     occurred_at: row.get(2)?,
-                    words: String::from_utf8_lossy(&content).split_whitespace().count(),
+                    words: text.split_whitespace().count(),
                     links: row.get(4)?,
                     review_pending: row.get(5)?,
                 })
             })?.collect()
+        })
+    }
+
+    pub fn canvas_folders(&self) -> Result<Vec<serde_json::Value>> {
+        self.read(|db| {
+            let mut query = db.prepare_cached(
+                "SELECT id, name, parent_id FROM folders ORDER BY name COLLATE NOCASE, id",
+            )?;
+            query
+                .query_map([], |row| {
+                    Ok(serde_json::json!({
+                        "id": row.get::<_, i64>(0)?,
+                        "name": row.get::<_, String>(1)?,
+                        "parent_id": row.get::<_, Option<i64>>(2)?
+                    }))
+                })?
+                .collect()
         })
     }
 

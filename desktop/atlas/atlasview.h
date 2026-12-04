@@ -49,6 +49,8 @@ public:
     void setRecords(const QVariantList &records);
     qint64 selected() const { return selectedId; }
     void setSelected(qint64 id);
+    Q_INVOKABLE QVariantMap rungAt(qreal x, qreal y) const;
+    Q_INVOKABLE bool cortexAt(qreal x, qreal y) const;
     Q_INVOKABLE qint64 pointAt(qreal x, qreal y) const;
     Q_INVOKABLE void selectAt(qreal x, qreal y);
     Q_INVOKABLE void stopOrbit();
@@ -99,6 +101,7 @@ private:
     const QVector<qsizetype> &folderPatch(qint64 folder, const QVector<QVector3D> &vertices);
     QHash<qint64, QVector<qsizetype>> folderPatches;
     void moveCamera(int duration);
+    QVector3D spinePosition(qreal fraction) const;
     qreal targetZoom = 1;
     bool focused = false;
     qreal spineOpacity = 1;

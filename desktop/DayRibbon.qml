@@ -19,6 +19,7 @@ ApplicationWindow {
 
     property int dayOffset: 0
     property var hours: []
+    property var activity: []
     property var currentMoment: null
     property real selected: -1
     property bool loadingMoment: false
@@ -28,7 +29,7 @@ ApplicationWindow {
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
 
-    readonly property var defaultAppearance: ({form: "anatomy", labels: "hover", brightness: 1, quality: 3})
+    readonly property var defaultAppearance: ({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
     property var canvasAppearance: defaultAppearance
     Settings {
         id: shellSettings
@@ -47,6 +48,7 @@ ApplicationWindow {
         {key: "brain", label: qsTr("Brain"), icon: "◉"},
         {key: "today", label: qsTr("Today"), icon: "◷"},
         {divider: true},
+        {key: "navigator", label: qsTr("Navigator"), icon: "⌖"},
         {key: "numbers", label: qsTr("Numbers"), icon: "▥"},
         {key: "table", label: qsTr("Table"), icon: "▦"},
         {divider: true},
@@ -74,11 +76,11 @@ ApplicationWindow {
             break
         case "today":
             activeView = "today"
-            moveDay(-dayOffset)
-            ribbon.forceActiveFocus()
+            today.open()
             break
         case "notes": omnibox.showNotes(); break
         case "search": omnibox.open(); break
+        case "navigator": navigator.open(); break
         case "numbers": numbers.open(); break
         case "table": tableBuilder.open(); break
         case "review": review.open(); break
@@ -92,17 +94,31 @@ ApplicationWindow {
     Menu {
         id: navigationMenu
         MenuItem { text: qsTr("Notes"); visible: !window.compactShell; onTriggered: window.navigate("notes") }
+        MenuItem { text: qsTr("Navigator"); visible: window.compactShell; onTriggered: window.navigate("navigator") }
         MenuItem { text: qsTr("Numbers"); visible: window.compactShell; onTriggered: window.navigate("numbers") }
         MenuItem { text: qsTr("Table"); visible: window.compactShell; onTriggered: window.navigate("table") }
         MenuItem { text: qsTr("Review"); visible: window.compactShell; onTriggered: window.navigate("review") }
         MenuItem { text: qsTr("Files"); visible: window.compactShell; onTriggered: window.navigate("files") }
         MenuItem { text: qsTr("Capture"); visible: window.compactShell; onTriggered: window.navigate("capture") }
+        MenuItem { text: qsTr("Waves"); onTriggered: waves.open() }
+        MenuItem { text: qsTr("Searches"); onTriggered: searches.open() }
+        MenuItem { text: qsTr("Projects"); onTriggered: projects.open() }
         MenuItem { text: qsTr("Hosted lookup"); onTriggered: hostedLookup.open() }
         MenuItem { text: qsTr("Atlas licences"); onTriggered: licences.open() }
         MenuItem {
             text: qsTr("Daily note")
             enabled: recordBackend.vaultPath.length > 0
             onTriggered: recordBackend.openDailyNote(0)
+        }
+    }
+
+    NavigatorDialog {
+        id: navigator
+        groups: brainCanvas.item?.navigatorGroups || []
+        currentId: brainCanvas.item?.currentGroup?.id ?? -1
+        onGroupChosen: group => {
+            window.navigate("brain")
+            brainCanvas.item?.jumpToGroup(group)
         }
     }
 
@@ -115,6 +131,13 @@ ApplicationWindow {
 
     SpaceDialog { id: spaces }
     NumbersDialog { id: numbers }
+    WavesDialog { id: waves }
+    SearchesDialog { id: searches }
+    ProjectsDialog { id: projects }
+    TodayDialog {
+        id: today
+        onRibbonRequested: { window.moveDay(-window.dayOffset); ribbon.forceActiveFocus() }
+    }
 
     Omnibox {
         id: omnibox
@@ -179,6 +202,7 @@ ApplicationWindow {
     function moveDay(delta) {
         dayOffset += delta
         hours = []
+        activity = []
         currentMoment = null
         selected = -1
         loadingMoment = false
@@ -336,6 +360,11 @@ ApplicationWindow {
         }
         function onCaptureReady(report) { capturePanel.report = report }
         function onRibbonReady(data) { window.hours = data }
+        function onSpineRungsReady(rungs) { window.activity = rungs }
+        function onRungPromoted(count) {
+            if (count > 0)
+                recordBackend.day(window.dayOffset)
+        }
         function onMomentReady(timestamp, data) {
             if (timestamp === window.selected) {
                 window.currentMoment = data
@@ -410,6 +439,24 @@ ApplicationWindow {
         onActivated: key => window.navigate(key)
     }
 
+    ToolButton {
+        anchors.left: rail.left
+        anchors.bottom: rail.bottom
+        anchors.margins: 4
+        width: 48
+        height: 48
+        visible: rail.visible
+        Accessible.name: qsTr("Open group map")
+        ToolTip.visible: hovered
+        ToolTip.text: qsTr("Group map")
+        onClicked: navigator.open()
+        contentItem: GroupMap {
+            groups: navigator.groups
+            currentId: navigator.currentId
+            miniature: true
+        }
+    }
+
     NavigationRail {
         id: compactBar
         anchors.left: parent.left
@@ -470,6 +517,7 @@ ApplicationWindow {
                 ? "AtlasCanvas.qml" : ""
             onLoaded: {
                 item.appearance = Qt.binding(() => window.canvasAppearance)
+                item.activity = Qt.binding(() => window.activity)
                 item.dayHours = Qt.binding(() => window.hours)
                 item.ribbonTime = Qt.binding(() => window.selected)
             }

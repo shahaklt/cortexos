@@ -78,6 +78,53 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"id": record.write_user_note(&text, "desktop-note")?}));
             return Ok(());
         }
+        if query == "--promote-rung" {
+            let parts = arguments.map(|arg| arg.into_string().ok()
+                .and_then(|value| value.parse::<i64>().ok()).ok_or("Expected rung start and project"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [start, project] = parts.as_slice() else { return Err("Expected rung start and project".into()); };
+            println!("{}", serde_json::json!({"ids": record.promote_rung(*start, (*project != 0).then_some(*project))?}));
+            return Ok(());
+        }
+        if query == "--day-summary" {
+            let bounds = arguments.map(|arg| arg.into_string().ok()
+                .and_then(|value| value.parse::<i64>().ok()).ok_or("Expected integer day bounds"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [start, end] = bounds.as_slice() else {
+                return Err("Expected two day bounds".into());
+            };
+            println!("{}", record.day_summary(*start, *end)?);
+            return Ok(());
+        }
+        if query == "--projects-overview" {
+            if arguments.next().is_some() {
+                return Err("Unexpected Projects argument".into());
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", record.projects_overview(now)?);
+            return Ok(());
+        }
+        if query == "--browser-searches" {
+            let before = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected an exclusive end time")?.parse()?;
+            let page = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a page number")?.parse()?;
+            if arguments.next().is_some() {
+                return Err("Unexpected Searches argument".into());
+            }
+            println!("{}", record.browser_searches(before, page)?);
+            return Ok(());
+        }
+        if query == "--waves" {
+            let days = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected number of days")?.parse()?;
+            if arguments.next().is_some() {
+                return Err("Unexpected Waves argument".into());
+            }
+            let today = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() / 86400) as i64;
+            println!("{}", record.waves(today, days)?);
+            return Ok(());
+        }
         if query == "--numbers" {
             if arguments.next().is_some() {
                 return Err("Unexpected Numbers argument".into());
@@ -312,7 +359,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&domains)?);
             return Ok(());
         }
-        if query == "--day-ribbon" || query == "--spine-rungs" || query == "--day-digests" {
+        if query == "--ribbon-and-spine" || query == "--day-ribbon" || query == "--spine-rungs" || query == "--day-digests" {
             let mut bounds = arguments.map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"));
             let start = bounds
                 .next()
@@ -325,7 +372,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             if bounds.next().is_some() {
                 return Err("Unexpected ribbon argument".into());
             }
-            let output = if query == "--spine-rungs" {
+            let output = if query == "--ribbon-and-spine" {
+                serde_json::json!({"hours": record.day_ribbon(start, end)?, "rungs": record.spine_rungs(start, end)?}).to_string()
+            } else if query == "--spine-rungs" {
                 serde_json::to_string(&record.spine_rungs(start, end)?)?
             } else if query == "--day-digests" {
                 serde_json::to_string(&record.day_digests(start, end)?)?
@@ -497,6 +546,13 @@ fn main() -> Result<(), Box<dyn Error>> {
                 "{}",
                 serde_json::to_string(&record.discard_capture_window(now, minutes)?)?
             );
+            return Ok(());
+        }
+        if query == "--canvas-folders" {
+            if arguments.next().is_some() {
+                return Err("Unexpected folder query argument".into());
+            }
+            println!("{}", serde_json::to_string(&record.canvas_folders()?)?);
             return Ok(());
         }
         if query == "--brain-points" {

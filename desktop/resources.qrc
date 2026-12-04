@@ -10,6 +10,13 @@
     <file>SpaceDialog.qml</file>
     <file>NumbersDialog.qml</file>
     <file>ViewPanel.qml</file>
+    <file>FolderTree.qml</file>
+    <file>GroupMap.qml</file>
+    <file>NavigatorDialog.qml</file>
+    <file>WavesDialog.qml</file>
+    <file>SearchesDialog.qml</file>
+    <file>ProjectsDialog.qml</file>
+    <file>TodayDialog.qml</file>
     <file>NavigationRail.qml</file>
     <file>AddNoteDialog.qml</file>
     <file>AtlasCanvas.qml</file>

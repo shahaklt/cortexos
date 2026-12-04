@@ -147,7 +147,7 @@ void AtlasView::paint(QPainter *painter)
     if (dayEnd > dayStart && !focused && !clusterLayout) {
         for (const auto &rung : rungs) {
             const auto fraction = std::clamp(qreal(rung.time - dayStart) / (dayEnd - dayStart), 0.0, 1.0);
-            const auto screen = project(cordTop + (cordBottom - cordTop) * float(fraction), matrix);
+            const auto screen = project(spinePosition(fraction), matrix);
             const qreal span = 3 + std::min(25.0, std::log1p(rung.events) * 4);
             const bool highlighted = ribbonTime < 0 || (rung.time >= ribbonTime && rung.time < ribbonTime + 300);
             auto colour = rung.project ? QColor::fromHsv(int(quint64(rung.project) * 137 % 360), 100, 238)
@@ -511,7 +511,7 @@ void AtlasView::moveCamera(int duration)
 {
     const bool onSpine = !clusterLayout && !focused && ribbonTime >= dayStart && ribbonTime < dayEnd && dayEnd > dayStart;
     const auto target = neuronMode ? neuronTarget : onSpine
-        ? cordTop + (cordBottom - cordTop) * float(qreal(ribbonTime - dayStart) / (dayEnd - dayStart))
+        ? spinePosition(qreal(ribbonTime - dayStart) / (dayEnd - dayStart))
         : center;
     cameraAnimation.stop();
     startCamera = { zoom, cameraTarget, spineOpacity };
@@ -587,4 +587,52 @@ QColor recordFolderColour(qint64 id)
 {
     return id > 0 ? QColor::fromHsv(int(stableMix(quint64(id)) % 360), 117, 246)
                   : QColor(171, 165, 191);
+}
+
+QVector3D AtlasView::spinePosition(qreal fraction) const
+{
+    return center - QVector3D(0, extent * float(0.27 + 0.23 * fraction), 0);
+}
+
+QVariantMap AtlasView::rungAt(qreal x, qreal y) const
+{
+    if (focused || clusterLayout || neuronMode || dayEnd <= dayStart)
+        return {};
+    const auto matrix = orientation();
+    qreal nearest = 64;
+    const Rung *found = nullptr;
+    for (const auto &rung : rungs) {
+        if (!rung.events)
+            continue;
+        const auto fraction = std::clamp(qreal(rung.time - dayStart) / (dayEnd - dayStart), 0.0, 1.0);
+        const auto screen = project(spinePosition(fraction), matrix);
+        const qreal span = 3 + std::min(25.0, std::log1p(rung.events) * 4);
+        const qreal dx = std::max(0.0, std::abs(screen.x() - x) - span);
+        const qreal dy = screen.y() - y;
+        const qreal distance = dx * dx + dy * dy;
+        if (distance < nearest) {
+            nearest = distance;
+            found = &rung;
+        }
+    }
+    if (!found)
+        return {};
+    return {{QStringLiteral("time"), found->time}, {QStringLiteral("project"), found->project},
+            {QStringLiteral("count"), found->events}};
+}
+
+bool AtlasView::cortexAt(qreal x, qreal y) const
+{
+    const auto cortex = atlas.constFind(QStringLiteral("cortex"));
+    if (cortex == atlas.constEnd())
+        return false;
+    const auto matrix = orientation();
+    const auto &vertices = cortex->vertices;
+    const auto stride = std::max<qsizetype>(1, vertices.size() / 6000);
+    for (qsizetype i = 0; i < vertices.size(); i += stride) {
+        const auto delta = project(vertices[i], matrix) - QPointF(x, y);
+        if (QPointF::dotProduct(delta, delta) < 144)
+            return true;
+    }
+    return false;
 }

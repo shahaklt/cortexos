@@ -23,6 +23,16 @@ impl Record {
         )? != 0)
     }
 
+    pub fn promote_rung(&self, start: i64, project: Option<i64>) -> Result<Vec<i64>> {
+        let end = start.checked_add(60).ok_or(rusqlite::Error::InvalidQuery)?;
+        let writer = self.writer.lock().unwrap();
+        let mut statement = writer.prepare_cached(
+            "UPDATE entries SET tier = 1 WHERE tier = 2 AND tombstoned = 0
+             AND project_id IS ?1 AND occurred_at >= ?2 AND occurred_at < ?3 RETURNING id",
+        )?;
+        statement.query_map(params![project, start, end], |row| row.get(0))?.collect()
+    }
+
     pub fn promote_moment(&self, timestamp: i64) -> Result<Option<i64>> {
         let Some(start) = timestamp.div_euclid(300).checked_mul(300) else {
             return Ok(None);

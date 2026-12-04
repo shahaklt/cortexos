@@ -70,11 +70,21 @@ Pane {
                 }
                 Button {
                     Layout.fillWidth: true
-                    text: qsTr("Spheres")
+                    text: qsTr("Layout")
                     checkable: true
                     checked: panel.appearance.form === "layout"
                     onClicked: panel.appearanceEdited({form: "layout"})
                 }
+            }
+            ComboBox {
+                Layout.fillWidth: true
+                visible: settings.formOpen && panel.appearance.form === "layout"
+                Accessible.name: qsTr("Layout")
+                textRole: "label"
+                valueRole: "key"
+                model: [{label: qsTr("Spheres"), key: "spheres"}, {label: qsTr("Folder tree"), key: "tree"}]
+                currentIndex: indexOfValue(panel.appearance.layout)
+                onActivated: panel.appearanceEdited({layout: currentValue})
             }
             ToolButton {
                 Layout.fillWidth: true
@@ -127,7 +137,7 @@ Pane {
             Button {
                 Layout.fillWidth: true
                 text: qsTr("Reset display settings")
-                onClicked: panel.appearanceEdited({form: "anatomy", labels: "hover", brightness: 1, quality: 3})
+                onClicked: panel.appearanceEdited({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
             }
         }
     }

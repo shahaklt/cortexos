@@ -119,7 +119,7 @@ public:
         const auto date = QDate::currentDate().addDays(offset);
         const auto start = date.startOfDay().toSecsSinceEpoch();
         const auto end = date.addDays(1).startOfDay().toSecsSinceEpoch();
-        run({"--day-ribbon", QString::number(start), QString::number(end)}, false);
+        run({"--ribbon-and-spine", QString::number(start), QString::number(end)}, false);
     }
 
     Q_INVOKABLE void moment(double timestamp) {
@@ -187,17 +187,25 @@ public:
         panicProcess.start(executable, {database, "--discard-capture-window", QString::number(minutes)});
     }
 
+    Q_INVOKABLE void loadCanvasFolders() {
+        canvasQuery(foldersProcess, {"--canvas-folders"}, [this](const QJsonDocument &document) {
+            emit canvasFoldersReady(document.toVariant().toList());
+        });
+    }
+
     Q_INVOKABLE void loadBrainPoints() {
         canvasQuery(pointsProcess, {"--brain-points"}, [this](const QJsonDocument &document) {
             emit brainPointsReady(document.toVariant().toList());
         });
     }
 
-    Q_INVOKABLE void loadSpineRungs(qint64 start, qint64 end) {
-        canvasQuery(rungsProcess, {"--spine-rungs", QString::number(start), QString::number(end)},
-                    [this, start](const QJsonDocument &document) {
-            emit spineRungsReady(start, document.toVariant().toList());
-        });
+    Q_INVOKABLE void promoteRung(qint64 time, qint64 project) {
+        if (rungPromotionProcess.state() != QProcess::NotRunning)
+            return;
+        canvasQuery(rungPromotionProcess, {"--promote-rung", QString::number(time), QString::number(project)},
+                    [this](const QJsonDocument &document) {
+                        emit rungPromoted(document.object().value(QStringLiteral("ids")).toArray().size());
+                    });
     }
 
     Q_INVOKABLE void loadCanvasLinks() {
@@ -386,6 +394,32 @@ public:
         QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
     }
 
+    Q_INVOKABLE void loadDaySummary(int offset) {
+        const auto day = QDate::currentDate().addDays(offset);
+        canvasQuery(daySummaryProcess, {"--day-summary", QString::number(day.startOfDay().toSecsSinceEpoch()),
+                    QString::number(day.addDays(1).startOfDay().toSecsSinceEpoch())},
+                    [this](const QJsonDocument &document) { emit daySummaryReady(document.toVariant()); },
+                    [this](const QString &reason) { emit daySummaryFailed(reason); });
+    }
+
+    Q_INVOKABLE void loadProjects() {
+        canvasQuery(projectsProcess, {"--projects-overview"},
+                    [this](const QJsonDocument &document) { emit projectsReady(document.toVariant()); },
+                    [this](const QString &reason) { emit projectsFailed(reason); });
+    }
+
+    Q_INVOKABLE void loadBrowserSearches(qint64 before, int page) {
+        canvasQuery(browserSearchesProcess, {"--browser-searches", QString::number(before), QString::number(page)},
+                    [this](const QJsonDocument &document) { emit browserSearchesReady(document.toVariant()); },
+                    [this](const QString &reason) { emit browserSearchesFailed(reason); });
+    }
+
+    Q_INVOKABLE void loadWaves(int days) {
+        canvasQuery(wavesProcess, {"--waves", QString::number(days)},
+                    [this](const QJsonDocument &document) { emit wavesReady(document.toVariant()); },
+                    [this](const QString &reason) { emit wavesFailed(reason); });
+    }
+
     Q_INVOKABLE void loadNumbers() {
         canvasQuery(numbersProcess, {"--numbers"}, [this](const QJsonDocument &document) {
             emit numbersReady(document.toVariant());
@@ -406,6 +440,15 @@ public:
 signals:
     void addNoteReady();
     void addNoteFailed(const QString &reason);
+    void rungPromoted(int count);
+    void daySummaryReady(const QVariant &result);
+    void daySummaryFailed(const QString &reason);
+    void projectsReady(const QVariant &result);
+    void projectsFailed(const QString &reason);
+    void browserSearchesReady(const QVariant &result);
+    void browserSearchesFailed(const QString &reason);
+    void wavesReady(const QVariant &result);
+    void wavesFailed(const QString &reason);
     void numbersReady(const QVariant &result);
     void numbersFailed(const QString &reason);
     void spaceReady(const QString &action, const QVariant &result);
@@ -426,8 +469,9 @@ signals:
     void globalDailyShortcutPressed();
     void vaultChanged();
     void vaultUpdated();
-    void spineRungsReady(qint64 start, const QVariantList &rungs);
+    void spineRungsReady(const QVariantList &rungs);
     void canvasLinksReady(const QVariantList &links);
+    void canvasFoldersReady(const QVariantList &folders);
     void brainPointsReady(const QVariantList &points);
     void canvasPreviewReady(qint64 id, const QVariant &entry);
     void dailyNoteReady(qint64 id);
@@ -625,14 +669,17 @@ private:
             }
             QJsonParseError error{};
             const auto document = QJsonDocument::fromJson(data, &error);
-            if (error.error != QJsonParseError::NoError || (moment ? !document.isObject() : !document.isArray())) {
+            if (error.error != QJsonParseError::NoError || !document.isObject()) {
                 emit queryFailed(tr("The record returned an invalid response."));
                 return;
             }
             if (moment)
                 emit momentReady(timestamp, document.toVariant());
-            else
-                emit ribbonReady(document.toVariant().toList());
+            else {
+                const auto result = document.object();
+                emit ribbonReady(result.value(QStringLiteral("hours")).toArray().toVariantList());
+                emit spineRungsReady(result.value(QStringLiteral("rungs")).toArray().toVariantList());
+            }
         });
         process->start(executable, arguments);
     }
@@ -648,8 +695,8 @@ private:
     QProcess maintenanceProcess;
     QProcess pinProcess;
     QProcess pointsProcess;
+    QProcess foldersProcess;
     QProcess linksProcess;
-    QProcess rungsProcess;
     QProcess entryProcess;
     QProcess noteProcess;
     QProcess historyProcess;
@@ -661,6 +708,11 @@ private:
     QProcess searchProcess;
     QProcess spaceProcess;
     QProcess numbersProcess;
+    QProcess wavesProcess;
+    QProcess browserSearchesProcess;
+    QProcess projectsProcess;
+    QProcess daySummaryProcess;
+    QProcess rungPromotionProcess;
     QProcess addNoteProcess;
     QProcess viewWriter;
     QSqlDatabase viewReader;

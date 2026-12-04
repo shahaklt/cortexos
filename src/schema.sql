@@ -203,3 +203,16 @@ CREATE TABLE IF NOT EXISTS saved_tables (
     name TEXT NOT NULL UNIQUE,
     definition TEXT NOT NULL CHECK(json_valid(definition))
 );
+
+CREATE TABLE IF NOT EXISTS entry_promotions (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    promoted_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS entry_promotions_time ON entry_promotions(promoted_at);
+
+CREATE TRIGGER IF NOT EXISTS record_activity_promotion
+AFTER UPDATE OF tier ON entries WHEN OLD.tier = 2 AND NEW.tier = 1
+BEGIN
+    INSERT INTO entry_promotions(entry_id) VALUES(NEW.id)
+    ON CONFLICT(entry_id) DO UPDATE SET promoted_at = excluded.promoted_at;
+END;

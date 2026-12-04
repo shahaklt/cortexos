@@ -20,6 +20,7 @@ struct ViewState {
 struct Appearance {
     form: String,
     labels: String,
+    layout: String,
     brightness: f64,
     quality: u8,
 }
@@ -29,6 +30,7 @@ impl Default for Appearance {
         Self {
             form: "anatomy".into(),
             labels: "hover".into(),
+            layout: "spheres".into(),
             brightness: 1.0,
             quality: 3,
         }
@@ -40,6 +42,7 @@ impl Default for Appearance {
 struct AppearancePatch {
     form: Option<String>,
     labels: Option<String>,
+    layout: Option<String>,
     brightness: Option<f64>,
     quality: Option<u8>,
 }
@@ -142,6 +145,12 @@ impl Record {
                     return Err("Expected anatomy or layout form".into());
                 }
                 appearance.form = form;
+            }
+            if let Some(layout) = change.layout {
+                if !matches!(layout.as_str(), "spheres" | "tree") {
+                    return Err("Expected spheres or tree layout".into());
+                }
+                appearance.layout = layout;
             }
             if let Some(labels) = change.labels {
                 if !matches!(labels.as_str(), "off" | "hover" | "always") {

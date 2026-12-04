@@ -230,7 +230,7 @@ fn tools() -> Vec<Value> {
                     "properties": {"kind": {"const": "search"}, "query": {"type": "string"},
                         "entry_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}}}},
                 "appearance": {"type": "object", "properties": {
-                    "form": {"enum": ["anatomy", "layout"]}, "labels": {"enum": ["off", "hover", "always"]},
+                    "form": {"enum": ["anatomy", "layout"]}, "layout": {"enum": ["spheres", "tree"]}, "labels": {"enum": ["off", "hover", "always"]},
                     "brightness": {"type": "number", "minimum": 0.25, "maximum": 1.75},
                     "quality": {"type": "integer", "minimum": 1, "maximum": 3}}}}), vec![]),
         ("set_retention", "Read retention settings, preview expiry counts, or save a reviewed change for nightly maintenance.",

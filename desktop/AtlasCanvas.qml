@@ -15,12 +15,6 @@ Item {
     readonly property real firstHour: dayHours.length ? dayHours[0].start : 0
     readonly property real dayEnd: dayHours.length ? dayHours[dayHours.length - 1].start + 3600 : 0
 
-    onDayHoursChanged: {
-        if (dayHours.length)
-            recordBackend.loadSpineRungs(dayHours[0].start, dayHours[dayHours.length - 1].start + 3600)
-        else
-            activity = []
-    }
     property var entry: null
     property real pendingDailyNote: 0
     property real hoveredEntry: 0
@@ -30,6 +24,9 @@ Item {
     property var recordFilter: null
     property alias brainFocused: canvas.brainFocused
     property alias neuronMode: canvas.neurons
+    property var folders: []
+    readonly property bool treeVisible: appearance.form === "layout" && appearance.layout === "tree"
+    onTreeVisibleChanged: if (treeVisible) recordBackend.loadCanvasFolders()
     property var appearance: ({form: "anatomy", labels: "hover", brightness: 1, quality: 3})
 
     function applyView(view) {
@@ -39,6 +36,35 @@ Item {
         canvas.neurons = Boolean(view.neurons)
         recordFilter = view.filter || null
         applyingView = false
+    }
+
+    readonly property var navigatorGroups: {
+        const groups = new Map()
+        for (const entry of entries) {
+            const id = entry.folder_id || 0
+            if (!groups.has(id))
+                groups.set(id, { id: id, name: entry.folder_name || qsTr("Inbox"), ids: [] })
+            groups.get(id).ids.push(entry.id)
+        }
+        return Array.from(groups.values()).sort((a, b) => a.id - b.id)
+    }
+    readonly property var currentGroup: navigatorGroups.find(group => group.ids.includes(canvas.selected))
+
+    function jumpToGroup(group) {
+        if (!group.ids.length)
+            return
+        if (surface.treeVisible)
+            recordBackend.patchCanvasView({ appearance: { layout: "spheres" } })
+        canvas.selected = group.ids[0]
+        if (group.id) {
+            canvas.neurons = false
+            canvas.neurons = true
+        } else {
+            canvas.fit()
+        }
+        recordBackend.patchCanvasView({
+            filter: {kind: "search", query: group.name, entry_ids: group.ids.slice(0, 5000)}
+        })
     }
 
     function clearPreview() {
@@ -62,21 +88,25 @@ Item {
 
     Connections {
         target: recordBackend
+        function onRungPromoted(count) {
+            if (count > 0) {
+                recordBackend.loadBrainPoints()
+            }
+        }
         function onCanvasViewReady(view) {
             surface.sharedView = view
             surface.applyView(view)
         }
+        function onCanvasFoldersReady(items) { surface.folders = items }
         function onReviewChanged() {
+            if (surface.treeVisible)
+                recordBackend.loadCanvasFolders()
             if (canvas.selected)
                 recordBackend.loadCanvasEntry(canvas.selected)
         }
         function onGlobalDailyShortcutPressed() {
             if (!noteEditor.visible && !history.visible)
                 recordBackend.openDailyNote(0)
-        }
-        function onSpineRungsReady(start, rungs) {
-            if (surface.dayHours.length && start === surface.firstHour)
-                surface.activity = rungs
         }
         function onCanvasLinksReady(links) { surface.links = links }
         function onBrainPointsReady(entries) {
@@ -159,7 +189,20 @@ Item {
     Shortcut { sequence: "N"; onActivated: canvas.neurons = !canvas.neurons }
     Shortcut { sequence: "F"; onActivated: canvas.fit() }
 
+    FolderTree {
+        anchors.fill: canvas
+        visible: surface.treeVisible
+        folders: surface.folders
+        entries: surface.entries
+        filter: surface.recordFilter
+        onEntryChosen: id => canvas.selected = id
+        onFolderChosen: (label, ids) => {
+            recordBackend.patchCanvasView({filter: {kind: "search", query: label, entry_ids: ids.slice(0, 5000)}})
+        }
+    }
+
     AtlasView {
+        visible: !surface.treeVisible
         id: canvas
         activeFocusOnTab: true
         onActiveFocusChanged: {
@@ -224,6 +267,10 @@ Item {
         DragHandler {
             target: null
             acceptedButtons: Qt.LeftButton
+            id: orbitDrag
+            property var rung: null
+            property bool overCortex: false
+            onCanceled: { rung = null; overCortex = false }
             property vector2d releaseVelocity: Qt.vector2d(0, 0)
             onActiveChanged: {
                 if (active) {
@@ -231,16 +278,37 @@ Item {
                     canvas.forceActiveFocus()
                     canvas.stopOrbit()
                     releaseVelocity = Qt.vector2d(0, 0)
+                    const start = centroid.pressPosition
+                    const hit = canvas.rungAt(start.x, start.y)
+                    rung = hit.count ? hit : null
+                } else if (rung) {
+                    if (overCortex)
+                        recordBackend.promoteRung(rung.time, rung.project)
+                    rung = null
+                    overCortex = false
                 } else if (!surface.orbitHeld) {
                     canvas.coast(releaseVelocity.x, releaseVelocity.y)
                 }
             }
             onTranslationChanged: delta => {
-                if (active && !surface.orbitHeld) {
+                if (active && rung) {
+                    overCortex = canvas.cortexAt(centroid.position.x, centroid.position.y)
+                } else if (active && !surface.orbitHeld) {
                     releaseVelocity = centroid.velocity
                     canvas.orbit(delta.x, delta.y)
                 }
             }
+        }
+
+        Label {
+            visible: !!orbitDrag.rung
+            z: 2
+            x: Math.min(canvas.width - width, Math.max(0, orbitDrag.centroid.position.x + 15))
+            y: Math.min(canvas.height - height, Math.max(0, orbitDrag.centroid.position.y + 15))
+            padding: 8
+            background: Rectangle { color: orbitDrag.overCortex ? "#36554d" : "#222a38"; radius: 4 }
+            text: orbitDrag.overCortex ? qsTr("Release to promote %1 entries").arg(orbitDrag.rung?.count || 0)
+                : qsTr("Drag to the cortex to promote")
         }
 
         DragHandler {
