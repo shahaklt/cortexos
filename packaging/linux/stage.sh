@@ -21,11 +21,6 @@ for unit in corpusbrain-maintenance.service corpusbrain-maintenance.timer; do
     install -Dm644 "$repo/packaging/linux/systemd/$unit" "$prefix/lib/systemd/user/$unit"
 done
 
-install -Dm755 "$repo/packaging/linux/systemd/corpusbrain-maintenance" "$lib/corpusbrain-maintenance"
-for unit in corpusbrain-maintenance.service corpusbrain-maintenance.timer; do
-    install -Dm644 "$repo/packaging/linux/systemd/$unit" "$prefix/lib/systemd/user/$unit"
-done
-
 for file in "$repo"/browser-extension/* "$repo"/hooks/* "$repo"/adapters/README.md \
     "$repo"/adapters/gnome/* "$repo"/adapters/kwin/metadata.json "$repo"/adapters/kwin/contents/code/*; do
     install -Dm644 "$file" "$share/${file#"$repo"/}"

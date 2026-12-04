@@ -31,3 +31,18 @@ and point the native messaging manifest at
 `/usr/lib/corpusbrain/corpusbrain-browser-host` for the managed record. Browser
 registration is per profile. The package also includes the optional shell
 hooks, compositor adapters and asset attribution under `/usr/share`.
+
+## Fedora RPM
+
+Build the release binaries on the target Fedora release and architecture with
+the equivalent Qt and Rust toolchain and `rpm-build`. Use the same Rust and
+qmake commands above, then build the binary RPM.
+
+```sh
+packaging/linux/rpm/build.sh /tmp/corpusbrain.rpm \
+    target/release/corpusbrain desktop/build/corpusbrain-desktop
+```
+
+RPM generates the ELF dependency requirements and the spec lists packages for
+the dynamically loaded Qt modules. Launch, browser registration and the optional
+user timer work through the same paths described above.
