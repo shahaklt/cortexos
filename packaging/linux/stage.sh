@@ -16,6 +16,7 @@ install -Dm755 "$3" "$lib/corpusbrain-desktop"
 install -Dm755 "$repo/packaging/linux/corpusbrain-launcher" "$prefix/bin/corpusbrain-desktop"
 install -Dm755 "$repo/packaging/linux/corpusbrain-browser-host" "$lib/corpusbrain-browser-host"
 install -Dm644 "$repo/packaging/linux/corpusbrain.desktop" "$prefix/share/applications/corpusbrain.desktop"
+install -Dm644 "$repo/packaging/linux/corpusbrain.svg" "$prefix/share/icons/hicolor/scalable/apps/corpusbrain.svg"
 install -Dm755 "$repo/packaging/linux/systemd/corpusbrain-maintenance" "$lib/corpusbrain-maintenance"
 for unit in corpusbrain-maintenance.service corpusbrain-maintenance.timer; do
     install -Dm644 "$repo/packaging/linux/systemd/$unit" "$prefix/lib/systemd/user/$unit"

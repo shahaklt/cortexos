@@ -1,0 +1,45 @@
+#!/bin/sh
+set -eu
+
+HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+
+export PATH="$HERE/usr/bin:$PATH"
+if [ -d "$HERE/usr/lib/qt6/libs" ]; then
+    export LD_LIBRARY_PATH="$HERE/usr/lib/qt6/libs:$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+else
+    export LD_LIBRARY_PATH="$HERE/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+if [ -d "$HERE/usr/plugins" ]; then
+    export QT_PLUGIN_PATH="$HERE/usr/plugins"
+fi
+if [ -d "$HERE/usr/qml" ]; then
+    export QML_IMPORT_PATH="$HERE/usr/qml"
+    export QML2_IMPORT_PATH="$HERE/usr/qml"
+fi
+if [ -x "$HERE/usr/libexec/QtWebEngineProcess" ]; then
+    export QTWEBENGINEPROCESS_PATH="$HERE/usr/libexec/QtWebEngineProcess"
+fi
+if [ -d "$HERE/usr/resources" ]; then
+    export QTWEBENGINE_RESOURCES_PATH="$HERE/usr/resources"
+fi
+if [ -d "$HERE/usr/translations/qtwebengine_locales" ]; then
+    export QTWEBENGINE_LOCALES_PATH="$HERE/usr/translations/qtwebengine_locales"
+fi
+
+case "${1:-}" in
+    --backend)
+        shift
+        exec "$HERE/usr/bin/corpusbrain" "$@"
+        ;;
+    --maintenance)
+        shift
+        exec "$HERE/usr/lib/corpusbrain/corpusbrain-maintenance" "$@"
+        ;;
+    --browser-host)
+        shift
+        exec "$HERE/usr/lib/corpusbrain/corpusbrain-browser-host" "$@"
+        ;;
+    *)
+        exec "$HERE/usr/bin/corpusbrain-desktop" "$@"
+        ;;
+esac

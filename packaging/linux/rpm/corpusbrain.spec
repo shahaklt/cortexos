@@ -28,6 +28,7 @@ tar -xf "%{SOURCE0}" -C "%{buildroot}"
 %{_bindir}/corpusbrain-desktop
 /usr/lib/corpusbrain/
 %{_datadir}/applications/corpusbrain.desktop
+%{_datadir}/icons/hicolor/scalable/apps/corpusbrain.svg
 %{_datadir}/corpusbrain/
 /usr/lib/systemd/user/corpusbrain-maintenance.service
 /usr/lib/systemd/user/corpusbrain-maintenance.timer

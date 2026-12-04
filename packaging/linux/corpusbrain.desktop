@@ -3,5 +3,6 @@ Type=Application
 Name=corpusbrain
 Comment=Explore your local record of notes and activity
 Exec=corpusbrain-desktop
+Icon=corpusbrain
 Terminal=false
 Categories=Utility;

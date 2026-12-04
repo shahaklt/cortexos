@@ -46,3 +46,51 @@ packaging/linux/rpm/build.sh /tmp/corpusbrain.rpm \
 RPM generates the ELF dependency requirements and the spec lists packages for
 the dynamically loaded Qt modules. Launch, browser registration and the optional
 user timer work through the same paths described above.
+
+## AppImage
+
+Stage and bundle a portable AppImage using the shared staging layout plus
+`packaging/linux/appimage/AppRun`:
+
+```sh
+BUNDLE_QT_WEBENGINE=1 RUN_LINUXDEPLOY=1 \
+    packaging/linux/appimage/build.sh /tmp/corpusbrain.AppImage \
+    target/release/corpusbrain desktop/build/corpusbrain-desktop
+```
+
+Pass `--stage-only /tmp/corpusbrain.AppDir` to verify the relocatable AppDir
+without `appimagetool`. `AppRun` supports launching the desktop directly as well
+as `--backend`, `--maintenance`, and `--browser-host` subcommands so the
+AppImage can also back shell hooks, cron/systemd maintenance, and native
+browser messaging.
+
+## Flatpak
+
+Build a single-file bundle with `flatpak-builder` using the KDE 6.8 runtime,
+Qt WebEngine BaseApp, and the Rust SDK extension:
+
+```sh
+packaging/linux/flatpak/build.sh /tmp/corpusbrain.flatpak
+```
+
+Run `packaging/linux/flatpak/build.sh --validate` to check the manifest and
+AppStream metainfo locally.
+
+### Flatpak permissions and portal limits
+
+The Flatpak manifest (`org.corpusbrain.Desktop.yml`) intentionally avoids
+blanket `--filesystem=host` and disables `--share=network` by default:
+
+- **Managed record**: stored under `xdg-data/corpusbrain` with mode `0700`.
+- **Markdown vaults**: opened through the XDG FileChooser/Document portal.
+- **Screenshots and global daily-note shortcut**: routed through
+  `org.freedesktop.portal.Screenshot` and
+  `org.freedesktop.portal.GlobalShortcuts`. Compositors without those portals
+  keep the in-window shortcut (`Ctrl+Alt+D`).
+- **Host capture limits**: inside the sandbox, shell history files, host Git
+  repositories, browser SQLite profiles, native browser messaging hosts,
+  `findmnt`/`lsblk` encryption probes, and host systemd user timers are not
+  visible unless the user explicitly grants read-only overrides (or installs
+  the native deb/rpm/AppImage build for full host activity capture).
+- **Optional outbound routes**: local Ollama loopback and hosted evidence
+  lookup require `--share=network` via `flatpak override --user`.
