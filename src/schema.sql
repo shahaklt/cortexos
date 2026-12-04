@@ -1,0 +1,121 @@
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    root_paths TEXT NOT NULL DEFAULT '[]',
+    domains TEXT NOT NULL DEFAULT '[]',
+    git_remotes TEXT NOT NULL DEFAULT '[]',
+    status TEXT NOT NULL CHECK(status IN ('proposed', 'active', 'archived')),
+    description TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS entries (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    source_ref TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    tier INTEGER NOT NULL CHECK(tier IN (1, 2)),
+    project_id INTEGER REFERENCES projects(id),
+    occurred_at INTEGER NOT NULL,
+    ingested_at INTEGER NOT NULL DEFAULT (unixepoch()),
+    content BLOB NOT NULL,
+    content_hash BLOB NOT NULL UNIQUE CHECK(length(content_hash) = 32),
+    tombstoned INTEGER NOT NULL DEFAULT 0 CHECK(tombstoned IN (0, 1)),
+    CHECK(tier = 1 OR length(content) <= 2048)
+);
+CREATE INDEX IF NOT EXISTS entries_time ON entries(occurred_at);
+CREATE TABLE IF NOT EXISTS entry_versions (
+    id INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL REFERENCES entries(id),
+    content BLOB NOT NULL,
+    editor TEXT NOT NULL,
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE INDEX IF NOT EXISTS versions_entry ON entry_versions(entry_id, id);
+CREATE TABLE IF NOT EXISTS schemas (id INTEGER PRIMARY KEY, definition TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY, schema_id INTEGER NOT NULL REFERENCES schemas(id),
+    model TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS derived (
+    id INTEGER PRIMARY KEY, entry_id INTEGER NOT NULL REFERENCES entries(id),
+    kind TEXT NOT NULL, value TEXT NOT NULL, model TEXT NOT NULL,
+    schema_id INTEGER NOT NULL REFERENCES schemas(id), run_id INTEGER NOT NULL REFERENCES runs(id),
+    confidence REAL NOT NULL CHECK(confidence BETWEEN 0 AND 1),
+    accepted INTEGER CHECK(accepted IN (0, 1)),
+    created_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+CREATE TABLE IF NOT EXISTS links (
+    id INTEGER PRIMARY KEY,
+    from_entry INTEGER NOT NULL REFERENCES entries(id),
+    to_entry INTEGER NOT NULL REFERENCES entries(id),
+    kind TEXT NOT NULL CHECK(kind IN ('derived','user')),
+    score REAL NOT NULL CHECK(score BETWEEN 0 AND 1),
+    source TEXT NOT NULL,
+    UNIQUE(from_entry, to_entry, kind, source)
+);
+CREATE TABLE IF NOT EXISTS moments (
+    id INTEGER PRIMARY KEY,
+    start INTEGER NOT NULL UNIQUE CHECK(start % 300 = 0),
+    end INTEGER NOT NULL CHECK(end = start + 300),
+    dominant_app TEXT NOT NULL,
+    dominant_title TEXT NOT NULL,
+    titles_json TEXT NOT NULL CHECK(json_type(titles_json) = 'array' AND json_array_length(titles_json) <= 8),
+    clipboard_digest BLOB,
+    screenshot_ids TEXT NOT NULL CHECK(json_type(screenshot_ids) = 'array'),
+    keystrokes INTEGER NOT NULL CHECK(keystrokes >= 0),
+    idle_seconds INTEGER NOT NULL CHECK(idle_seconds BETWEEN 0 AND 300),
+    project_id INTEGER REFERENCES projects(id)
+);
+CREATE TABLE IF NOT EXISTS folders (
+    id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES folders(id)
+);
+CREATE TABLE IF NOT EXISTS entry_folders (
+    entry_id INTEGER REFERENCES entries(id), folder_id INTEGER REFERENCES folders(id),
+    PRIMARY KEY(entry_id, folder_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS tags (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+CREATE TABLE IF NOT EXISTS entry_tags (
+    entry_id INTEGER REFERENCES entries(id), tag_id INTEGER REFERENCES tags(id),
+    PRIMARY KEY(entry_id, tag_id)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS spaces (id INTEGER PRIMARY KEY, name TEXT NOT NULL, view TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS source_tiers (
+    source TEXT NOT NULL,
+    project_id INTEGER REFERENCES projects(id),
+    tier INTEGER NOT NULL CHECK(tier BETWEEN 1 AND 3)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS source_tiers_global ON source_tiers(source) WHERE project_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS source_tiers_project ON source_tiers(source, project_id) WHERE project_id IS NOT NULL;
+
+CREATE VIRTUAL TABLE IF NOT EXISTS entry_search USING fts5(content);
+CREATE TRIGGER IF NOT EXISTS entries_immutable BEFORE UPDATE OF content, content_hash ON entries
+BEGIN
+    SELECT RAISE(ABORT, 'Original entry content is immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS versions_immutable BEFORE UPDATE ON entry_versions
+BEGIN
+    SELECT RAISE(ABORT, 'Entry versions are immutable');
+END;
+CREATE TRIGGER IF NOT EXISTS entries_search_insert AFTER INSERT ON entries WHEN NEW.tombstoned = 0
+BEGIN
+    INSERT INTO entry_search(rowid, content) VALUES (NEW.id, CAST(NEW.content AS TEXT));
+END;
+CREATE TRIGGER IF NOT EXISTS versions_search_insert AFTER INSERT ON entry_versions
+WHEN EXISTS (SELECT 1 FROM entries WHERE id = NEW.entry_id AND tombstoned = 0)
+BEGIN
+    DELETE FROM entry_search WHERE rowid = NEW.entry_id;
+    INSERT INTO entry_search(rowid, content) VALUES (NEW.entry_id, CAST(NEW.content AS TEXT));
+END;
+CREATE TRIGGER IF NOT EXISTS entries_search_tombstone AFTER UPDATE OF tombstoned ON entries
+BEGIN
+    DELETE FROM entry_search WHERE rowid = NEW.id;
+    INSERT INTO entry_search(rowid, content)
+    SELECT NEW.id, CAST(COALESCE(
+        (SELECT content FROM entry_versions WHERE entry_id = NEW.id ORDER BY id DESC LIMIT 1),
+        NEW.content
+    ) AS TEXT) WHERE NEW.tombstoned = 0;
+END;
+CREATE TRIGGER IF NOT EXISTS entries_search_delete AFTER DELETE ON entries
+BEGIN
+    DELETE FROM entry_search WHERE rowid = OLD.id;
+END;
