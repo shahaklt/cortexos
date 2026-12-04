@@ -15,6 +15,8 @@ TestCase {
         property real pinRequested: -1
         signal ribbonReady(var data)
         signal momentReady(real timestamp, var data)
+        signal captureDiscarded(var report)
+        signal captureReady(var report)
         signal queryFailed(string message)
         signal momentPinned(real timestamp, bool success)
 

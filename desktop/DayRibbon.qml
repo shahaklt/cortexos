@@ -22,6 +22,7 @@ ApplicationWindow {
     property bool loadingMoment: false
     property bool pinPending: false
     property string error: ""
+    property string captureNotice: ""
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
 
@@ -64,8 +65,102 @@ ApplicationWindow {
         onTriggered: recordBackend.day(0)
     }
 
+    Shortcut {
+        sequence: "Ctrl+Alt+Meta+P"
+        context: Qt.ApplicationShortcut
+        onActivated: panic.open()
+    }
+
+    Dialog {
+        id: panic
+        anchors.centerIn: parent
+        title: qsTr("Discard recent capture")
+        modal: true
+        standardButtons: Dialog.Cancel
+
+        ColumnLayout {
+            anchors.fill: parent
+            Label {
+                text: qsTr("Pause capture and permanently discard recent capture from this record.")
+                wrapMode: Text.Wrap
+                Layout.preferredWidth: 400
+            }
+            RowLayout {
+                Label { text: qsTr("Minutes") }
+                SpinBox { id: panicMinutes; from: 1; to: 1440; value: 5; editable: true }
+            }
+            Button {
+                text: qsTr("Pause and discard")
+                onClicked: {
+                    recordBackend.discardRecentCapture(panicMinutes.value)
+                    panic.close()
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: capturePanel
+        anchors.centerIn: parent
+        title: qsTr("Capture")
+        modal: true
+        width: 510
+        standardButtons: Dialog.Close
+        property var report: null
+
+        onOpened: recordBackend.captureStatus(0, "")
+
+        Timer {
+            interval: 3000
+            repeat: true
+            running: capturePanel.visible
+            onTriggered: recordBackend.captureStatus(0, "")
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 8
+            Button {
+                enabled: Boolean(capturePanel.report)
+                text: capturePanel.report && capturePanel.report.paused
+                    ? qsTr("Resume capture") : qsTr("Pause capture")
+                onClicked: recordBackend.captureStatus(capturePanel.report.paused ? 2 : 1, "")
+            }
+            Button { text: qsTr("Discard recent capture…"); onClicked: panic.open() }
+            Repeater {
+                model: capturePanel.report ? capturePanel.report.sources : []
+                RowLayout {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Label {
+                        text: modelData.id
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: qsTr("%1 stored").arg(modelData.count)
+                    }
+                    Label {
+                        text: modelData.last_capture === null ? qsTr("Never captured")
+                            : Qt.formatDateTime(new Date(modelData.last_capture * 1000), Qt.locale().dateTimeFormat(Locale.ShortFormat))
+                    }
+                    Button {
+                        text: modelData.paused ? qsTr("Resume") : qsTr("Pause")
+                        onClicked: recordBackend.captureStatus(modelData.paused ? 2 : 1, modelData.id)
+                    }
+                }
+            }
+        }
+    }
+
     Connections {
         target: recordBackend
+        function onCaptureDiscarded(report) {
+            window.captureNotice = qsTr("Capture paused. Discarded %1 entries, %2 moments, and %3 screenshots.")
+                .arg(report.activity).arg(report.moments).arg(report.screenshots)
+            window.moveDay(0)
+            recordBackend.captureStatus(0, "")
+        }
+        function onCaptureReady(report) { capturePanel.report = report }
         function onRibbonReady(data) { window.hours = data }
         function onMomentReady(timestamp, data) {
             if (timestamp === window.selected) {
@@ -101,6 +196,7 @@ ApplicationWindow {
                 font.weight: Font.DemiBold
             }
             Item { Layout.fillWidth: true }
+            Button { text: qsTr("Capture"); onClicked: capturePanel.open() }
             Button { text: qsTr("Previous day"); onClicked: window.moveDay(-1) }
             Label {
                 text: {
@@ -121,6 +217,13 @@ ApplicationWindow {
             visible: window.error.length > 0
             text: window.error
             color: "#ffc0ac"
+            wrapMode: Text.Wrap
+            Layout.fillWidth: true
+        }
+
+        Label {
+            visible: window.captureNotice.length > 0
+            text: window.captureNotice
             wrapMode: Text.Wrap
             Layout.fillWidth: true
         }

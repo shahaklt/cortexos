@@ -102,6 +102,12 @@ impl Source for FileSource {
 
     fn live(&mut self, record: &Record) -> SourceResult<u64> {
         let watch = self.watch.as_ref().ok_or("File source is paused")?;
+        if record.source_paused("file-events")? {
+            self.pending.clear();
+            while watch.events.try_recv().is_ok() {}
+            std::thread::sleep(Duration::from_millis(200));
+            return Ok(0);
+        }
         match watch.events.recv_timeout(Duration::from_millis(200)) {
             Ok(event) => self.queue(event?),
             Err(RecvTimeoutError::Timeout) => {}

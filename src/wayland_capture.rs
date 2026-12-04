@@ -235,6 +235,12 @@ impl Source for WaylandFocus {
             .desktop
             .as_mut()
             .ok_or("Wayland focus capture is paused")?;
+        if record.source_paused("ambient")? {
+            self.previous = None;
+            self.moments = AmbientMoments::default();
+            std::thread::sleep(Duration::from_secs(1));
+            return Ok(0);
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let current = desktop.focus()?;
         let idle = desktop.windows.idle;

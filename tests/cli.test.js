@@ -156,3 +156,30 @@ test('daily maintenance reports digest IDs and expiry counts', () => {
     expired: { activity: 0, moments: 0, screenshots: 0 },
   });
 });
+
+test('pause status reports retained sources and changes only the selected source', () => {
+  const database = join(directory, 'record.db');
+  const run = (...args) => JSON.parse(execFileSync('./target/debug/corpusbrain',
+    [database, ...args], { encoding: 'utf8' }));
+  const paused = run('--capture-pause', 'shell-live');
+  expect(paused.paused).toBe(false);
+  expect(paused.sources.find((source) => source.id === 'shell-live')).toMatchObject({
+    paused: true, count: 0, last_capture: null,
+  });
+  expect(paused.sources.find((source) => source.id === 'git').paused).toBe(false);
+  expect(run('--capture-resume', 'shell-live').sources.find((source) => source.id === 'shell-live').paused).toBe(false);
+});
+
+test.runIf(process.platform === 'linux')('shell capture indexes the command but keeps a fixture secret out of the record', () => {
+  const database = join(directory, 'record.db');
+  const binary = './target/debug/corpusbrain';
+  const fixtureSecret = 'generatedcredentialfixture';
+  execFileSync(binary, [database, '--capture-shell', '0', directory, '1700000000', '1700000001'], {
+    input: `API_KEY=${fixtureSecret} printf marker\n`,
+  });
+  const search = (term) => execFileSync(binary, [database, term], { encoding: 'utf8' }).trim();
+  expect(search('marker')).toBe('1');
+  expect(search('REDACTED')).toBe('1');
+  expect(search(fixtureSecret)).toBe('');
+  expect(readFileSync(database).includes(Buffer.from(fixtureSecret))).toBe(false);
+});

@@ -316,6 +316,57 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
+        if query == "--capture-status" || query == "--capture-pause" || query == "--capture-resume"
+        {
+            let source = arguments
+                .next()
+                .map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"))
+                .transpose()?;
+            if arguments.next().is_some() || (query == "--capture-status" && source.is_some()) {
+                return Err("Unexpected capture-control argument".into());
+            }
+            if query != "--capture-status" {
+                let pause = query == "--capture-pause";
+                match source {
+                    Some(id) => record.set_source_paused(&id, pause)?,
+                    None => record.set_capture_paused(pause)?,
+                }
+            }
+            println!("{}", serde_json::to_string(&record.capture_status()?)?);
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--capture-domain" {
+            let values = arguments
+                .map(|value| value.into_string().map_err(|_| "Expected UTF-8"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let [domain, mode] = values.as_slice() else {
+                return Err(
+                    "Expected --capture-domain <hostname> <allow|exclude|metadata|default>".into(),
+                );
+            };
+            corpusbrain::browser_capture::set_domain_policy(&record, domain, mode)
+                .map_err(std::io::Error::other)?;
+            return Ok(());
+        }
+        if query == "--discard-capture-window" {
+            let minutes = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected the number of minutes")?
+                .parse()?;
+            if arguments.next().is_some() {
+                return Err("Unexpected panic-window argument".into());
+            }
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_secs() as i64;
+            println!(
+                "{}",
+                serde_json::to_string(&record.discard_capture_window(now, minutes)?)?
+            );
+            return Ok(());
+        }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");
         }

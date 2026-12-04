@@ -169,6 +169,12 @@ impl Source for X11Focus {
 
     fn live(&mut self, record: &Record) -> SourceResult<u64> {
         let desktop = self.desktop.as_ref().ok_or("X11 focus capture is paused")?;
+        if record.source_paused("ambient")? {
+            self.previous = None;
+            self.moments = AmbientMoments::default();
+            std::thread::sleep(Duration::from_secs(1));
+            return Ok(0);
+        }
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let current = (now, desktop.focus()?, desktop.idle());
         let on_battery = crate::ambient::on_battery();

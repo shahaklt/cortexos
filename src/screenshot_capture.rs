@@ -63,11 +63,17 @@ fn store_screened_png(
         return Ok(None);
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    if looks_sensitive(&text) {
+    if looks_sensitive(&text) || crate::secret_screen::mask(&text) != text {
         return Ok(None);
     }
     let mut writer = record.writer.lock().unwrap();
-    let transaction = writer.transaction()?;
+    let transaction = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if crate::source::capture_paused(&transaction)?
+        || crate::source::source_paused(&transaction, "screenshots")?
+        || crate::source::capture_discarded(&transaction, occurred_at)?
+    {
+        return Ok(None);
+    }
     let id: i64 = transaction.query_row(
         "INSERT INTO screenshots(occurred_at, mime, image, ocr_text) VALUES (?1, 'image/png', ?2, ?3) RETURNING id",
         params![occurred_at, image, text.as_ref()],

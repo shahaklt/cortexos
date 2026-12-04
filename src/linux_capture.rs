@@ -62,6 +62,9 @@ impl Source for ShellHistory {
         if !self.enabled {
             return Err("Shell history source is paused".into());
         }
+        if record.source_paused("shell-history")? {
+            return Ok(0);
+        }
         let commands = self.read()?;
         let path = self.path.canonicalize()?;
         let refs: Vec<_> = commands
@@ -69,10 +72,15 @@ impl Source for ShellHistory {
             .enumerate()
             .map(|(index, _)| format!("{}#{index}", path.display()))
             .collect();
+        let screened: Vec<_> = commands
+            .iter()
+            .map(|command| crate::secret_screen::mask(&command.text))
+            .collect();
         let entries: Vec<_> = commands
             .iter()
             .zip(&refs)
-            .map(|(command, source_ref)| Entry {
+            .zip(&screened)
+            .map(|((command, source_ref), content)| Entry {
                 source: "shell-history",
                 source_ref,
                 kind: classify(&command.text),
@@ -82,7 +90,7 @@ impl Source for ShellHistory {
                     ..Attribution::default()
                 },
                 occurred_at: command.occurred_at.unwrap_or(0),
-                content: &command.text,
+                content,
             })
             .collect();
         let metadata = commands
@@ -152,6 +160,7 @@ pub fn capture_command(
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
     );
     let session = std::env::var("CORPUSBRAIN_SESSION_ID").ok();
+    let content = crate::secret_screen::mask(text);
     record.import_shell_history(
         &[Entry {
             source: "shell-live",
@@ -163,7 +172,7 @@ pub fn capture_command(
                 ..Attribution::default()
             },
             occurred_at: start / 1_000_000_000,
-            content: text,
+            content: &content,
         }],
         &[(
             Some(exit_code),

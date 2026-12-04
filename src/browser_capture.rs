@@ -70,6 +70,110 @@ pub fn project_domains(
     Ok(serde_json::from_str(&value)?)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DomainMode {
+    Allow,
+    Exclude,
+    Metadata,
+}
+
+impl DomainMode {
+    fn parse(value: &str) -> Option<Self> {
+        match value {
+            "allow" => Some(Self::Allow),
+            "exclude" => Some(Self::Exclude),
+            "metadata" => Some(Self::Metadata),
+            _ => None,
+        }
+    }
+}
+
+pub fn set_domain_policy(record: &Record, domain: &str, mode: &str) -> SourceResult<()> {
+    let domain = domain.trim().trim_end_matches('.');
+    if domain.is_empty() || domain.contains(['/', ':', '@', '?', '#', '%']) {
+        return Err("Expected a hostname".into());
+    }
+    let url::Host::Domain(domain) = url::Host::parse(domain)? else {
+        return Err("Expected a hostname".into());
+    };
+    let writer = record.writer.lock().unwrap();
+    if mode == "default" {
+        writer.execute("DELETE FROM capture_domains WHERE domain = ?1", [domain])?;
+    } else if DomainMode::parse(mode).is_some() {
+        writer.execute(
+            "INSERT INTO capture_domains VALUES (?1, ?2)
+             ON CONFLICT(domain) DO UPDATE SET mode = excluded.mode",
+            rusqlite::params![domain, mode],
+        )?;
+    } else {
+        return Err("Expected allow, exclude, metadata, or default".into());
+    }
+    Ok(())
+}
+
+fn domain_policies(record: &Record) -> rusqlite::Result<Vec<(String, String)>> {
+    record.read(|db| {
+        let mut query = db.prepare_cached(
+            "SELECT domain, mode FROM capture_domains ORDER BY length(domain) DESC, domain",
+        )?;
+        query
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect()
+    })
+}
+
+fn capture_mode(url: &Url, rules: &[(String, String)]) -> DomainMode {
+    let Some(host) = url.host_str() else {
+        return DomainMode::Exclude;
+    };
+    let host = host.trim_end_matches('.');
+    let matches = |domain: &str| {
+        host == domain
+            || host
+                .strip_suffix(domain)
+                .is_some_and(|prefix| prefix.ends_with('.'))
+    };
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.path_segments().into_iter().flatten().any(|part| {
+            matches!(
+                part.to_ascii_lowercase().as_str(),
+                "login" | "signin" | "oauth" | "oauth2" | "authorize" | "2fa" | "mfa"
+            )
+        })
+    {
+        return DomainMode::Exclude;
+    }
+    if let Some(mode) = rules
+        .iter()
+        .find(|(domain, _)| matches(domain))
+        .and_then(|(_, mode)| DomainMode::parse(mode))
+    {
+        return mode;
+    }
+    if [
+        "chase.com",
+        "bankofamerica.com",
+        "wellsfargo.com",
+        "mychart.com",
+        "patientaccess.com",
+        "1password.com",
+        "bitwarden.com",
+        "lastpass.com",
+    ]
+    .iter()
+    .any(|domain| matches(domain))
+        || host
+            .split('.')
+            .any(|label| matches!(label, "mychart" | "patientportal"))
+    {
+        DomainMode::Exclude
+    } else {
+        DomainMode::Allow
+    }
+}
+
 impl Source for BrowserSource {
     fn probe(&self) -> SourceResult<bool> {
         Ok(self.path.try_exists()? && self.path.is_file())
@@ -92,6 +196,9 @@ impl Source for BrowserSource {
         if !self.enabled {
             return Err("Browser history source is paused".into());
         }
+        if record.source_paused("browser-history")? {
+            return Ok(0);
+        }
         let path = self.path.canonicalize()?;
         let history = Connection::open_with_flags(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let snapshot = tempfile::NamedTempFile::new()?;
@@ -108,6 +215,7 @@ impl Source for BrowserSource {
         };
         let mut statement = snapshot.prepare(sql)?;
         let mut visits = Vec::new();
+        let policies = domain_policies(record)?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
@@ -122,17 +230,24 @@ impl Source for BrowserSource {
             let Ok(url) = Url::parse(&raw_url) else {
                 continue;
             };
-            if !matches!(url.scheme(), "http" | "https")
-                || url.host_str().is_none()
-                || !url.username().is_empty()
-                || url.password().is_some()
-            {
+            if record.capture_discarded(occurred_at)? {
                 continue;
             }
-            let query = search_query(&url);
-            let content = match &query {
-                Some(query) => format!("{query}\n{raw_url}\n{title}"),
-                None => format!("{raw_url}\n{title}"),
+            let mode = capture_mode(&url, &policies);
+            if mode == DomainMode::Exclude {
+                continue;
+            }
+            let query = if mode == DomainMode::Allow {
+                search_query(&url)
+            } else {
+                None
+            };
+            let content = if mode == DomainMode::Metadata {
+                url.host_str().unwrap_or_default().to_owned()
+            } else if let Some(query) = &query {
+                format!("{query}\n{raw_url}\n{title}")
+            } else {
+                format!("{raw_url}\n{title}")
             };
             visits.push((
                 id,
@@ -255,25 +370,34 @@ fn capture_native_visit(record: &Record, message: &serde_json::Value) -> SourceR
         .filter(|id| !id.is_empty() && id.len() <= 128)
         .ok_or("Missing visit ID")?;
     let url = Url::parse(raw_url)?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || message["private"].as_bool() != Some(false)
-    {
+    let mode = capture_mode(&url, &domain_policies(record)?);
+    if mode == DomainMode::Exclude || message["private"].as_bool() != Some(false) {
         return Ok(None);
     }
     let start = message["startedAt"]
         .as_i64()
         .filter(|value| *value > 0)
         .ok_or("Missing timestamp")?;
+    if record.capture_discarded(start / 1000)? {
+        return Ok(None);
+    }
     let dwell = message["dwellMs"]
         .as_u64()
         .ok_or("Missing dwell duration")?;
     let title = field("title").unwrap_or("");
-    let query = search_query(&url);
-    let details = query.as_deref().unwrap_or("");
-    let content = format!("{details}\n{raw_url}\n{title}\nDwell: {dwell} ms");
+    let query = if mode == DomainMode::Allow {
+        search_query(&url)
+    } else {
+        None
+    };
+    let content = if mode == DomainMode::Metadata {
+        format!("{}\nDwell: {dwell} ms", url.host_str().unwrap_or_default())
+    } else {
+        format!(
+            "{}\n{raw_url}\n{title}\nDwell: {dwell} ms",
+            query.as_deref().unwrap_or("")
+        )
+    };
     let source_ref = format!("native:{visit}");
     let (ids, _) = record.import_browser_visits(&[Entry {
         source: "browser-history",

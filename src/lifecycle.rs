@@ -91,6 +91,41 @@ impl Record {
         })
     }
 
+    pub fn discard_capture_window(&self, now: i64, minutes: u16) -> Result<RetentionCounts> {
+        if !(1..=1440).contains(&minutes) {
+            return Err(rusqlite::Error::InvalidParameterName(
+                "Panic window must be 1–1440 minutes".into(),
+            ));
+        }
+        let cutoff = now.saturating_sub(i64::from(minutes) * 60);
+        let mut writer = self.writer.lock().unwrap();
+        let tx = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO capture_discard_windows VALUES (?1, ?2)",
+            params![cutoff, now],
+        )?;
+        tx.execute(
+            "INSERT INTO settings VALUES ('capture.paused', '1')
+             ON CONFLICT(key) DO UPDATE SET value = '1'",
+            [],
+        )?;
+        let captured = "occurred_at BETWEEN ?1 AND ?2 AND source IN (
+            'shell-history', 'shell-live', 'terminal-session', 'file-events', 'git', 'browser-history', 'ambient'
+        )";
+        delete_entry_dependencies(&tx, captured, &[&cutoff, &now])?;
+        let counts = RetentionCounts {
+            activity: tx.execute(&format!("DELETE FROM entries WHERE {captured}"), params![cutoff, now])? as u64,
+            moments: tx.execute("DELETE FROM moments WHERE start <= ?2 AND end > ?1", params![cutoff, now])? as u64,
+            screenshots: tx.execute(
+                "DELETE FROM screenshots WHERE occurred_at BETWEEN ?1 AND ?2
+                 AND NOT EXISTS (SELECT 1 FROM entry_screenshots WHERE screenshot_id = screenshots.id)",
+                params![cutoff, now],
+            )? as u64,
+        };
+        tx.commit()?;
+        Ok(counts)
+    }
+
     pub fn expire(
         &self,
         now: i64,
@@ -101,23 +136,7 @@ impl Record {
         let mut writer = self.writer.lock().unwrap();
         let transaction =
             writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let expired_ids = format!("SELECT id FROM entries WHERE {EXPIRED_ACTIVITY}");
-        transaction.execute(
-            &format!("DELETE FROM links WHERE from_entry IN ({expired_ids}) OR to_entry IN ({expired_ids})"),
-            [activity],
-        )?;
-        for table in [
-            "entry_versions",
-            "derived",
-            "entry_folders",
-            "entry_tags",
-            "entry_screenshots",
-        ] {
-            transaction.execute(
-                &format!("DELETE FROM {table} WHERE entry_id IN ({expired_ids})"),
-                [activity],
-            )?;
-        }
+        delete_entry_dependencies(&transaction, EXPIRED_ACTIVITY, &[&activity])?;
         let counts = RetentionCounts {
             activity: delete(&transaction, "entries", EXPIRED_ACTIVITY, activity)?,
             moments: delete(&transaction, "moments", EXPIRED_MOMENTS, ambient)?,
@@ -126,6 +145,34 @@ impl Record {
         transaction.commit()?;
         Ok(counts)
     }
+}
+
+fn delete_entry_dependencies(
+    transaction: &rusqlite::Transaction<'_>,
+    predicate: &str,
+    arguments: &[&dyn rusqlite::ToSql],
+) -> Result<()> {
+    let expired_ids = format!("SELECT id FROM entries WHERE {predicate}");
+    transaction.execute(
+        &format!(
+            "DELETE FROM links WHERE from_entry IN ({expired_ids}) OR to_entry IN ({expired_ids})"
+        ),
+        arguments,
+    )?;
+    for table in [
+        "entry_versions",
+        "derived",
+        "entry_folders",
+        "entry_tags",
+        "entry_screenshots",
+        "moment_promotions",
+    ] {
+        transaction.execute(
+            &format!("DELETE FROM {table} WHERE entry_id IN ({expired_ids})"),
+            arguments,
+        )?;
+    }
+    Ok(())
 }
 
 const EXPIRED_ACTIVITY: &str = "tier = 2 AND occurred_at < ?1";

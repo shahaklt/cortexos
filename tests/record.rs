@@ -615,3 +615,95 @@ fn day_digest_keeps_evidence_and_is_stable_on_retry() {
     )));
     assert!(!text.contains("authored outlines"));
 }
+
+#[test]
+fn global_pause_is_shared_across_record_connections() {
+    let fixture = Fixture::new();
+    let first = Record::open(&fixture.path()).unwrap();
+    let second = Record::open(&fixture.path()).unwrap();
+    first.set_capture_paused(true).unwrap();
+    let command = Entry {
+        source: "shell-live",
+        ..entry("fixture command", Tier::Activity, 100)
+    };
+    assert!(second.capture_paused().unwrap());
+    assert!(second.import(&[command]).unwrap().is_empty());
+    assert_eq!(
+        second
+            .import(&[entry("authored", Tier::Authored, 100)])
+            .unwrap()
+            .len(),
+        1
+    );
+    second.set_capture_paused(false).unwrap();
+    assert!(!first.capture_paused().unwrap());
+    let command = Entry {
+        source: "shell-live",
+        ..entry("fixture command", Tier::Activity, 100)
+    };
+    assert_eq!(first.import(&[command]).unwrap().len(), 1);
+}
+
+#[test]
+fn panic_window_pauses_capture_and_rejects_replayed_commands() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let command = || Entry {
+        source: "shell-live",
+        ..entry("captured fixture", Tier::Activity, 950)
+    };
+    record
+        .import(&[command(), entry("handwritten fixture", Tier::Authored, 950)])
+        .unwrap();
+    let report = record.discard_capture_window(1000, 1).unwrap();
+    assert_eq!(report.activity, 1);
+    assert!(record.capture_paused().unwrap());
+    assert!(record.search("captured", 10).unwrap().is_empty());
+    assert_eq!(record.search("handwritten", 10).unwrap().len(), 1);
+    record.set_capture_paused(false).unwrap();
+    assert!(record.import(&[command()]).unwrap().is_empty());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn live_domain_policy_excludes_and_strips_visit_details() {
+    use corpusbrain::browser_capture::{native_host, set_domain_policy};
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    set_domain_policy(&record, "example.invalid", "exclude").unwrap();
+    set_domain_policy(&record, "work.example.invalid", "metadata").unwrap();
+    let mut input = Vec::new();
+    for (index, url) in [
+        "https://personal.example.invalid/privatefixture",
+        "https://work.example.invalid/workfixture?query=hidden",
+        "https://work.example.invalid/login",
+        "https://mychart.com/medicalfixture",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "id": format!("fixture-{index}"), "url": url, "title": "fixturetitle",
+            "startedAt": 1700000000000_i64, "dwellMs": 123, "private": false,
+        }))
+        .unwrap();
+        input.extend_from_slice(&(bytes.len() as u32).to_ne_bytes());
+        input.extend_from_slice(&bytes);
+    }
+    native_host(&record, input.as_slice(), Vec::new()).unwrap();
+    let db = Connection::open(fixture.path()).unwrap();
+    let content: String = db
+        .query_row("SELECT cast(content AS TEXT) FROM entries", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(content, "work.example.invalid\nDwell: 123 ms");
+    assert_eq!(record.search("dwell", 10).unwrap().len(), 1);
+    assert!(record.search("fixturetitle", 10).unwrap().is_empty());
+    assert!(
+        record
+            .search("privatefixture OR workfixture OR medicalfixture", 10)
+            .unwrap()
+            .is_empty()
+    );
+}

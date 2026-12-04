@@ -53,7 +53,51 @@ public:
         pinProcess.start(executable, {database, "--promote-moment", QString::number(time)});
     }
 
+    Q_INVOKABLE void captureStatus(int action, const QString &source) {
+        if (captureProcess.state() != QProcess::NotRunning)
+            return;
+        captureProcess.disconnect(this);
+        connect(&captureProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this](int code, QProcess::ExitStatus status) {
+            const auto report = QJsonDocument::fromJson(captureProcess.readAllStandardOutput());
+            if (code == 0 && status == QProcess::NormalExit && report.isObject())
+                emit captureReady(report.toVariant());
+            else
+                emit queryFailed(tr("Could not read capture status."));
+        });
+        connect(&captureProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit queryFailed(captureProcess.errorString());
+        });
+        const auto flag = action == 1 ? "--capture-pause" : action == 2 ? "--capture-resume" : "--capture-status";
+        QStringList arguments{database, flag};
+        if (!source.isEmpty())
+            arguments.append(source);
+        captureProcess.start(executable, arguments);
+    }
+
+    Q_INVOKABLE void discardRecentCapture(int minutes) {
+        if (panicProcess.state() != QProcess::NotRunning)
+            return;
+        panicProcess.disconnect(this);
+        connect(&panicProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this](int code, QProcess::ExitStatus status) {
+            const auto output = QJsonDocument::fromJson(panicProcess.readAllStandardOutput());
+            if (code == 0 && status == QProcess::NormalExit && output.isObject())
+                emit captureDiscarded(output.toVariant());
+            else
+                emit queryFailed(tr("Could not discard recent capture."));
+        });
+        connect(&panicProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit queryFailed(panicProcess.errorString());
+        });
+        panicProcess.start(executable, {database, "--discard-capture-window", QString::number(minutes)});
+    }
+
 signals:
+    void captureDiscarded(const QVariant &report);
+    void captureReady(const QVariant &report);
     void ribbonReady(const QVariantList &hours);
     void momentReady(qint64 timestamp, const QVariant &moment);
     void momentPinned(qint64 timestamp, bool success);
@@ -143,6 +187,8 @@ private:
     QTimer maintenanceTimer;
     QProcess maintenanceProcess;
     QProcess pinProcess;
+    QProcess captureProcess;
+    QProcess panicProcess;
     QDate completedMaintenance;
     QProcess *dayProcess = nullptr;
     QProcess *momentProcess = nullptr;

@@ -71,7 +71,7 @@ impl AmbientMoments {
             let titles: Vec<_> = ranked(&bucket.titles).take(8).collect();
             let title = titles.first().copied().unwrap_or_default();
             let screenshots: Vec<_> = bucket.screenshots.iter().copied().collect();
-            record.write_moment(&Moment {
+            let id = record.write_moment(&Moment {
                 start,
                 dominant_app: app,
                 dominant_title: title,
@@ -86,7 +86,7 @@ impl AmbientMoments {
                 },
             })?;
             self.pending.remove(&start);
-            written += 1;
+            written += usize::from(id != 0);
         }
         Ok(written)
     }

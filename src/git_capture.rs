@@ -66,6 +66,9 @@ impl Source for GitSource {
         if !self.enabled {
             return Err("Git source is paused".into());
         }
+        if record.source_paused("git")? {
+            return Ok(0);
+        }
         let root = self.root.canonicalize()?;
         let branch = self
             .git(&["rev-parse", "--abbrev-ref", "HEAD"])

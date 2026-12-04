@@ -16,7 +16,7 @@ impl ClipboardDigest {
     }
 
     pub(crate) fn observe(&mut self, text: &str) -> Option<[u8; 32]> {
-        if text.is_empty() || text.len() >= 4096 {
+        if text.is_empty() || text.len() >= 4096 || crate::secret_screen::mask(text) != text {
             return None;
         }
         let mut digest = Sha256::new();

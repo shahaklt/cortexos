@@ -152,3 +152,14 @@ CREATE INDEX IF NOT EXISTS entry_screenshots_image ON entry_screenshots(screensh
 
 CREATE UNIQUE INDEX IF NOT EXISTS daily_digest_identity
 ON entries (source_ref) WHERE source = 'day-digest';
+
+CREATE TABLE IF NOT EXISTS capture_domains (
+    domain TEXT PRIMARY KEY,
+    mode TEXT NOT NULL CHECK(mode IN ('allow', 'exclude', 'metadata'))
+);
+
+CREATE TABLE IF NOT EXISTS capture_discard_windows (
+    start INTEGER NOT NULL,
+    end INTEGER NOT NULL CHECK(end >= start),
+    PRIMARY KEY(start, end)
+) WITHOUT ROWID;

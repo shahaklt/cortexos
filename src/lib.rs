@@ -10,6 +10,8 @@ pub mod git_capture;
 pub mod lifecycle;
 #[cfg(target_os = "linux")]
 pub mod screenshot_capture;
+#[cfg(target_os = "linux")]
+mod secret_screen;
 use rusqlite::{Connection, OpenFlags, Result, params};
 use sha2::{Digest, Sha256};
 use std::{
@@ -141,7 +143,23 @@ impl Record {
         metadata: Option<&[CommandMetadata<'_>]>,
     ) -> Result<(Vec<i64>, u64)> {
         let mut writer = self.writer.lock().unwrap();
-        let transaction = writer.transaction()?;
+        let transaction =
+            writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let paused = source::capture_paused(&transaction)?;
+        for entry in entries {
+            if matches!(
+                entry.source,
+                "shell-history"
+                    | "shell-live"
+                    | "git"
+                    | "file-events"
+                    | "terminal-session"
+                    | "browser-history"
+            ) && (paused || source::source_paused(&transaction, entry.source)?)
+            {
+                return Ok((Vec::new(), 0));
+            }
+        }
         let mut project_query = transaction.prepare(
             "SELECT id, name, root_paths, domains, git_remotes FROM projects WHERE status = 'active' ORDER BY id",
         )?;
@@ -162,6 +180,22 @@ impl Record {
                  RETURNING id",
             )?;
             for (index, entry) in entries.iter().enumerate() {
+                if matches!(
+                    entry.source,
+                    "shell-history"
+                        | "shell-live"
+                        | "terminal-session"
+                        | "file-events"
+                        | "git"
+                        | "browser-history"
+                ) && source::capture_discarded(&transaction, entry.occurred_at)?
+                {
+                    if entry.source == "browser-history" {
+                        // Restart the import on the next pass so referral IDs remain aligned.
+                        return Ok((Vec::new(), 0));
+                    }
+                    continue;
+                }
                 use rusqlite::OptionalExtension;
                 let project = attribute(&projects, &entry.attribution);
                 let tier = resolve_tier
@@ -234,7 +268,17 @@ impl Record {
     }
 
     pub fn write_moment(&self, moment: &Moment<'_>) -> Result<i64> {
-        let writer = self.writer.lock().unwrap();
+        let mut connection = self.writer.lock().unwrap();
+        let writer =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if source::capture_paused(&writer)? || source::source_paused(&writer, "ambient")?
+            || writer.query_row(
+                "SELECT EXISTS(SELECT 1 FROM capture_discard_windows WHERE start < ?1 + 300 AND end >= ?1)",
+                [moment.start], |row| row.get::<_, bool>(0),
+            )?
+        {
+            return Ok(0);
+        }
         let mut project_query = writer.prepare_cached(
             "SELECT id, name, root_paths, domains, git_remotes FROM projects WHERE status = 'active' ORDER BY id",
         )?;
@@ -242,7 +286,8 @@ impl Record {
         let project_id = attribute(&projects, &moment.attribution);
         let titles = serde_json::json!(moment.titles).to_string();
         let screenshots = serde_json::json!(moment.screenshot_ids).to_string();
-        writer.query_row(
+        drop(project_query);
+        let id = writer.query_row(
             "INSERT INTO moments (start, end, dominant_app, dominant_title, titles_json,
                 clipboard_digest, screenshot_ids, keystrokes, idle_seconds, project_id)
              VALUES (?1, ?1 + 300, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -272,7 +317,9 @@ impl Record {
                 project_id
             ],
             |row| row.get(0),
-        )
+        )?;
+        writer.commit()?;
+        Ok(id)
     }
 
     pub fn search(&self, query: &str, limit: u32) -> Result<Vec<i64>> {

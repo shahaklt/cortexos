@@ -24,7 +24,8 @@ pub fn run(database: &Path) -> SourceResult<ExitStatus> {
     use std::io::Read;
     let mut buffer = Vec::new();
     transcript.reopen()?.take(2048).read_to_end(&mut buffer)?;
-    let content = String::from_utf8_lossy(&buffer);
+    let decoded = String::from_utf8_lossy(&buffer);
+    let content = crate::secret_screen::mask(&decoded);
     record.import(&[Entry {
         source: "terminal-session",
         source_ref: &session,
