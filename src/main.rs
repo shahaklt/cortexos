@@ -367,6 +367,25 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             return Ok(());
         }
+        if query == "--brain-points" {
+            if arguments.next().is_some() {
+                return Err("Unexpected brain query argument".into());
+            }
+            println!("{}", serde_json::to_string(&record.brain_points()?)?);
+            return Ok(());
+        }
+        if query == "--canvas-entry" {
+            let id = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected an entry ID")?
+                .parse()?;
+            if arguments.next().is_some() {
+                return Err("Unexpected entry query argument".into());
+            }
+            println!("{}", serde_json::to_string(&record.canvas_entry(id)?)?);
+            return Ok(());
+        }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");
         }

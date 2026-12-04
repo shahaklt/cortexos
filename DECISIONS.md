@@ -77,3 +77,8 @@ Two reference clips (three supplied links led to the same clip): [15-second clip
 - Panic-window CLI pauses capture and discards known capture entries from the requested interval, plus overlapping moment buckets. The discarded timestamp interval persists to prevent backfill replay. User-authored entries are preserved. Digest excerpts and screenshots already attached to retained promotions may survive. The desktop hotkey and stronger purge semantics remain pending.
 - The panic dialog is available from Capture and the application-scoped Ctrl+Alt+Meta+P shortcut. It confirms the chosen interval before permanent deletion and shows the reported counts. System-wide shortcut registration remains pending.
 - Remaining privacy requirements include encrypted reveal, desktop tray integration, app policy controls, and screenshot region blur. Discard currently targets the live local record and does not rewrite old backups.
+
+## Stage 7 in progress
+
+- The canvas point query emits one compact row per visible T1 entry. It uses the latest version for word counts, link degree against visible endpoints, and pending derived status for the review ring. Multi-folder entries choose the lowest folder ID as their stable primary anchor. The detail query fetches the current content separately so point loading does not transfer note bodies to the renderer.
+- The atlas extraction script pins and verifies the upstream Z-Anatomy archive, extracts only the blend file, and opens it with autoexecution disabled. The planned renderer consumes grouped indexed triangles in a Y-up coordinate system. The current ARM Linux environment has no Blender executable, so extraction still needs runtime verification.

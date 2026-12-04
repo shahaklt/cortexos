@@ -707,3 +707,32 @@ fn live_domain_policy_excludes_and_strips_visit_details() {
             .is_empty()
     );
 }
+
+#[test]
+fn brain_points_emit_one_per_visible_authored_entry_with_current_size() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let ids = record
+        .import(&[
+            entry("Original note", Tier::Authored, 10),
+            entry("Activity fixture", Tier::Activity, 11),
+            entry("Hidden note", Tier::Authored, 12),
+        ])
+        .unwrap();
+    let db = Connection::open(fixture.path()).unwrap();
+    db.execute("UPDATE entries SET tombstoned = 1 WHERE id = ?1", [ids[2]])
+        .unwrap();
+    db.execute("INSERT INTO entry_versions (entry_id, content, editor) VALUES (?1, CAST('Edited fixture note' AS BLOB), 'test')", [ids[0]]).unwrap();
+    db.execute("INSERT INTO links (from_entry, to_entry, kind, score, source) VALUES (?1, ?2, 'user', 1, 'test')", [ids[0], ids[1]]).unwrap();
+    let points = record.brain_points().unwrap();
+    assert_eq!(points.len(), 1);
+    assert_eq!(
+        (points[0].id, points[0].words, points[0].links),
+        (ids[0], 3, 1)
+    );
+    assert_eq!(
+        record.canvas_entry(ids[0]).unwrap().unwrap().content,
+        "Edited fixture note"
+    );
+    assert!(record.canvas_entry(ids[2]).unwrap().is_none());
+}

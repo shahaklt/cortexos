@@ -1,4 +1,5 @@
 pub mod ambient;
+pub mod anatomy;
 #[cfg(target_os = "linux")]
 pub mod browser_capture;
 #[cfg(target_os = "linux")]
