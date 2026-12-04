@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
+import QtQuick.Dialogs as FileDialogs
 import QtQuick.Layouts
 
 ApplicationWindow {
@@ -25,6 +26,50 @@ ApplicationWindow {
     property string captureNotice: ""
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
+
+    FileDialogs.FolderDialog {
+        id: chooseVault
+        title: qsTr("Choose Markdown vault")
+        onAccepted: recordBackend.selectVault(selectedFolder)
+    }
+
+    Dialog {
+        id: vault
+        title: qsTr("Markdown vault")
+        anchors.centerIn: parent
+        width: Math.min(490, window.width - 48)
+        modal: true
+        standardButtons: Dialog.Close
+        ColumnLayout {
+            width: parent.width
+            Label {
+                Layout.fillWidth: true
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: recordBackend.vaultPath || qsTr("Choose a folder to import and watch its Markdown notes.")
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: recordBackend.vaultStatus
+            }
+            RowLayout {
+                Button { text: qsTr("Choose folder…"); onClicked: chooseVault.open() }
+                Button {
+                    text: qsTr("Disconnect")
+                    enabled: recordBackend.vaultPath.length > 0
+                    onClicked: recordBackend.selectVault("")
+                }
+            }
+            Label {
+                visible: recordBackend.vaultPath.length > 0
+                text: recordBackend.globalDailyShortcut ? qsTr("Ctrl+Alt+D from any app")
+                    : qsTr("Ctrl+Alt+D works inside corpusbrain")
+            }
+        }
+    }
 
     function moveDay(delta) {
         dayOffset += delta
@@ -170,6 +215,10 @@ ApplicationWindow {
 
     Connections {
         target: recordBackend
+        function onVaultUpdated() {
+            recordBackend.loadBrainPoints()
+            recordBackend.day(window.dayOffset)
+        }
         function onCaptureDiscarded(report) {
             window.captureNotice = qsTr("Capture paused. Discarded %1 entries, %2 moments, and %3 screenshots.")
                 .arg(report.activity).arg(report.moments).arg(report.screenshots)
@@ -213,6 +262,12 @@ ApplicationWindow {
             }
             Item { Layout.fillWidth: true }
             Button { text: qsTr("Licences"); onClicked: licences.open() }
+            Button { text: qsTr("Vault"); onClicked: vault.open() }
+            Button {
+                text: qsTr("Daily note")
+                visible: recordBackend.vaultPath.length > 0
+                onClicked: recordBackend.openDailyNote(0)
+            }
             Button { text: qsTr("Capture"); onClicked: capturePanel.open() }
             Button { text: qsTr("Previous day"); onClicked: window.moveDay(-1) }
             Label {

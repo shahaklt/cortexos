@@ -398,6 +398,112 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&entry)?);
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
+        if query == "--watch-vault" {
+            let root = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a Markdown vault directory")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected vault argument".into());
+            }
+            corpusbrain::notes::watch_vault(&record, &root, |report| {
+                println!("{}", serde_json::json!({"created": report.created, "revised": report.revised, "unchanged": report.unchanged, "renamed": report.renamed, "deleted": report.deleted}));
+            }).map_err(std::io::Error::other)?;
+            return Ok(());
+        }
+        if query == "--import-vault" {
+            let root = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a Markdown vault directory")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected vault argument".into());
+            }
+            println!(
+                "{}",
+                serde_json::to_string(&record.import_vault(&root).map_err(std::io::Error::other)?)?
+            );
+            return Ok(());
+        }
+        if query == "--vault-daily-note" {
+            let root = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a vault directory")?;
+            let date = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a local date")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected daily note argument".into());
+            }
+            let id = record
+                .daily_note_for_vault(&root, &date)
+                .map_err(std::io::Error::other)?;
+            println!("{}", serde_json::json!({"id": id}));
+            return Ok(());
+        }
+        if query == "--create-wiki-note" || query == "--daily-note" {
+            let id = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a note ID")?
+                .parse()?;
+            let target = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a target")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected wiki creation argument".into());
+            }
+            let id = if query == "--daily-note" {
+                record.daily_note(id, &target)
+            } else {
+                record.create_wiki_note(id, &target)
+            }
+            .map_err(std::io::Error::other)?;
+            println!("{}", serde_json::json!({"id": id}));
+            return Ok(());
+        }
+        if query == "--wiki-targets" {
+            let id = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a note ID")?
+                .parse()?;
+            let prefix = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a query")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected wiki target argument".into());
+            }
+            println!(
+                "{}",
+                serde_json::to_string(&record.wiki_targets(id, &prefix)?)?
+            );
+            return Ok(());
+        }
+        if query == "--note-history" || query == "--note-edit" || query == "--note-restore" {
+            let arguments = arguments
+                .map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let result = match (query.to_str(), arguments.as_slice()) {
+                (Some("--note-history"), [id]) => serde_json::to_value(record.note_history(id.parse()?)?)?,
+                (Some("--note-edit"), [id, base, editor]) => {
+                    use std::io::Read;
+                    let mut content = Vec::new();
+                    std::io::stdin().read_to_end(&mut content)?;
+                    serde_json::json!({"version": record.append_edit(id.parse()?, base.parse()?, editor, &content).map_err(std::io::Error::other)?})
+                }
+                (Some("--note-restore"), [id, base, editor, version]) =>
+                    serde_json::json!({"version": record.restore_revision(id.parse()?, base.parse()?, editor, version.parse()?).map_err(std::io::Error::other)?}),
+                _ => return Err("Expected --note-history <id>, --note-edit <id> <base-version> <editor>, or --note-restore <id> <base-version> <editor> <version>".into()),
+            };
+            println!("{result}");
+            return Ok(());
+        }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");
         }

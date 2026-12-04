@@ -163,3 +163,10 @@ CREATE TABLE IF NOT EXISTS capture_discard_windows (
     end INTEGER NOT NULL CHECK(end >= start),
     PRIMARY KEY(start, end)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS vault_notes (
+    root TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    entry_id INTEGER NOT NULL UNIQUE REFERENCES entries(id),
+    PRIMARY KEY(root, relative_path)
+) WITHOUT ROWID;

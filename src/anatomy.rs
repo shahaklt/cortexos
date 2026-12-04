@@ -19,6 +19,8 @@ pub struct CanvasEntry {
     pub source: String,
     pub occurred_at: i64,
     pub content: String,
+    pub version: i64,
+    pub editable: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,29 +107,33 @@ impl Record {
         self.read(|db| {
             db.query_row(
                 "SELECT id, kind, source, occurred_at,
-                    CASE WHEN ?2 < 0 THEN body ELSE substr(body, 1, ?2) END
-                 FROM (SELECT entries.*,
+                    CASE WHEN ?2 < 0 THEN body ELSE substr(body, 1, ?2) END,
+                    coalesce((SELECT max(id) FROM entry_versions WHERE entry_id = id_outer), 0), tier
+                 FROM (SELECT entries.*, entries.id AS id_outer,
                     coalesce((SELECT content FROM entry_versions WHERE entry_id = entries.id
                         ORDER BY id DESC LIMIT 1), content) AS body
                     FROM entries WHERE id = ?1 AND tombstoned = 0)",
                 rusqlite::params![id, limit],
                 |row| {
+                    let mut bytes: Vec<u8> = row.get(4)?;
+                    if limit >= 0 && bytes.len() == limit as usize {
+                        if let Err(error) = std::str::from_utf8(&bytes) {
+                            if error.error_len().is_none() {
+                                bytes.truncate(error.valid_up_to());
+                            }
+                        }
+                    }
+                    let kind: String = row.get(1)?;
+                    let editable = limit < 0 && row.get::<_, u8>(6)? == 1
+                        && matches!(kind.as_str(), "note" | "digest") && std::str::from_utf8(&bytes).is_ok();
                     Ok(CanvasEntry {
                         id: row.get(0)?,
-                        kind: row.get(1)?,
+                        kind,
                         source: row.get(2)?,
                         occurred_at: row.get(3)?,
-                        content: {
-                            let mut bytes: Vec<u8> = row.get(4)?;
-                            if limit >= 0 && bytes.len() == limit as usize {
-                                if let Err(error) = std::str::from_utf8(&bytes) {
-                                    if error.error_len().is_none() {
-                                        bytes.truncate(error.valid_up_to());
-                                    }
-                                }
-                            }
-                            String::from_utf8_lossy(&bytes).into_owned()
-                        },
+                        content: String::from_utf8_lossy(&bytes).into_owned(),
+                        version: row.get(5)?,
+                        editable,
                     })
                 },
             )

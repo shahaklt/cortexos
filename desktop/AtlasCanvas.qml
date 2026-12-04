@@ -1,5 +1,7 @@
 import QtQuick
 import QtQuick.Controls
+import QtWebEngine
+import QtWebChannel
 import Corpusbrain 1.0
 
 Item {
@@ -20,6 +22,7 @@ Item {
             activity = []
     }
     property var entry: null
+    property real pendingDailyNote: 0
     property real hoveredEntry: 0
     property var preview: null
 
@@ -44,6 +47,10 @@ Item {
 
     Connections {
         target: recordBackend
+        function onGlobalDailyShortcutPressed() {
+            if (!noteEditor.visible && !history.visible)
+                recordBackend.openDailyNote(0)
+        }
         function onSpineRungsReady(start, rungs) {
             if (surface.dayHours.length && start === surface.firstHour)
                 surface.activity = rungs
@@ -54,10 +61,68 @@ Item {
             if (id === surface.hoveredEntry)
                 surface.preview = entry
         }
-        function onCanvasEntryReady(id, entry) {
-            if (id === canvas.selected)
-                surface.entry = entry
+        function onWikiTargetsReady(id, prefix, targets) {
+            if (noteEditor.visible && id === noteEditor.entryId && prefix === noteEditor.wikiQuery) {
+                noteEditor.wikiTargets = targets
+                noteEditor.wikiReady = true
+            }
         }
+        function onDailyNoteReady(id) {
+            surface.pendingDailyNote = id
+            if (canvas.selected === id)
+                recordBackend.loadCanvasEntry(id)
+            else
+                canvas.selected = id
+            recordBackend.loadBrainPoints()
+        }
+        function onWikiNoteCreated(id, target) {
+            if (noteEditor.visible && id === noteEditor.entryId && target === noteEditor.wikiQuery.trim())
+                noteEditor.insertWikiTarget(target)
+        }
+        function onNoteHistoryReady(id, rows) {
+            if (history.visible && id === history.entryId)
+                history.rows = rows
+        }
+        function onNoteSaved(id, success, reason) {
+            if (history.visible && history.saving && id === history.entryId) {
+                history.saving = false
+                if (success) {
+                    recordBackend.loadNoteHistory(id)
+                    if (canvas.selected === id)
+                        recordBackend.loadCanvasEntry(id)
+                } else {
+                    history.error = reason
+                }
+                return
+            }
+            if (id !== noteEditor.entryId)
+                return
+            noteEditor.saving = false
+            if (success) {
+                noteEditor.close()
+                if (canvas.selected === id)
+                    recordBackend.loadCanvasEntry(id)
+            } else {
+                noteEditor.error = reason
+            }
+        }
+        function onCanvasEntryReady(id, entry) {
+            if (id === canvas.selected) {
+                surface.entry = entry
+                if (id === surface.pendingDailyNote) {
+                    surface.pendingDailyNote = 0
+                    if (entry && entry.editable)
+                        noteEditor.edit(entry)
+                }
+            }
+        }
+    }
+
+    Shortcut {
+        sequence: "Ctrl+Alt+D"
+        enabled: recordBackend.vaultPath.length > 0 && !recordBackend.globalDailyShortcut
+            && !noteEditor.visible && !history.visible
+        onActivated: recordBackend.openDailyNote(0)
     }
 
     Shortcut { sequence: "B"; onActivated: canvas.brainFocused = !canvas.brainFocused }
@@ -215,6 +280,272 @@ Item {
         }
     }
 
+    Dialog {
+        id: noteEditor
+        title: qsTr("Edit note")
+        modal: true
+        anchors.centerIn: parent
+        width: Math.min(760, surface.width - 32)
+        height: Math.min(600, surface.height)
+        closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
+
+        property real entryId: 0
+        property real baseVersion: 0
+        property bool saving: false
+        property string error: ""
+        property string original: ""
+        property bool crlf: false
+
+        property string wikiQuery: ""
+        property int wikiStart: -1
+        property var wikiTargets: []
+        property bool vaultBacked: false
+        property bool wikiReady: false
+        property int wikiEnd: 0
+        property bool editorReady: false
+
+        function updateCompletion(textBefore, cursor) {
+            wikiDelay.stop()
+            wikiReady = false
+            wikiTargets = []
+            wikiStart = -1
+            wikiQuery = ""
+            if (!visible || !vaultBacked)
+                return
+            const match = textBefore.match(/\[\[([^\[\]\n]{0,100})$/)
+            if (!match)
+                return
+            wikiStart = cursor - textBefore.length + match.index
+            wikiEnd = cursor
+            wikiQuery = match[1]
+            wikiDelay.start()
+        }
+
+        function insertWikiTarget(target) {
+            if (wikiStart >= 0 && target) {
+                noteBridge.insertTarget(wikiStart, wikiEnd, target)
+                wikiTargets = []
+            }
+        }
+
+        Timer {
+            id: wikiDelay
+            interval: 130
+            onTriggered: recordBackend.loadWikiTargets(noteEditor.entryId, noteEditor.wikiQuery)
+        }
+
+        function edit(entry) {
+            entryId = entry.id
+            baseVersion = entry.version
+            vaultBacked = entry.source === "markdown-vault"
+            wikiTargets = []
+            original = entry.content
+            crlf = original.includes("\r\n") && !original.replace(/\r\n/g, "").includes("\n")
+            error = ""
+            open()
+            if (editorReady)
+                noteBridge.openDraft(original)
+        }
+
+        function save(text) {
+            if (saving)
+                return
+            saving = true
+            error = ""
+            const normalizedOriginal = original.replace(/\r\n?/g, "\n")
+            const draft = text === normalizedOriginal ? original
+                : crlf ? text.replace(/\n/g, "\r\n") : text
+            recordBackend.saveNote(entryId, baseVersion, draft)
+        }
+
+        QtObject {
+            id: noteBridge
+            WebChannel.id: "noteBridge"
+            property string firstTarget: noteEditor.visible && noteEditor.wikiTargets.length
+                ? noteEditor.wikiTargets[0] : ""
+            signal openDraft(string text)
+            signal requestDraft()
+            signal insertTarget(int from, int to, string target)
+            function ready() {
+                noteEditor.editorReady = true
+                if (noteEditor.visible)
+                    openDraft(noteEditor.original)
+            }
+            function save(text) {
+                if (noteEditor.visible)
+                    noteEditor.save(text)
+            }
+            function selectionChanged(textBefore, cursor) {
+                noteEditor.updateCompletion(textBefore, cursor)
+            }
+            function complete(target) {
+                if (target === firstTarget)
+                    noteEditor.insertWikiTarget(target)
+            }
+        }
+
+        Shortcut {
+            sequences: [StandardKey.Save]
+            enabled: noteEditor.visible && noteEditor.editorReady
+            onActivated: noteBridge.requestDraft()
+        }
+
+        contentItem: Item {
+            Label {
+                id: saveError
+                width: parent.width
+                visible: text.length > 0
+                text: noteEditor.error
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: "#ffc0ac"
+            }
+            Loader {
+                anchors.top: saveError.visible ? saveError.bottom : parent.top
+                anchors.bottom: completion.visible ? completion.top : createTarget.visible ? createTarget.top : parent.bottom
+                width: parent.width
+                active: noteEditor.visible
+                onActiveChanged: {
+                    if (!active)
+                        noteEditor.editorReady = false
+                }
+                sourceComponent: WebEngineView {
+                    url: "qrc:/editor/index.html"
+                    profile: WebEngineProfile { offTheRecord: true }
+                    webChannel: WebChannel { registeredObjects: [noteBridge] }
+                    settings.localContentCanAccessRemoteUrls: false
+                    settings.localContentCanAccessFileUrls: false
+                    onNavigationRequested: request => {
+                        if (request.url.toString() !== "qrc:/editor/index.html")
+                            request.reject()
+                    }
+                }
+            }
+            Button {
+                id: createTarget
+                anchors.bottom: parent.bottom
+                visible: noteEditor.wikiReady && noteEditor.wikiQuery.trim().length > 0
+                    && !noteEditor.wikiTargets.includes(noteEditor.wikiQuery.trim())
+                text: qsTr("Create wiki target")
+                onClicked: recordBackend.createWikiNote(noteEditor.entryId, noteEditor.wikiQuery.trim())
+            }
+            ComboBox {
+                id: completion
+                anchors.bottom: createTarget.visible ? createTarget.top : parent.bottom
+                width: parent.width
+                visible: noteEditor.wikiTargets.length > 0
+                model: noteEditor.wikiTargets
+                onActivated: index => noteEditor.insertWikiTarget(noteEditor.wikiTargets[index])
+            }
+
+        }
+
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Cancel")
+                enabled: !noteEditor.saving
+                onClicked: noteEditor.close()
+            }
+            Button {
+                text: noteEditor.saving ? qsTr("Saving…") : qsTr("Save")
+                enabled: noteEditor.editorReady && !noteEditor.saving
+                onClicked: noteBridge.requestDraft()
+            }
+        }
+    }
+
+    Dialog {
+        id: history
+        title: qsTr("Revision history")
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(820, surface.width - 32)
+        height: Math.min(570, surface.height)
+        closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
+
+        property real entryId: 0
+        property var rows: []
+        property bool saving: false
+        property string error: ""
+        readonly property var revision: revisionPicker.currentIndex >= 0
+            ? rows[revisionPicker.currentIndex] : null
+
+        function showEntry(id) {
+            rows = []
+            error = ""
+            entryId = id
+            open()
+            recordBackend.loadNoteHistory(id)
+        }
+
+        function diff() {
+            if (!revision || !rows.length)
+                return ""
+            const oldLines = revision.text.split("\n")
+            const latest = rows[0].text.split("\n")
+            let start = 0
+            while (start < oldLines.length && start < latest.length && oldLines[start] === latest[start])
+                ++start
+            let oldEnd = oldLines.length
+            let newEnd = latest.length
+            while (oldEnd > start && newEnd > start && oldLines[oldEnd - 1] === latest[newEnd - 1]) {
+                --oldEnd
+                --newEnd
+            }
+            if (oldEnd === start && newEnd === start)
+                return qsTr("No differences from the current revision.")
+            return oldLines.slice(start, oldEnd).map(line => "− " + line)
+                .concat(latest.slice(start, newEnd).map(line => "+ " + line)).join("\n")
+        }
+
+        contentItem: Item {
+            ComboBox {
+                id: revisionPicker
+                width: parent.width
+                model: history.rows.map(row =>
+                    qsTr("%1 · %2 · %3")
+                        .arg(row.version === 0 ? qsTr("Original") : qsTr("Version %1").arg(row.version))
+                        .arg(row.editor).arg(Qt.formatDateTime(new Date(row.created_at * 1000), Qt.locale().dateTimeFormat(Locale.ShortFormat))))
+            }
+            Label {
+                id: historyStatus
+                anchors.top: revisionPicker.bottom
+                width: parent.width
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: history.error || qsTr("Selected revision compared with current")
+            }
+            ScrollView {
+                anchors.top: historyStatus.bottom
+                anchors.bottom: parent.bottom
+                width: parent.width
+                contentWidth: availableWidth
+                TextArea {
+                    readOnly: true
+                    textFormat: TextEdit.PlainText
+                    wrapMode: TextEdit.Wrap
+                    text: history.diff()
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTr("Close")
+                enabled: !history.saving
+                onClicked: history.close()
+            }
+            Button {
+                text: qsTr("Restore as new revision")
+                enabled: !history.saving && revisionPicker.currentIndex > 0 && !!history.revision
+                onClicked: {
+                    history.saving = true
+                    history.error = ""
+                    recordBackend.restoreNote(history.entryId, history.rows[0].version, history.revision.version)
+                }
+            }
+        }
+    }
+
     Pane {
         id: detail
         visible: canvas.selected !== 0
@@ -230,6 +561,29 @@ Item {
             onClicked: canvas.selected = 0
         }
 
+        Button {
+            id: editButton
+            visible: !!surface.entry && surface.entry.editable
+            text: qsTr("Edit")
+            onClicked: noteEditor.edit(surface.entry)
+        }
+
+        Button {
+            anchors.left: editButton.right
+            anchors.leftMargin: 6
+            visible: editButton.visible
+            text: qsTr("History")
+            onClicked: history.showEntry(surface.entry.id)
+        }
+
+        Button {
+            anchors.right: close.left
+            anchors.rightMargin: 6
+            visible: !!surface.entry && surface.entry.source === "markdown-vault"
+            text: qsTr("Today")
+            onClicked: recordBackend.openDailyNote(surface.entry.id)
+        }
+
         ScrollView {
             anchors.top: close.bottom
             anchors.topMargin: 12
@@ -240,6 +594,7 @@ Item {
 
             TextArea {
                 readOnly: true
+                textFormat: TextEdit.PlainText
                 selectByMouse: true
                 wrapMode: TextEdit.Wrap
                 text: surface.entry ? surface.entry.content : qsTr("Loading entry…")

@@ -9,6 +9,7 @@ pub mod file_capture;
 #[cfg(target_os = "linux")]
 pub mod git_capture;
 pub mod lifecycle;
+pub mod notes;
 #[cfg(target_os = "linux")]
 pub mod screenshot_capture;
 #[cfg(target_os = "linux")]

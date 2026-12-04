@@ -2,6 +2,9 @@
   <qresource prefix="/">
     <file>DayRibbon.qml</file>
     <file>AtlasCanvas.qml</file>
+    <file>editor/index.html</file>
+    <file>editor/THIRD_PARTY_LICENSES.txt</file>
+    <file>editor/editor.bundle.js</file>
     <file compress="9">atlas/corpusbrain.json</file>
   </qresource>
 </RCC>

@@ -1,7 +1,12 @@
 #include "atlas/atlasview.h"
+#include "platform/dailyhotkey.h"
 #include <QDateTime>
+#include <QFileInfo>
+#include <QSettings>
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QJsonValue>
@@ -10,11 +15,16 @@
 #include <QQmlContext>
 #include <QVariant>
 #include <QTimer>
+#include <QUrl>
+#include <QWindow>
 #include <QDebug>
 
 class RecordBackend final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QString vaultPath READ vaultPath NOTIFY vaultChanged)
+    Q_PROPERTY(QString vaultStatus READ vaultStatus NOTIFY vaultChanged)
+    Q_PROPERTY(bool globalDailyShortcut READ globalDailyShortcut NOTIFY globalDailyShortcutChanged)
 
 public:
     RecordBackend(QString executable, QString database)
@@ -22,6 +32,69 @@ public:
         connect(&maintenanceTimer, &QTimer::timeout, this, &RecordBackend::maintain);
         maintenanceTimer.start(60000);
         QTimer::singleShot(0, this, &RecordBackend::maintain);
+        vaultKey = QStringLiteral("vaults/") + QFileInfo(this->database).absoluteFilePath();
+        connect(&vaultWatcher, &QProcess::readyReadStandardOutput, this, [this] {
+            while (vaultWatcher.canReadLine()) {
+                const auto report = QJsonDocument::fromJson(vaultWatcher.readLine()).object();
+                if (!report.contains(QStringLiteral("created")))
+                    continue;
+                vaultMessage = tr("Watching Markdown files");
+                emit vaultChanged();
+                emit vaultUpdated();
+            }
+        });
+        connect(&vaultWatcher, qOverload<int, QProcess::ExitStatus>(&QProcess::finished),
+                this, [this] {
+            if (vaultRoot.isEmpty())
+                return;
+            const auto details = QString::fromUtf8(vaultWatcher.readAllStandardError()).trimmed();
+            vaultMessage = details.isEmpty() ? tr("Vault watcher stopped.") : details;
+            emit vaultChanged();
+        });
+        connect(&vaultWatcher, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) {
+                vaultMessage = vaultWatcher.errorString();
+                emit vaultChanged();
+            }
+        });
+        QTimer::singleShot(0, this, [this] {
+            const auto saved = QSettings().value(vaultKey).toString();
+            if (!saved.isEmpty())
+                selectVault(QUrl::fromLocalFile(saved));
+        });
+    }
+
+    ~RecordBackend() override {
+        if (vaultWatcher.state() != QProcess::NotRunning) {
+            vaultWatcher.kill();
+            vaultWatcher.waitForFinished();
+        }
+    }
+
+    QString vaultPath() const { return vaultRoot; }
+    QString vaultStatus() const { return vaultMessage; }
+    bool globalDailyShortcut() const { return dailyShortcutRegistered; }
+    void setGlobalDailyShortcut(bool registered) {
+        if (dailyShortcutRegistered == registered)
+            return;
+        dailyShortcutRegistered = registered;
+        emit globalDailyShortcutChanged();
+    }
+
+    Q_INVOKABLE void selectVault(const QUrl &folder) {
+        if (!folder.isEmpty() && !folder.isLocalFile())
+            return;
+        vaultRoot.clear();
+        if (vaultWatcher.state() != QProcess::NotRunning) {
+            vaultWatcher.kill();
+            vaultWatcher.waitForFinished();
+        }
+        vaultRoot = folder.toLocalFile();
+        QSettings().setValue(vaultKey, vaultRoot);
+        vaultMessage = vaultRoot.isEmpty() ? QString() : tr("Opening vault…");
+        emit vaultChanged();
+        if (!vaultRoot.isEmpty())
+            vaultWatcher.start(executable, {database, "--watch-vault", vaultRoot});
     }
 
     Q_INVOKABLE void day(int offset) {
@@ -129,11 +202,78 @@ public:
         });
     }
 
+    Q_INVOKABLE void saveNote(qint64 id, qint64 base, const QString &content) {
+        writeRevision(id, { "--note-edit", QString::number(id), QString::number(base), "user" },
+                      content.toUtf8());
+    }
+
+    Q_INVOKABLE void restoreNote(qint64 id, qint64 base, qint64 revision) {
+        writeRevision(id, { "--note-restore", QString::number(id), QString::number(base),
+                            "user", QString::number(revision) }, {});
+    }
+
+    Q_INVOKABLE void openDailyNote(qint64 id) {
+        if (dailyNoteProcess.state() != QProcess::NotRunning || (!id && vaultRoot.isEmpty()))
+            return;
+        const auto date = QDate::currentDate().toString(Qt::ISODate);
+        const auto arguments = id ? QStringList{"--daily-note", QString::number(id), date}
+                                  : QStringList{"--vault-daily-note", vaultRoot, date};
+        canvasQuery(dailyNoteProcess, arguments,
+                    [this](const QJsonDocument &document) {
+            const auto note = document.object().value(QStringLiteral("id")).toInteger();
+            if (note > 0)
+                emit dailyNoteReady(note);
+        });
+    }
+
+    Q_INVOKABLE void createWikiNote(qint64 id, const QString &target) {
+        if (wikiCreateProcess.state() != QProcess::NotRunning)
+            return;
+        canvasQuery(wikiCreateProcess, {"--create-wiki-note", QString::number(id), target},
+                    [this, id, target](const QJsonDocument &) {
+            emit wikiNoteCreated(id, target);
+        });
+    }
+
+    Q_INVOKABLE void loadWikiTargets(qint64 id, const QString &prefix) {
+        canvasQuery(wikiProcess, {"--wiki-targets", QString::number(id), prefix},
+                    [this, id, prefix](const QJsonDocument &document) {
+            emit wikiTargetsReady(id, prefix, document.toVariant().toList());
+        });
+    }
+
+    Q_INVOKABLE void loadNoteHistory(qint64 id) {
+        canvasQuery(historyProcess, {"--note-history", QString::number(id)},
+                    [this, id](const QJsonDocument &document) {
+            QVariantList rows;
+            for (const auto &value : document.array()) {
+                QVariantMap row = value.toObject().toVariantMap();
+                const auto values = row.take(QStringLiteral("content")).toList();
+                QByteArray bytes;
+                bytes.reserve(values.size());
+                for (const auto &byte : values)
+                    bytes.append(char(byte.toUInt()));
+                row.insert(QStringLiteral("text"), QString::fromUtf8(bytes));
+                rows.append(row);
+            }
+            emit noteHistoryReady(id, rows);
+        });
+    }
+
 signals:
+    void globalDailyShortcutChanged();
+    void globalDailyShortcutPressed();
+    void vaultChanged();
+    void vaultUpdated();
     void spineRungsReady(qint64 start, const QVariantList &rungs);
     void canvasLinksReady(const QVariantList &links);
     void brainPointsReady(const QVariantList &points);
     void canvasPreviewReady(qint64 id, const QVariant &entry);
+    void dailyNoteReady(qint64 id);
+    void wikiNoteCreated(qint64 id, const QString &target);
+    void wikiTargetsReady(qint64 id, const QString &prefix, const QVariantList &targets);
+    void noteHistoryReady(qint64 id, const QVariantList &rows);
+    void noteSaved(qint64 id, bool success, const QString &error);
     void canvasEntryReady(qint64 id, const QVariant &entry);
     void captureDiscarded(const QVariant &report);
     void captureReady(const QVariant &report);
@@ -143,6 +283,28 @@ signals:
     void queryFailed(const QString &message);
 
 private:
+    void writeRevision(qint64 id, QStringList arguments, const QByteArray &content) {
+        if (noteProcess.state() != QProcess::NotRunning)
+            return;
+        noteProcess.disconnect(this);
+        connect(&noteProcess, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this, id](int code, QProcess::ExitStatus status) {
+            const auto error = QString::fromUtf8(noteProcess.readAllStandardError()).trimmed();
+            const bool saved = code == 0 && status == QProcess::NormalExit;
+            emit noteSaved(id, saved, saved ? QString() :
+                           error.isEmpty() ? tr("Could not save note.") : error);
+        });
+        connect(&noteProcess, &QProcess::errorOccurred, this, [this, id](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit noteSaved(id, false, noteProcess.errorString());
+        });
+        arguments.prepend(database);
+        noteProcess.start(executable, arguments);
+        if (!content.isEmpty())
+            noteProcess.write(content);
+        noteProcess.closeWriteChannel();
+    }
+
     template<typename Handler>
     void canvasQuery(QProcess &process, QStringList arguments, Handler handler) {
         auto *request = &process;
@@ -255,6 +417,11 @@ private:
 
     QString executable;
     QString database;
+    QString vaultKey;
+    QString vaultRoot;
+    QString vaultMessage;
+    bool dailyShortcutRegistered = false;
+    QProcess vaultWatcher;
     QTimer maintenanceTimer;
     QProcess maintenanceProcess;
     QProcess pinProcess;
@@ -262,6 +429,11 @@ private:
     QProcess linksProcess;
     QProcess rungsProcess;
     QProcess entryProcess;
+    QProcess noteProcess;
+    QProcess historyProcess;
+    QProcess wikiProcess;
+    QProcess wikiCreateProcess;
+    QProcess dailyNoteProcess;
     QProcess previewProcess;
     QProcess captureProcess;
     QProcess panicProcess;
@@ -283,8 +455,11 @@ int main(int argc, char *argv[])
         return 0;
     }
 
+    QtWebEngineQuick::initialize();
     QGuiApplication app(argc, argv);
     app.setDesktopFileName("corpusbrain");
+    app.setOrganizationName("corpusbrain");
+    app.setApplicationName("corpusbrain");
     const auto args = app.arguments();
     if (args.size() != 3 && args.size() != 4) {
         qCritical("Usage: corpusbrain-desktop <record executable> <database> [atlas.json]");
@@ -299,6 +474,24 @@ int main(int argc, char *argv[])
     engine.load(QUrl(QStringLiteral("qrc:/DayRibbon.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+    DailyHotkey hotkey;
+    auto *window = qobject_cast<QWindow *>(engine.rootObjects().constFirst());
+    QObject::connect(&backend, &RecordBackend::vaultChanged, &backend, [&] {
+        if (backend.vaultPath().isEmpty()) {
+            hotkey.stop();
+            backend.setGlobalDailyShortcut(false);
+        } else {
+            backend.setGlobalDailyShortcut(hotkey.start([&] {
+                if (window) {
+                    if (window->visibility() == QWindow::Minimized)
+                        window->showNormal();
+                    window->raise();
+                    window->requestActivate();
+                }
+                emit backend.globalDailyShortcutPressed();
+            }));
+        }
+    });
     return app.exec();
 }
 

@@ -744,3 +744,116 @@ fn brain_points_emit_one_per_visible_authored_entry_with_current_size() {
     );
     assert!(record.canvas_entry(ids[2]).unwrap().is_none());
 }
+
+#[test]
+fn note_edits_restore_exact_bytes_and_detect_stale_writes() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let id = record
+        .import(&[entry("original\r\n", Tier::Authored, 1)])
+        .unwrap()[0];
+    let edited = b"revised\r\n\xff";
+    let version = record.append_edit(id, 0, "user", edited).unwrap();
+    assert!(record.append_edit(id, 0, "stale editor", b"stale").is_err());
+    assert_eq!(record.search("revised", 10).unwrap(), [id]);
+    let restored = record.restore_revision(id, version, "user", 0).unwrap();
+    let history = record.note_history(id).unwrap();
+    assert_eq!(
+        history.iter().map(|row| row.version).collect::<Vec<_>>(),
+        [restored, version, 0]
+    );
+    assert_eq!(history[0].content, b"original\r\n");
+    assert_eq!(history[1].content, edited);
+    assert_eq!(history[2].content, b"original\r\n");
+    assert!(record.search("revised", 10).unwrap().is_empty());
+}
+
+#[test]
+fn vault_import_keeps_file_identity_and_appends_external_revisions() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let note = fixture.0.join("Notebook.md");
+    std::fs::write(&note, b"original\r\n").unwrap();
+    let hidden = fixture.0.join(".private.md");
+    std::fs::write(hidden, b"hidden").unwrap();
+    assert_eq!(record.import_vault(&fixture.0).unwrap().created, 1);
+    assert_eq!(record.import_vault(&fixture.0).unwrap().unchanged, 1);
+    let id = record.search("original", 10).unwrap()[0];
+    std::fs::write(&note, b"external\r\n\xff").unwrap();
+    assert_eq!(record.import_vault(&fixture.0).unwrap().revised, 1);
+    assert_eq!(record.search("external", 10).unwrap(), [id]);
+    let history = record.note_history(id).unwrap();
+    assert_eq!(history[0].content, b"external\r\n\xff");
+    assert_eq!(history[1].content, b"original\r\n");
+    assert!(record.search("hidden", 10).unwrap().is_empty());
+
+    std::fs::remove_file(&note).unwrap();
+    assert_eq!(record.import_vault(&fixture.0).unwrap().deleted, 1);
+    assert_eq!(record.import_vault(&fixture.0).unwrap().deleted, 0);
+    assert!(record.search("external", 10).unwrap().is_empty());
+    let database = rusqlite::Connection::open(fixture.path()).unwrap();
+    let retained: Vec<u8> = database
+        .query_row(
+            "SELECT content FROM entry_versions WHERE entry_id = ?1 ORDER BY id DESC LIMIT 1",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(retained, b"external\r\n\xff");
+
+    std::fs::write(&note, b"replacement").unwrap();
+    assert_eq!(record.import_vault(&fixture.0).unwrap().created, 1);
+    assert_ne!(record.search("replacement", 10).unwrap()[0], id);
+}
+
+#[test]
+fn vault_note_edits_write_back_and_refuse_external_conflicts() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let file = fixture.0.join("Note.md");
+    std::fs::write(&file, b"original\r\n").unwrap();
+    record.import_vault(&fixture.0).unwrap();
+    let id = record.search("original", 10).unwrap()[0];
+    let revision = record.append_edit(id, 0, "fixture", b"edited\r\n").unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"edited\r\n");
+    assert_eq!(record.import_vault(&fixture.0).unwrap().unchanged, 1);
+    std::fs::write(&file, b"outside").unwrap();
+    assert!(record.restore_revision(id, revision, "fixture", 0).is_err());
+    assert_eq!(std::fs::read(&file).unwrap(), b"outside");
+    assert_eq!(record.note_history(id).unwrap()[0].version, revision);
+    record.import_vault(&fixture.0).unwrap();
+    let latest = record.note_history(id).unwrap()[0].version;
+    record.restore_revision(id, latest, "fixture", 0).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), b"original\r\n");
+}
+
+#[test]
+fn wiki_links_follow_existing_notes_and_current_revision() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    std::fs::write(
+        fixture.0.join("A.md"),
+        "start [[B|label]]\n`[[C]]`\n```\n[[C]]\n```",
+    )
+    .unwrap();
+    std::fs::write(fixture.0.join("B.md"), "second").unwrap();
+    std::fs::write(fixture.0.join("C.md"), "third").unwrap();
+    record.import_vault(&fixture.0).unwrap();
+    let links = record.canvas_links().unwrap();
+    assert_eq!(
+        links
+            .iter()
+            .map(|link| (link.from, link.to))
+            .collect::<Vec<_>>(),
+        [(1, 2)]
+    );
+    record.append_edit(1, 0, "user", b"updated [[C]]").unwrap();
+    let links = record.canvas_links().unwrap();
+    assert_eq!(
+        links
+            .iter()
+            .map(|link| (link.from, link.to))
+            .collect::<Vec<_>>(),
+        [(1, 3)]
+    );
+}
