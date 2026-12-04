@@ -14,6 +14,7 @@ pub mod lifecycle;
 mod local_model;
 pub mod mcp;
 pub mod notes;
+pub mod numbers;
 mod omnibox;
 pub mod review;
 #[cfg(target_os = "linux")]

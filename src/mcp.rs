@@ -218,16 +218,21 @@ fn tools() -> Vec<Value> {
                         "key": {"type": "string"}}}}},
                 "property": {"enum": ["time", "folder", "project", "hub", "source", "speaker", "tag", "type", "tier"]},
                 "id": {"type": "integer", "minimum": 1}, "name": {"type": "string"}}), vec![]),
+        ("numbers", "Read record totals, authored word count, source and project breakdowns, and 30 days of entry growth.", json!({}), vec![]),
         ("space", "List, save, or open a named canvas mindspace.",
          json!({"action": {"enum": ["list", "save", "open"]}, "id": {"type": "integer", "minimum": 1},
                 "name": {"type": "string", "minLength": 1, "maxLength": 100}}), vec!["action"]),
         ("read_view", "Read the shared record canvas view.", json!({}), vec![]),
-        ("set_view", "Set canvas focus, neuron mode, or selected entry. Entry zero clears selection.",
+        ("set_view", "Set canvas focus, selection, filter, or appearance. Entry zero clears selection.",
          json!({"focused": {"type": "boolean"}, "neurons": {"type": "boolean"},
                  "entry_id": {"type": "integer", "minimum": 0},
                 "filter": {"type": ["object", "null"], "required": ["kind", "entry_ids"],
                     "properties": {"kind": {"const": "search"}, "query": {"type": "string"},
-                        "entry_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}}}}}), vec![]),
+                        "entry_ids": {"type": "array", "items": {"type": "integer", "minimum": 1}}}},
+                "appearance": {"type": "object", "properties": {
+                    "form": {"enum": ["anatomy", "layout"]}, "labels": {"enum": ["off", "hover", "always"]},
+                    "brightness": {"type": "number", "minimum": 0.25, "maximum": 1.75},
+                    "quality": {"type": "integer", "minimum": 1, "maximum": 3}}}}), vec![]),
         ("set_retention", "Read retention settings, preview expiry counts, or save a reviewed change for nightly maintenance.",
          json!({"action": {"enum": ["read", "preview", "apply"]},
                 "activity_days": {"type": "integer", "minimum": 1, "maximum": 730},
@@ -381,6 +386,14 @@ fn call(record: &Record, name: &str, arguments: &Value) -> Result<Value, String>
         "build_table" => record
             .table_action(arguments.clone())
             .map_err(|err| err.to_string()),
+        "numbers" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|err| err.to_string())?
+                .as_secs() as i64;
+            let report = record.numbers(now).map_err(|err| err.to_string())?;
+            serde_json::to_value(report).map_err(|err| err.to_string())
+        }
         "space" => record
             .space_action(arguments.clone())
             .map_err(|err| err.to_string()),
@@ -435,7 +448,7 @@ fn call(record: &Record, name: &str, arguments: &Value) -> Result<Value, String>
                 .filter(|text| !text.is_empty())
                 .ok_or("Expected user-authored content")?;
             let id = record
-                .write_user_note(content)
+                .write_user_note(content, "mcp-user-note")
                 .map_err(|err| err.to_string())?;
             Ok(json!({"id": id}))
         }

@@ -4,15 +4,15 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 
 impl Record {
-    pub fn write_user_note(&self, content: &str) -> rusqlite::Result<i64> {
+    pub fn write_user_note(&self, content: &str, source: &str) -> rusqlite::Result<i64> {
         let writer = self.writer.lock().unwrap();
         writer.query_row(
             "INSERT INTO entries(source, source_ref, kind, tier, occurred_at, content, content_hash)
-             VALUES ('mcp-user-note', '', 'note', 1, unixepoch(), ?1, ?2)
+             VALUES (?1, '', 'note', 1, unixepoch(), ?2, ?3)
              ON CONFLICT(content_hash) DO UPDATE SET occurred_at = excluded.occurred_at
              WHERE entries.tier = 1 AND entries.kind = 'note' AND entries.tombstoned = 0
              RETURNING id",
-            params![content.as_bytes(), Sha256::digest(content.as_bytes()).as_slice()],
+            params![source, content.as_bytes(), Sha256::digest(content.as_bytes()).as_slice()],
             |row| row.get(0),
         )
     }

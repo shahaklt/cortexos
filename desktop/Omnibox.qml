@@ -21,6 +21,12 @@ Dialog {
     property string message: ""
     property string filterLabel: ""
     property bool applyingFilter: false
+    property bool recentNotes: false
+
+    function showNotes() {
+        recentNotes = true
+        open()
+    }
 
     function request(parameters, filter) {
         applyingFilter = filter
@@ -85,7 +91,10 @@ Dialog {
         rows = []
         message = ""
         input.forceActiveFocus()
+        if (recentNotes)
+            request({recent_notes: true}, false)
     }
+    onClosed: recentNotes = false
 
     Connections {
         target: recordBackend

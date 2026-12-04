@@ -8,6 +8,10 @@
     <file>HostedDialog.qml</file>
     <file>Omnibox.qml</file>
     <file>SpaceDialog.qml</file>
+    <file>NumbersDialog.qml</file>
+    <file>ViewPanel.qml</file>
+    <file>NavigationRail.qml</file>
+    <file>AddNoteDialog.qml</file>
     <file>AtlasCanvas.qml</file>
     <file>editor/index.html</file>
     <file>editor/THIRD_PARTY_LICENSES.txt</file>

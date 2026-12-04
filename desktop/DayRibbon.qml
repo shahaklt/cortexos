@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
@@ -27,12 +28,93 @@ ApplicationWindow {
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
 
+    readonly property var defaultAppearance: ({form: "anatomy", labels: "hover", brightness: 1, quality: 3})
+    property var canvasAppearance: defaultAppearance
+    Settings {
+        id: shellSettings
+        category: "CanvasShell"
+        property bool showViewPanel: false
+    }
+    Shortcut {
+        sequence: "V"
+        onActivated: shellSettings.showViewPanel = !shellSettings.showViewPanel
+    }
+
+    readonly property bool compactShell: width < 1100
+    property string activeView: "brain"
+    readonly property var railActions: [
+        {key: "search", label: qsTr("Search"), icon: "⌕"},
+        {key: "brain", label: qsTr("Brain"), icon: "◉"},
+        {key: "today", label: qsTr("Today"), icon: "◷"},
+        {divider: true},
+        {key: "numbers", label: qsTr("Numbers"), icon: "▥"},
+        {key: "table", label: qsTr("Table"), icon: "▦"},
+        {divider: true},
+        {key: "review", label: qsTr("Review"), icon: "✓"},
+        {key: "files", label: qsTr("Files"), icon: "▱"},
+        {key: "add", label: qsTr("Add"), icon: "+"},
+        {key: "capture", label: qsTr("Capture"), icon: "◌"},
+        {key: "more", label: qsTr("More"), icon: "⋯"}
+    ]
+    readonly property var bottomActions: [
+        {key: "brain", label: qsTr("Brain"), icon: "◉"},
+        {key: "today", label: qsTr("Today"), icon: "◷"},
+        {key: "notes", label: qsTr("Notes"), icon: "▱"},
+        {key: "search", label: qsTr("Search"), icon: "⌕"},
+        {key: "add", label: qsTr("Add"), icon: "+"},
+        {key: "more", label: qsTr("More"), icon: "⋯"}
+    ]
+
+    function navigate(key) {
+        switch (key) {
+        case "brain":
+            activeView = "brain"
+            selected = -1
+            currentMoment = null
+            break
+        case "today":
+            activeView = "today"
+            moveDay(-dayOffset)
+            ribbon.forceActiveFocus()
+            break
+        case "notes": omnibox.showNotes(); break
+        case "search": omnibox.open(); break
+        case "numbers": numbers.open(); break
+        case "table": tableBuilder.open(); break
+        case "review": review.open(); break
+        case "files": vault.open(); break
+        case "add": addNote.open(); break
+        case "capture": capturePanel.open(); break
+        case "more": navigationMenu.popup(); break
+        }
+    }
+
+    Menu {
+        id: navigationMenu
+        MenuItem { text: qsTr("Notes"); visible: !window.compactShell; onTriggered: window.navigate("notes") }
+        MenuItem { text: qsTr("Numbers"); visible: window.compactShell; onTriggered: window.navigate("numbers") }
+        MenuItem { text: qsTr("Table"); visible: window.compactShell; onTriggered: window.navigate("table") }
+        MenuItem { text: qsTr("Review"); visible: window.compactShell; onTriggered: window.navigate("review") }
+        MenuItem { text: qsTr("Files"); visible: window.compactShell; onTriggered: window.navigate("files") }
+        MenuItem { text: qsTr("Capture"); visible: window.compactShell; onTriggered: window.navigate("capture") }
+        MenuItem { text: qsTr("Hosted lookup"); onTriggered: hostedLookup.open() }
+        MenuItem { text: qsTr("Atlas licences"); onTriggered: licences.open() }
+        MenuItem {
+            text: qsTr("Daily note")
+            enabled: recordBackend.vaultPath.length > 0
+            onTriggered: recordBackend.openDailyNote(0)
+        }
+    }
+
+    AddNoteDialog { id: addNote }
+
     ReviewDialog { id: review }
     RetentionDialog { id: retention }
     TableDialog { id: tableBuilder }
     HostedDialog { id: hostedLookup }
 
     SpaceDialog { id: spaces }
+    NumbersDialog { id: numbers }
 
     Omnibox {
         id: omnibox
@@ -239,6 +321,9 @@ ApplicationWindow {
 
     Connections {
         target: recordBackend
+        function onCanvasViewReady(view) {
+            window.canvasAppearance = Object.assign({}, window.defaultAppearance, view.appearance || {})
+        }
         function onVaultUpdated() {
             recordBackend.loadBrainPoints()
             recordBackend.day(window.dayOffset)
@@ -272,49 +357,95 @@ ApplicationWindow {
         }
     }
 
-    ColumnLayout {
-        anchors.fill: parent
-        anchors.margins: 32
-        spacing: 22
-
+    Rectangle {
+        id: topBar
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: 40
+        color: "#181e29"
         RowLayout {
-            Layout.fillWidth: true
-            Button {
+            anchors.fill: parent
+            anchors.leftMargin: 12
+            anchors.rightMargin: 12
+            ToolButton {
                 text: qsTr("corpusbrain")
-                flat: true
-                font.pixelSize: 22
+                font.pixelSize: 19
                 font.weight: Font.DemiBold
                 Accessible.name: qsTr("corpusbrain mindspaces")
                 onClicked: spaces.showSpace("")
             }
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Search"); onClicked: omnibox.open() }
-            Button { text: qsTr("Licences"); onClicked: licences.open() }
-            Button { text: qsTr("Vault"); onClicked: vault.open() }
-            Button { text: qsTr("Review"); onClicked: review.open() }
-            Button { text: qsTr("Table"); onClicked: tableBuilder.open() }
-            Button { text: qsTr("Hosted"); onClicked: hostedLookup.open() }
-            Button {
-                text: qsTr("Daily note")
-                visible: recordBackend.vaultPath.length > 0
-                onClicked: recordBackend.openDailyNote(0)
+            ToolButton {
+                text: qsTr("Focus brain")
+                checkable: true
+                checked: Boolean(brainCanvas.item?.brainFocused)
+                onClicked: if (brainCanvas.item) brainCanvas.item.brainFocused = checked
             }
-            Button { text: qsTr("Capture"); onClicked: capturePanel.open() }
-            Button { text: qsTr("Previous day"); onClicked: window.moveDay(-1) }
-            Label {
-                text: {
-                    const day = new Date()
-                    day.setDate(day.getDate() + window.dayOffset)
-                    return Qt.formatDate(day, Qt.locale().dateFormat(Locale.LongFormat))
-                }
-                font.pixelSize: 15
+            ToolButton {
+                text: qsTr("Neurons")
+                checkable: true
+                checked: Boolean(brainCanvas.item?.neuronMode)
+                onClicked: if (brainCanvas.item) brainCanvas.item.neuronMode = checked
             }
-            Button {
-                text: qsTr("Next day")
-                enabled: window.dayOffset < 0
-                onClicked: window.moveDay(1)
+            ToolButton {
+                text: qsTr("View")
+                checkable: true
+                checked: shellSettings.showViewPanel
+                onClicked: shellSettings.showViewPanel = checked
             }
         }
+    }
+
+    NavigationRail {
+        id: rail
+        anchors.left: parent.left
+        anchors.top: topBar.bottom
+        anchors.bottom: parent.bottom
+        width: visible ? 56 : 0
+        visible: !window.compactShell
+        compact: false
+        active: window.activeView
+        actions: window.railActions
+        onActivated: key => window.navigate(key)
+    }
+
+    NavigationRail {
+        id: compactBar
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: visible ? 56 : 0
+        visible: window.compactShell
+        compact: true
+        active: window.activeView
+        actions: window.bottomActions
+        onActivated: key => window.navigate(key)
+    }
+
+    ViewPanel {
+        id: viewPanel
+        anchors.top: topBar.bottom
+        anchors.bottom: compactBar.top
+        anchors.right: parent.right
+        width: visible ? 320 : 0
+        visible: shellSettings.showViewPanel
+        appearance: window.canvasAppearance
+        onAppearanceEdited: patch => {
+            window.canvasAppearance = Object.assign({}, window.canvasAppearance, patch)
+            recordBackend.patchCanvasView({appearance: patch})
+        }
+        onTableRequested: tableBuilder.open()
+        onCloseRequested: shellSettings.showViewPanel = false
+    }
+
+    ColumnLayout {
+        anchors.top: topBar.bottom
+        anchors.left: rail.right
+        anchors.right: viewPanel.left
+        anchors.bottom: compactBar.top
+        anchors.margins: 16
+        spacing: 8
 
         Label {
             visible: window.error.length > 0
@@ -332,11 +463,13 @@ ApplicationWindow {
         }
 
         Loader {
+            id: brainCanvas
             Layout.fillHeight: true
             Layout.fillWidth: true
             source: typeof atlasInputPath !== "undefined" && atlasInputPath.length
                 ? "AtlasCanvas.qml" : ""
             onLoaded: {
+                item.appearance = Qt.binding(() => window.canvasAppearance)
                 item.dayHours = Qt.binding(() => window.hours)
                 item.ribbonTime = Qt.binding(() => window.selected)
             }
@@ -380,11 +513,34 @@ ApplicationWindow {
             }
         }
 
+        RowLayout {
+            Layout.fillWidth: true
+            ToolButton {
+                text: qsTr("‹")
+                Accessible.name: qsTr("Previous day")
+                onClicked: window.moveDay(-1)
+            }
+            Label {
+                text: {
+                    const day = new Date()
+                    day.setDate(day.getDate() + window.dayOffset)
+                    return Qt.formatDate(day, Qt.locale().dateFormat(Locale.LongFormat))
+                }
+                font.weight: Font.DemiBold
+            }
+            ToolButton {
+                text: qsTr("›")
+                Accessible.name: qsTr("Next day")
+                enabled: window.dayOffset < 0
+                onClicked: window.moveDay(1)
+            }
+        }
+
         Item {
             id: ribbon
             objectName: "dayRibbon"
             Layout.fillWidth: true
-            Layout.preferredHeight: 110
+            Layout.preferredHeight: 85
             activeFocusOnTab: true
             Accessible.name: qsTr("Day ribbon")
             Keys.onLeftPressed: window.stepMoment(-1)
@@ -412,7 +568,7 @@ ApplicationWindow {
                             anchors.bottomMargin: 8
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 3
-                            height: Math.max(4, Math.round(76 * Math.sqrt(
+                            height: Math.max(4, Math.round(54 * Math.sqrt(
                                 (modelData.authored + modelData.activity + modelData.ambient) / window.densityMax)))
                             color: modelData.ambient ? "#a5e6d2" : "#7585a0"
 

@@ -11,6 +11,37 @@ struct ViewState {
     entry_id: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     filter: Option<SearchFilter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    appearance: Option<Appearance>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+struct Appearance {
+    form: String,
+    labels: String,
+    brightness: f64,
+    quality: u8,
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            form: "anatomy".into(),
+            labels: "hover".into(),
+            brightness: 1.0,
+            quality: 3,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AppearancePatch {
+    form: Option<String>,
+    labels: Option<String>,
+    brightness: Option<f64>,
+    quality: Option<u8>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -29,6 +60,7 @@ struct ViewPatch {
     neurons: Option<bool>,
     entry_id: Option<i64>,
     filter: Option<SearchFilter>,
+    appearance: Option<AppearancePatch>,
 }
 
 fn read_view(db: &rusqlite::Connection) -> SourceResult<ViewState> {
@@ -102,6 +134,33 @@ impl Record {
                 }
             }
             view.filter = patch.filter;
+        }
+        if let Some(change) = patch.appearance {
+            let appearance = view.appearance.get_or_insert_with(Appearance::default);
+            if let Some(form) = change.form {
+                if !matches!(form.as_str(), "anatomy" | "layout") {
+                    return Err("Expected anatomy or layout form".into());
+                }
+                appearance.form = form;
+            }
+            if let Some(labels) = change.labels {
+                if !matches!(labels.as_str(), "off" | "hover" | "always") {
+                    return Err("Expected off, hover or always labels".into());
+                }
+                appearance.labels = labels;
+            }
+            if let Some(brightness) = change.brightness {
+                if !(0.25..=1.75).contains(&brightness) {
+                    return Err("Brightness must be from 0.25 to 1.75".into());
+                }
+                appearance.brightness = brightness;
+            }
+            if let Some(quality) = change.quality {
+                if !(1..=3).contains(&quality) {
+                    return Err("Quality must be from 1 to 3".into());
+                }
+                appearance.quality = quality;
+            }
         }
         let value = store_view(&tx, view)?;
         tx.commit()?;

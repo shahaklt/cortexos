@@ -65,6 +65,27 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&result)?);
             return Ok(());
         }
+        if query == "--add-note" {
+            use std::io::Read;
+            if arguments.next().is_some() {
+                return Err("Expected note text on stdin".into());
+            }
+            let mut text = String::new();
+            std::io::stdin().lock().read_to_string(&mut text)?;
+            if text.trim().is_empty() {
+                return Err("Write something before saving the note".into());
+            }
+            println!("{}", serde_json::json!({"id": record.write_user_note(&text, "desktop-note")?}));
+            return Ok(());
+        }
+        if query == "--numbers" {
+            if arguments.next().is_some() {
+                return Err("Unexpected Numbers argument".into());
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", serde_json::to_string(&record.numbers(now)?)?);
+            return Ok(());
+        }
         if query == "--omnibox" {
             if arguments.next().is_some() {
                 return Err("Expected search arguments as JSON on stdin".into());

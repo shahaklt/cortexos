@@ -91,10 +91,16 @@ void AtlasView::paint(QPainter *painter)
         return;
 
     const auto matrix = orientation();
+    const auto opacity = [&](QColor colour) {
+        colour.setAlphaF(float(std::clamp(colour.alphaF() * brightness, 0.0, 1.0)));
+        return colour;
+    };
     const auto draw = [&](const QString &group, const QColor &colour, qsizetype budget) {
         const auto it = atlas.constFind(group);
         if (it == atlas.constEnd())
             return;
+        const auto lod = std::min(quality, zoom < 0.52 ? 1 : zoom < 0.82 ? 2 : 3);
+        budget = std::max<qsizetype>(1, budget * lod / 3);
         QPolygonF points;
         const auto &vertices = it->vertices;
         const auto stride = std::max<qsizetype>(1, (vertices.size() + budget - 1) / budget);
@@ -104,17 +110,19 @@ void AtlasView::paint(QPainter *painter)
             if (boundingRect().contains(screen))
                 points.append(screen);
         }
-        painter->setPen(QPen(colour, 1.3, Qt::SolidLine, Qt::RoundCap));
+        painter->setPen(QPen(opacity(colour), 1.3, Qt::SolidLine, Qt::RoundCap));
         painter->drawPoints(points);
     };
 
-    const auto bodyOpacity = std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
-    if (bodyOpacity > 0)
-        draw(QStringLiteral("bone"), QColor(180, 166, 154, int(34 * bodyOpacity)), 24000);
-    draw(QStringLiteral("cord"), QColor(191, 165, 234, int(135 * spineOpacity)), 5000);
-    draw(QStringLiteral("brainstem"), QColor(191, 165, 234, 150), 4000);
-    draw(QStringLiteral("cerebellum"), QColor(119, 163, 203, 135), 7000);
-    draw(QStringLiteral("cortex"), QColor(160, 231, 218, neuronMode ? 18 : 82), 24000);
+    if (!clusterLayout) {
+        const auto bodyOpacity = std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
+        if (bodyOpacity > 0)
+            draw(QStringLiteral("bone"), QColor(180, 166, 154, int(34 * bodyOpacity)), 24000);
+        draw(QStringLiteral("cord"), QColor(191, 165, 234, int(135 * spineOpacity)), 5000);
+        draw(QStringLiteral("brainstem"), QColor(191, 165, 234, 150), 4000);
+        draw(QStringLiteral("cerebellum"), QColor(119, 163, 203, 135), 7000);
+        draw(QStringLiteral("cortex"), QColor(160, 231, 218, neuronMode ? 18 : 82), 24000);
+    }
 
     if (neuronMode) {
         QHash<qint64, QPointF> somas;
@@ -136,7 +144,7 @@ void AtlasView::paint(QPainter *painter)
         }
     }
 
-    if (dayEnd > dayStart && !focused) {
+    if (dayEnd > dayStart && !focused && !clusterLayout) {
         for (const auto &rung : rungs) {
             const auto fraction = std::clamp(qreal(rung.time - dayStart) / (dayEnd - dayStart), 0.0, 1.0);
             const auto screen = project(cordTop + (cordBottom - cordTop) * float(fraction), matrix);
@@ -145,7 +153,7 @@ void AtlasView::paint(QPainter *painter)
             auto colour = rung.project ? QColor::fromHsv(int(quint64(rung.project) * 137 % 360), 100, 238)
                                        : QColor(177, 152, 232);
             colour.setAlpha(highlighted ? 235 : 40);
-            painter->setPen(QPen(colour, 1.3));
+            painter->setPen(QPen(opacity(colour), 1.3));
             const QPointF endpoint = screen + QPointF(span, 0);
             painter->drawLine(screen - QPointF(span, 0), endpoint);
             if (rung.failed)
@@ -156,6 +164,7 @@ void AtlasView::paint(QPainter *painter)
     }
 
     painter->setRenderHint(QPainter::Antialiasing);
+    QHash<qint64, QPair<QPointF, QString>> labels;
     for (const auto &point : points) {
         if (!pointVisible(point))
             continue;
@@ -163,7 +172,9 @@ void AtlasView::paint(QPainter *painter)
         if (!boundingRect().contains(screen))
             continue;
         painter->setPen(Qt::NoPen);
-        auto colour = point.colour;
+        if (showLabels && (!filtering || matchingIds.contains(point.id)) && !labels.contains(point.folder))
+            labels.insert(point.folder, {screen, point.unfiled ? tr("Inbox") : point.folderName});
+        auto colour = opacity(point.colour);
         const bool match = filtering && matchingIds.contains(point.id);
         if (filtering && !match)
             colour.setAlphaF(colour.alphaF() * 0.12);
@@ -197,6 +208,46 @@ void AtlasView::paint(QPainter *painter)
                 painter->drawEllipse(screen, point.radius + 6, point.radius + 6);
         }
     }
+    painter->setPen(QColor(222, 231, 242));
+    for (const auto &[position, name] : labels) {
+        if (!name.isEmpty())
+            painter->drawText(position + QPointF(9, -7), painter->fontMetrics().elidedText(name, Qt::ElideRight, 140));
+    }
+}
+
+void AtlasView::setForm(const QString &form)
+{
+    const bool layout = form == QStringLiteral("layout");
+    if (layout == clusterLayout)
+        return;
+    clusterLayout = layout;
+    placeRecords();
+    if (neuronMode) {
+        const auto point = std::find_if(points.cbegin(), points.cend(), [this](const auto &record) {
+            return !record.unfiled && record.folder == neuronFolder;
+        });
+        if (point != points.cend())
+            neuronTarget = point->position;
+    }
+    moveCamera(240);
+}
+
+void AtlasView::setBrightness(qreal value)
+{
+    brightness = std::clamp(value, 0.25, 1.75);
+    update();
+}
+
+void AtlasView::setQuality(int value)
+{
+    quality = std::clamp(value, 1, 3);
+    update();
+}
+
+void AtlasView::setLabels(const QString &mode)
+{
+    showLabels = mode == QStringLiteral("always");
+    update();
 }
 
 void AtlasView::setFilterActive(bool enabled)
@@ -338,6 +389,20 @@ void AtlasView::placeRecords()
     if (cortex == atlas.constEnd())
         return;
     const auto now = QDateTime::currentSecsSinceEpoch();
+    QList<qint64> groups;
+    QHash<qint64, qsizetype> groupOrder;
+    if (clusterLayout) {
+        QSet<qint64> unique;
+        for (const auto &record : records)
+            unique.insert(record.toMap().value(QStringLiteral("folder_id")).toLongLong());
+        groups = unique.values();
+        std::sort(groups.begin(), groups.end());
+        for (qsizetype i = 0; i < groups.size(); ++i)
+            groupOrder.insert(groups[i], i);
+    }
+    const qsizetype columns = std::max<qsizetype>(1, qsizetype(std::ceil(std::sqrt(groups.size()))));
+    const qsizetype rows = (groups.size() + columns - 1) / columns;
+    const float spacing = extent * 0.68f / float(std::max(columns, rows));
     points.reserve(records.size());
     for (const auto &value : records) {
         const auto item = value.toMap();
@@ -347,7 +412,17 @@ void AtlasView::placeRecords()
         const auto time = item.value(QStringLiteral("occurred_at")).toLongLong();
         const bool unfiled = folderValue.isNull();
         QVector3D position;
-        if (unfiled && cord != atlas.constEnd() && !cord->vertices.isEmpty()) {
+        if (clusterLayout) {
+            const auto slot = groupOrder.value(folder);
+            const float x = (float(slot % columns) - float(columns - 1) / 2) * spacing;
+            const float y = (float(rows - 1) / 2 - float(slot / columns)) * spacing;
+            const auto seed = stableMix(quint64(id));
+            const qreal height = qreal(seed & 0xffff) / 32767.5 - 1;
+            const qreal angle = qreal((seed >> 16) & 0xffff) / 65536 * 6.283185307179586;
+            const qreal radius = spacing * 0.36 * std::cbrt(qreal((seed >> 32) & 0xffff) / 65535);
+            const qreal band = radius * std::sqrt(1 - height * height);
+            position = center + QVector3D(x + band * std::cos(angle), y + radius * height, band * std::sin(angle));
+        } else if (unfiled && cord != atlas.constEnd() && !cord->vertices.isEmpty()) {
             const auto &vertices = cord->vertices;
             const auto seed = stableMix(quint64(id)) % vertices.size();
             position = vertices[seed];
@@ -365,7 +440,8 @@ void AtlasView::placeRecords()
         const auto radius = std::min(3.0, 0.75 + std::min(1.25, std::log1p(words) / 5)
                                      + std::min(1.0, std::log1p(degree) / 4));
         points.append({id, position, colour, radius,
-                       item.value(QStringLiteral("review_pending")).toBool(), unfiled, folder});
+                       item.value(QStringLiteral("review_pending")).toBool(), unfiled, folder,
+                       item.value(QStringLiteral("folder_name")).toString()});
     }
     filingAnimation.stop();
     filingOrigins.clear();
@@ -374,6 +450,8 @@ void AtlasView::placeRecords()
         if (!point.unfiled && origin != inboxOrigins.constEnd())
             filingOrigins.insert(point.id, origin.value());
     }
+    if (clusterLayout)
+        filingOrigins.clear();
     if (!filingOrigins.isEmpty()) {
         filingProgress = 0;
         filingAnimation.start();
@@ -431,7 +509,7 @@ void AtlasView::setRungs(const QVariantList &incoming)
 
 void AtlasView::moveCamera(int duration)
 {
-    const bool onSpine = !focused && ribbonTime >= dayStart && ribbonTime < dayEnd && dayEnd > dayStart;
+    const bool onSpine = !clusterLayout && !focused && ribbonTime >= dayStart && ribbonTime < dayEnd && dayEnd > dayStart;
     const auto target = neuronMode ? neuronTarget : onSpine
         ? cordTop + (cordBottom - cordTop) * float(qreal(ribbonTime - dayStart) / (dayEnd - dayStart))
         : center;

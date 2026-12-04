@@ -6,6 +6,7 @@ use serde::Serialize;
 pub struct BrainPoint {
     pub id: i64,
     pub folder_id: Option<i64>,
+    pub folder_name: Option<String>,
     pub occurred_at: i64,
     pub words: usize,
     pub links: u64,
@@ -52,9 +53,10 @@ impl Record {
                  )
                  SELECT visible.id, folders_by_entry.folder_id, visible.occurred_at,
                         coalesce(entry_versions.content, visible.content), coalesce(degrees.n, 0),
-                        pending.entry_id IS NOT NULL
+                        pending.entry_id IS NOT NULL, folders.name
                  FROM visible
                  LEFT JOIN folders_by_entry ON folders_by_entry.entry_id = visible.id
+                 LEFT JOIN folders ON folders.id = folders_by_entry.folder_id
                  LEFT JOIN degrees ON degrees.id = visible.id
                  LEFT JOIN latest ON latest.entry_id = visible.id
                  LEFT JOIN entry_versions ON entry_versions.id = latest.version_id
@@ -66,6 +68,7 @@ impl Record {
                 Ok(BrainPoint {
                     id: row.get(0)?,
                     folder_id: row.get(1)?,
+                    folder_name: row.get(6)?,
                     occurred_at: row.get(2)?,
                     words: String::from_utf8_lossy(&content).split_whitespace().count(),
                     links: row.get(4)?,

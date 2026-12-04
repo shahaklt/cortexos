@@ -13,6 +13,29 @@ TestCase {
         id: backend
         property real requested: -1
         property real pinRequested: -1
+        property string vaultPath: ""
+        property string vaultStatus: ""
+        property bool globalDailyShortcut: false
+        property bool hostedEnabled: false
+        signal vaultUpdated()
+        signal canvasViewReady(var view)
+        signal omniboxReady(int ticket, var result)
+        signal omniboxFailed(int ticket, string reason)
+        signal numbersReady(var result)
+        signal numbersFailed(string reason)
+        signal spaceReady(string action, var result)
+        signal spaceFailed(string reason)
+        signal hostedReady(bool sent, var result)
+        signal hostedFailed(string reason)
+        signal tableReady(string action, var result)
+        signal tableFailed(string reason)
+        signal retentionReady(string action, var result)
+        signal retentionFailed(string reason)
+        signal reviewReady(var rows)
+        signal reviewChanged()
+        signal reviewFailed(string reason)
+        signal addNoteReady()
+        signal addNoteFailed(string reason)
         signal ribbonReady(var data)
         signal momentReady(real timestamp, var data)
         signal captureDiscarded(var report)

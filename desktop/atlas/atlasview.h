@@ -26,6 +26,10 @@ class AtlasView : public QQuickPaintedItem
     Q_PROPERTY(bool neurons READ neurons WRITE setNeurons NOTIFY neuronsChanged)
     Q_PROPERTY(bool filterActive WRITE setFilterActive)
     Q_PROPERTY(QVariantList filterIds WRITE setFilterIds)
+    Q_PROPERTY(QString form WRITE setForm)
+    Q_PROPERTY(qreal brightness WRITE setBrightness)
+    Q_PROPERTY(int quality WRITE setQuality)
+    Q_PROPERTY(QString labels WRITE setLabels)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -54,6 +58,10 @@ public:
     Q_INVOKABLE void fit();
     void setFilterActive(bool enabled);
     void setFilterIds(const QVariantList &ids);
+    void setForm(const QString &form);
+    void setBrightness(qreal value);
+    void setQuality(int value);
+    void setLabels(const QString &mode);
     Q_INVOKABLE void pan(qreal horizontal, qreal vertical);
 
 signals:
@@ -71,6 +79,7 @@ private:
         bool reviewPending;
         bool unfiled;
         qint64 folder;
+        QString folderName;
     };
 
     bool pointVisible(const RecordPoint &point) const;
@@ -125,6 +134,10 @@ private:
     qint64 selectedId = 0;
     bool filtering = false;
     QSet<qint64> matchingIds;
+    bool clusterLayout = false;
+    bool showLabels = false;
+    qreal brightness = 1;
+    int quality = 3;
     QString loadError;
     QVector3D center;
     float extent = 1;

@@ -28,6 +28,9 @@ Item {
     property bool applyingView: false
     property var sharedView: null
     property var recordFilter: null
+    property alias brainFocused: canvas.brainFocused
+    property alias neuronMode: canvas.neurons
+    property var appearance: ({form: "anatomy", labels: "hover", brightness: 1, quality: 3})
 
     function applyView(view) {
         applyingView = true
@@ -156,27 +159,6 @@ Item {
     Shortcut { sequence: "N"; onActivated: canvas.neurons = !canvas.neurons }
     Shortcut { sequence: "F"; onActivated: canvas.fit() }
 
-    Button {
-        id: focusButton
-        anchors.top: parent.top
-        anchors.left: parent.left
-        z: 1
-        text: qsTr("Focus brain")
-        checkable: true
-        checked: canvas.brainFocused
-        onClicked: canvas.brainFocused = checked
-    }
-
-    Button {
-        anchors.top: focusButton.top
-        anchors.left: focusButton.right
-        anchors.leftMargin: 8
-        z: 1
-        text: qsTr("Neurons")
-        highlighted: canvas.neurons
-        onClicked: canvas.neurons = !canvas.neurons
-    }
-
     AtlasView {
         id: canvas
         activeFocusOnTab: true
@@ -209,6 +191,10 @@ Item {
         records: surface.entries
         filterActive: surface.recordFilter !== null
         filterIds: surface.recordFilter ? surface.recordFilter.entry_ids : []
+        form: surface.appearance.form
+        labels: surface.appearance.labels
+        brightness: surface.appearance.brightness
+        quality: surface.appearance.quality
         links: surface.links
         onNeuronsChanged: {
             if (neurons)
@@ -291,7 +277,7 @@ Item {
         }
 
         Pane {
-            visible: !!surface.preview && !canvas.selected
+            visible: surface.appearance.labels !== "off" && !!surface.preview && !canvas.selected
             width: 320
             x: Math.max(0, Math.min(canvas.width - width, pointer.point.position.x + 15))
             y: Math.max(0, Math.min(canvas.height - height, pointer.point.position.y + 15))

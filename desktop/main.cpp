@@ -309,8 +309,17 @@ public:
     }
 
     Q_INVOKABLE void patchCanvasView(const QVariantMap &patch) {
-        for (auto it = patch.constBegin(); it != patch.constEnd(); ++it)
-            pendingView.insert(it.key(), it.value());
+        for (auto it = patch.constBegin(); it != patch.constEnd(); ++it) {
+            if (it.key() == QStringLiteral("appearance")) {
+                auto appearance = pendingView.value(it.key()).toMap();
+                const auto changes = it.value().toMap();
+                for (auto field = changes.constBegin(); field != changes.constEnd(); ++field)
+                    appearance.insert(field.key(), field.value());
+                pendingView.insert(it.key(), appearance);
+            } else {
+                pendingView.insert(it.key(), it.value());
+            }
+        }
         writeCanvasView();
     }
 
@@ -377,7 +386,28 @@ public:
         QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
     }
 
+    Q_INVOKABLE void loadNumbers() {
+        canvasQuery(numbersProcess, {"--numbers"}, [this](const QJsonDocument &document) {
+            emit numbersReady(document.toVariant());
+        }, [this](const QString &reason) { emit numbersFailed(reason); });
+    }
+
+    Q_INVOKABLE void addNote(const QString &text) {
+        if (addNoteProcess.state() != QProcess::NotRunning)
+            return;
+        canvasQuery(addNoteProcess, {"--add-note"}, [this](const QJsonDocument &document) {
+            const auto id = document.object().value(QStringLiteral("id")).toInteger();
+            patchCanvasView({{QStringLiteral("entry_id"), id}});
+            loadBrainPoints();
+            emit addNoteReady();
+        }, [this](const QString &reason) { emit addNoteFailed(reason); }, text.toUtf8());
+    }
+
 signals:
+    void addNoteReady();
+    void addNoteFailed(const QString &reason);
+    void numbersReady(const QVariant &result);
+    void numbersFailed(const QString &reason);
     void spaceReady(const QString &action, const QVariant &result);
     void spaceFailed(const QString &reason);
     void omniboxReady(int ticket, const QVariant &result);
@@ -630,6 +660,8 @@ private:
     QProcess hostedProcess;
     QProcess searchProcess;
     QProcess spaceProcess;
+    QProcess numbersProcess;
+    QProcess addNoteProcess;
     QProcess viewWriter;
     QSqlDatabase viewReader;
     QTimer viewTimer;

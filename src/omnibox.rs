@@ -4,6 +4,25 @@ use serde_json::{Value, json};
 
 impl Record {
     pub fn omnibox(&self, request: Value) -> SourceResult<Value> {
+        if request["recent_notes"] == true {
+            return self.read(|db| {
+                let mut statement = db.prepare_cached(
+                    "SELECT e.id, e.kind, e.source, CAST(substr(coalesce(
+                        (SELECT content FROM entry_versions WHERE entry_id = e.id ORDER BY id DESC LIMIT 1),
+                        e.content), 1, 240) AS BLOB)
+                     FROM entries e WHERE e.kind = 'note' AND e.tier = 1 AND e.tombstoned = 0
+                     ORDER BY e.occurred_at DESC, e.id DESC LIMIT 40",
+                )?;
+                let rows = statement.query_map([], |row| {
+                    Ok(json!({
+                        "id": row.get::<_, i64>(0)?, "kind": row.get::<_, String>(1)?,
+                        "source": row.get::<_, String>(2)?, "type": "entry",
+                        "label": String::from_utf8_lossy(&row.get::<_, Vec<u8>>(3)?)
+                    }))
+                })?.collect::<rusqlite::Result<Vec<_>>>()?;
+                Ok(json!({"results": rows}))
+            }).map_err(Into::into);
+        }
         if let Some(facet) = request.get("facet") {
             let id = facet["id"]
                 .as_i64()
