@@ -6,7 +6,7 @@ Continue the original corpusbrain v1.0 product outline. Use the embedded v1.0 re
 
 - Local repository: /home/ltshahak/Projects/corpusbrain
 - Private remote: https://github.com/shahaklt/corpusbrain
-- Local main includes the Stage 7 canvas checkpoint and the Stage 8 notes checkpoint. GitHub's last recorded tracking commit was 694cedc.
+- Local main includes the Stage 7 canvas checkpoint, Stage 8 notes and portal checkpoints, and the current agent and desktop query checkpoint. GitHub's last recorded tracking commit was 694cedc.
 - A local Claude session can use this directory directly. For another machine, use the verified Git bundle named in the latest checkpoint response to recover local-only commits.
 - The implementation goal remains active.
 
@@ -26,6 +26,12 @@ Start with `git status -sb`, `git log --oneline --decorate -8`, and `git diff`. 
 | 8. Notes | Local checkpoint | CodeMirror 6 editor, wiki completion and creation, external Markdown import and live watch, revision history and restore, vault writeback, daily notes, X11 global shortcut and Wayland portal integration. | Real Wayland compositor binding and focus, desktop vault picker interaction coverage, directory and offline move identity, larger-vault throughput. Offline missing paths are tombstoned with bytes retained. |
 
 Stage 8 verification on this host included 28 passing Rust tests and 10 passing Vitest tests, with two ignored and two skipped respectively. The Qt desktop built and ran. Xvfb exercised editing and saving an entry, and Ctrl+Alt+D created today's Markdown note while focus was in a separate X window.
+
+## Stage 9 and desktop query checkpoint
+
+The stdio MCP server is launched with `corpusbrain DATABASE --mcp`. It supports evidence reads and search, shared canvas controls, approved note writing and filing, pending folder proposals, activity promotion, saved table queries, Review actions, and retention preview and settings. The Qt desktop has Review and Capture retention dialogs. Literal No-AI and configured local Ollama tag runs share sample, approval, coverage, A/B comparison and transactional batch checkpoints. A generated 501-entry fixture resumed after the MCP subprocess was killed between batches. Local Ollama has synthetic loopback coverage, while live inference remains unverified. The hosted evidence route has desktop, CLI and MCP preview and approval gates. Its HTTPS send path was tested against a fake transport, and no live data was sent. The table backend is shared by MCP and the JSON stdin CLI, and the desktop Table builder renders all six chart modes. It was exercised under Xvfb on a generated vault.
+
+The omnibox opens notes and applies shared canvas filters. /space restores saved mindspaces. Continue the desktop shell and remaining query views, including Numbers, Navigator, Waves, richer timeline and project/search views. Live model and compositor validation, a desktop tag-run workflow, broader privacy and platform work, packaging and the final UI sweep remain open.
 
 ## Stage 7 implementation details
 

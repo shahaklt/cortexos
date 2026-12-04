@@ -24,6 +24,117 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let record = Record::open(&path)?;
     if let Some(query) = arguments.next() {
+        if query == "--review-list" {
+            let run: i64 = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a run ID or zero")?.parse()?;
+            let state = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected pending or decided")?;
+            let offset: u32 = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected an offset")?.parse()?;
+            if run < 0 || !matches!(state.as_str(), "pending" | "decided") || arguments.next().is_some() {
+                return Err("Invalid review filter".into());
+            }
+            let rows = record.review_items((run != 0).then_some(run), state == "decided", offset, 100)?;
+            println!("{}", serde_json::to_string(&rows)?);
+            return Ok(());
+        }
+        if query == "--review-decide" {
+            use corpusbrain::review::ReviewDecision;
+            let decision = match arguments.next().as_deref().and_then(std::ffi::OsStr::to_str) {
+                Some("accept") => ReviewDecision::Accept,
+                Some("reject") => ReviewDecision::Reject,
+                Some("undo") => ReviewDecision::Undo,
+                _ => return Err("Expected accept, reject or undo".into()),
+            };
+            let ids = arguments.map(|arg| arg.into_string().ok()
+                .and_then(|text| text.parse::<i64>().ok()).filter(|id| *id > 0)
+                .ok_or("Expected positive review IDs"))
+                .collect::<Result<Vec<_>, _>>()?;
+            if ids.is_empty() || ids.len() > 100 {
+                return Err("Expected 1 to 100 review IDs".into());
+            }
+            println!("{}", serde_json::json!({"changed": record.review_decide(&ids, decision)?}));
+            return Ok(());
+        }
+        if query == "--retention" {
+            if arguments.next().is_some() {
+                return Err("Expected retention arguments as JSON on stdin".into());
+            }
+            let arguments = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = record.retention_action(arguments).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--omnibox" {
+            if arguments.next().is_some() {
+                return Err("Expected search arguments as JSON on stdin".into());
+            }
+            let request = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = record.omnibox(request).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--table" {
+            if arguments.next().is_some() {
+                return Err("Expected table arguments as JSON on stdin".into());
+            }
+            let request = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = record.table_action(request).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--space" {
+            if arguments.next().is_some() {
+                return Err("Expected space arguments as JSON on stdin".into());
+            }
+            let request = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = record.space_action(request).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--set-view" {
+            if arguments.next().is_some() {
+                return Err("Expected a view patch as JSON on stdin".into());
+            }
+            let patch = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = record.set_view(patch).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--hosted-preview" || query == "--hosted-send" {
+            let approval = if query == "--hosted-send" {
+                Some(arguments.next().and_then(|arg| arg.into_string().ok())
+                    .ok_or("Expected the reviewed approval digest")?)
+            } else {
+                None
+            };
+            if arguments.next().is_some() {
+                return Err("Unexpected hosted request argument".into());
+            }
+            let request = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = match approval {
+                Some(approval) => record.hosted_send(request, &approval),
+                None => record.hosted_preview(request),
+            }.map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--tag-run" {
+            if arguments.next().is_some() {
+                return Err("Expected tag-run arguments as JSON on stdin".into());
+            }
+            let input = serde_json::from_reader(std::io::stdin().lock())?;
+            let result = record.tag_run_action(input).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        if query == "--mcp" {
+            if arguments.next().is_some() {
+                return Err("Unexpected MCP argument".into());
+            }
+            corpusbrain::mcp::serve(&record, std::io::stdin().lock(), std::io::stdout().lock())?;
+            return Ok(());
+        }
         #[cfg(target_os = "linux")]
         if query == "--import-shell-history" {
             use corpusbrain::linux_capture::{HistoryFormat, ShellHistory};

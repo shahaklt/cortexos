@@ -21,6 +21,7 @@ pub struct CanvasEntry {
     pub content: String,
     pub version: i64,
     pub editable: bool,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -105,9 +106,10 @@ impl Record {
 
     fn canvas_entry_with_limit(&self, id: i64, limit: i64) -> Result<Option<CanvasEntry>> {
         self.read(|db| {
-            db.query_row(
+            let mut entry = db.query_row(
                 "SELECT id, kind, source, occurred_at,
-                    CASE WHEN ?2 < 0 THEN body ELSE substr(body, 1, ?2) END,
+                    CASE WHEN ?2 < 0 THEN CAST(body AS BLOB)
+                         ELSE substr(CAST(body AS BLOB), 1, ?2) END,
                     coalesce((SELECT max(id) FROM entry_versions WHERE entry_id = id_outer), 0), tier
                  FROM (SELECT entries.*, entries.id AS id_outer,
                     coalesce((SELECT content FROM entry_versions WHERE entry_id = entries.id
@@ -134,10 +136,21 @@ impl Record {
                         content: String::from_utf8_lossy(&bytes).into_owned(),
                         version: row.get(5)?,
                         editable,
+                        tags: Vec::new(),
                     })
                 },
             )
-            .optional()
+            .optional()?;
+            if let Some(entry) = &mut entry {
+                if limit < 0 {
+                    let mut tags = db.prepare_cached(
+                        "SELECT t.name FROM effective_entry_tags e JOIN tags t ON t.id = e.tag_id
+                         WHERE e.entry_id = ?1 ORDER BY t.name COLLATE NOCASE, t.name",
+                    )?;
+                    entry.tags = tags.query_map([id], |row| row.get(0))?.collect::<Result<_>>()?;
+                }
+            }
+            Ok(entry)
         })
     }
 }

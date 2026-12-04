@@ -1,6 +1,13 @@
 <RCC>
   <qresource prefix="/">
     <file>DayRibbon.qml</file>
+    <file>ReviewDialog.qml</file>
+    <file>RetentionDialog.qml</file>
+    <file>TableDialog.qml</file>
+    <file>TablePlot.qml</file>
+    <file>HostedDialog.qml</file>
+    <file>Omnibox.qml</file>
+    <file>SpaceDialog.qml</file>
     <file>AtlasCanvas.qml</file>
     <file>editor/index.html</file>
     <file>editor/THIRD_PARTY_LICENSES.txt</file>

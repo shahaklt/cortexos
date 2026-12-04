@@ -77,6 +77,13 @@ CREATE TABLE IF NOT EXISTS entry_tags (
     entry_id INTEGER REFERENCES entries(id), tag_id INTEGER REFERENCES tags(id),
     PRIMARY KEY(entry_id, tag_id)
 ) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS accepted_tag_entries
+ON derived(entry_id, value) WHERE kind = 'tag' AND accepted = 1;
+CREATE VIEW IF NOT EXISTS effective_entry_tags AS
+    SELECT entry_id, tag_id FROM entry_tags
+    UNION
+    SELECT d.entry_id, t.id AS tag_id FROM derived d JOIN tags t ON t.name = d.value
+    WHERE d.kind = 'tag' AND d.accepted = 1;
 CREATE TABLE IF NOT EXISTS spaces (id INTEGER PRIMARY KEY, name TEXT NOT NULL, view TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS source_tiers (
@@ -170,3 +177,29 @@ CREATE TABLE IF NOT EXISTS vault_notes (
     entry_id INTEGER NOT NULL UNIQUE REFERENCES entries(id),
     PRIMARY KEY(root, relative_path)
 ) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS review_folder_effects (
+    derived_id INTEGER PRIMARY KEY REFERENCES derived(id) ON DELETE CASCADE,
+    folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS tag_run_plans (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+    sample_size INTEGER NOT NULL CHECK(sample_size > 0),
+    estimated_tokens INTEGER NOT NULL CHECK(estimated_tokens >= 0),
+    approved INTEGER NOT NULL DEFAULT 0 CHECK(approved IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS tag_run_entries (
+    run_id INTEGER NOT NULL REFERENCES tag_run_plans(run_id),
+    entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    version_id INTEGER REFERENCES entry_versions(id) ON DELETE CASCADE,
+    state TEXT NOT NULL DEFAULT 'pending' CHECK(state IN ('pending', 'processed', 'skipped')),
+    PRIMARY KEY(run_id, entry_id)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS saved_tables (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    definition TEXT NOT NULL CHECK(json_valid(definition))
+);

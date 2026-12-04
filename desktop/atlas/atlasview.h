@@ -7,6 +7,9 @@
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QVariantAnimation>
+#include <QSet>
+
+QColor recordFolderColour(qint64 id);
 
 class AtlasView : public QQuickPaintedItem
 {
@@ -21,6 +24,8 @@ class AtlasView : public QQuickPaintedItem
     Q_PROPERTY(bool brainFocused READ brainFocused WRITE setBrainFocused NOTIFY brainFocusedChanged)
     Q_PROPERTY(QVariantList links WRITE setLinks)
     Q_PROPERTY(bool neurons READ neurons WRITE setNeurons NOTIFY neuronsChanged)
+    Q_PROPERTY(bool filterActive WRITE setFilterActive)
+    Q_PROPERTY(QVariantList filterIds WRITE setFilterIds)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -47,6 +52,8 @@ public:
     Q_INVOKABLE void orbit(qreal horizontal, qreal vertical);
     Q_INVOKABLE void dolly(qreal steps);
     Q_INVOKABLE void fit();
+    void setFilterActive(bool enabled);
+    void setFilterIds(const QVariantList &ids);
     Q_INVOKABLE void pan(qreal horizontal, qreal vertical);
 
 signals:
@@ -116,6 +123,8 @@ private:
     QVariantList records;
     QVector<RecordPoint> points;
     qint64 selectedId = 0;
+    bool filtering = false;
+    QSet<qint64> matchingIds;
     QString loadError;
     QVector3D center;
     float extent = 1;

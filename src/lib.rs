@@ -1,3 +1,4 @@
+mod agent_actions;
 pub mod ambient;
 pub mod anatomy;
 #[cfg(target_os = "linux")]
@@ -8,11 +9,15 @@ mod clipboard_capture;
 pub mod file_capture;
 #[cfg(target_os = "linux")]
 pub mod git_capture;
+mod hosted_model;
 pub mod lifecycle;
+mod local_model;
+pub mod mcp;
 pub mod notes;
+mod omnibox;
+pub mod review;
 #[cfg(target_os = "linux")]
 pub mod screenshot_capture;
-#[cfg(target_os = "linux")]
 mod secret_screen;
 use rusqlite::{Connection, OpenFlags, Result, params};
 use sha2::{Digest, Sha256};
@@ -26,6 +31,9 @@ use std::{
 pub mod linux_capture;
 pub mod shell_history;
 pub mod source;
+mod tag_runs;
+mod tables;
+mod view_state;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]

@@ -27,6 +27,29 @@ ApplicationWindow {
     property real densityMax: hours.reduce((peak, hour) =>
         Math.max(peak, hour.authored + hour.activity + hour.ambient), 1)
 
+    ReviewDialog { id: review }
+    RetentionDialog { id: retention }
+    TableDialog { id: tableBuilder }
+    HostedDialog { id: hostedLookup }
+
+    SpaceDialog { id: spaces }
+
+    Omnibox {
+        id: omnibox
+        onTableRequested: tableBuilder.open()
+        onSpaceRequested: name => spaces.showSpace(name)
+        onDayRequested: date => {
+            const now = new Date()
+            const localDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())
+            const offset = Math.round((Date.parse(date + "T00:00:00Z") - localDay) / 86400000)
+            window.moveDay(offset - window.dayOffset)
+        }
+    }
+    Shortcut {
+        sequence: "Ctrl+K"
+        onActivated: omnibox.open()
+    }
+
     FileDialogs.FolderDialog {
         id: chooseVault
         title: qsTr("Choose Markdown vault")
@@ -188,6 +211,7 @@ ApplicationWindow {
                 onClicked: recordBackend.captureStatus(capturePanel.report.paused ? 2 : 1, "")
             }
             Button { text: qsTr("Discard recent capture…"); onClicked: panic.open() }
+            Button { text: qsTr("Retention…"); onClicked: retention.open() }
             Repeater {
                 model: capturePanel.report ? capturePanel.report.sources : []
                 RowLayout {
@@ -255,14 +279,21 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
-            Label {
+            Button {
                 text: qsTr("corpusbrain")
+                flat: true
                 font.pixelSize: 22
                 font.weight: Font.DemiBold
+                Accessible.name: qsTr("corpusbrain mindspaces")
+                onClicked: spaces.showSpace("")
             }
             Item { Layout.fillWidth: true }
+            Button { text: qsTr("Search"); onClicked: omnibox.open() }
             Button { text: qsTr("Licences"); onClicked: licences.open() }
             Button { text: qsTr("Vault"); onClicked: vault.open() }
+            Button { text: qsTr("Review"); onClicked: review.open() }
+            Button { text: qsTr("Table"); onClicked: tableBuilder.open() }
+            Button { text: qsTr("Hosted"); onClicked: hostedLookup.open() }
             Button {
                 text: qsTr("Daily note")
                 visible: recordBackend.vaultPath.length > 0

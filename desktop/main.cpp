@@ -3,6 +3,8 @@
 #include <QDateTime>
 #include <QFileInfo>
 #include <QSettings>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -28,6 +30,7 @@ class RecordBackend final : public QObject
     Q_PROPERTY(QString vaultPath READ vaultPath NOTIFY vaultChanged)
     Q_PROPERTY(QString vaultStatus READ vaultStatus NOTIFY vaultChanged)
     Q_PROPERTY(bool globalDailyShortcut READ globalDailyShortcut NOTIFY globalDailyShortcutChanged)
+    Q_PROPERTY(bool hostedEnabled READ hostedEnabled CONSTANT)
 
 public:
     RecordBackend(QString executable, QString database)
@@ -35,6 +38,12 @@ public:
         connect(&maintenanceTimer, &QTimer::timeout, this, &RecordBackend::maintain);
         maintenanceTimer.start(60000);
         QTimer::singleShot(0, this, &RecordBackend::maintain);
+        viewReader = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("canvas-view"));
+        viewReader.setDatabaseName(this->database);
+        viewReader.setConnectOptions(QStringLiteral("QSQLITE_OPEN_READONLY;QSQLITE_BUSY_TIMEOUT=100"));
+        connect(&viewTimer, &QTimer::timeout, this, &RecordBackend::refreshView);
+        viewTimer.start(750);
+        QTimer::singleShot(0, this, &RecordBackend::refreshView);
         vaultKey = QStringLiteral("vaults/") + QFileInfo(this->database).absoluteFilePath();
         connect(&vaultWatcher, &QProcess::readyReadStandardOutput, this, [this] {
             while (vaultWatcher.canReadLine()) {
@@ -72,9 +81,15 @@ public:
             vaultWatcher.kill();
             vaultWatcher.waitForFinished();
         }
+        viewReader = QSqlDatabase();
+        QSqlDatabase::removeDatabase(QStringLiteral("canvas-view"));
     }
 
     QString vaultPath() const { return vaultRoot; }
+    bool hostedEnabled() const {
+        return qgetenv("CORPUSBRAIN_HOSTED_ENABLED") == "1"
+            && !qEnvironmentVariableIsEmpty("CORPUSBRAIN_HOSTED_API_KEY");
+    }
     QString vaultStatus() const { return vaultMessage; }
     bool globalDailyShortcut() const { return dailyShortcutRegistered; }
     void setGlobalDailyShortcut(bool registered) {
@@ -263,7 +278,120 @@ public:
         });
     }
 
+    Q_INVOKABLE void loadReview(qint64 run, bool decided, int offset) {
+        canvasQuery(reviewListProcess, {"--review-list", QString::number(run),
+                                      decided ? "decided" : "pending", QString::number(offset)},
+                    [this](const QJsonDocument &document) { emit reviewReady(document.toVariant().toList()); },
+                    [this](const QString &reason) { emit reviewFailed(reason); });
+    }
+
+    Q_INVOKABLE void decideReview(const QString &decision, const QVariantList &ids) {
+        if (reviewWriteProcess.state() != QProcess::NotRunning)
+            return;
+        QStringList arguments{"--review-decide", decision};
+        for (const auto &id : ids)
+            arguments.append(QString::number(id.toLongLong()));
+        canvasQuery(reviewWriteProcess, arguments,
+                    [this](const QJsonDocument &) { emit reviewChanged(); },
+                    [this](const QString &reason) { emit reviewFailed(reason); });
+    }
+
+    Q_INVOKABLE void retention(const QVariantMap &request) {
+        if (retentionProcess.state() != QProcess::NotRunning)
+            return;
+        const auto action = request.value(QStringLiteral("action")).toString();
+        canvasQuery(retentionProcess, {"--retention"},
+                    [this, action](const QJsonDocument &document) {
+                        emit retentionReady(action, document.toVariant());
+                    },
+                    [this](const QString &reason) { emit retentionFailed(reason); },
+                    QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
+    Q_INVOKABLE void patchCanvasView(const QVariantMap &patch) {
+        for (auto it = patch.constBegin(); it != patch.constEnd(); ++it)
+            pendingView.insert(it.key(), it.value());
+        writeCanvasView();
+    }
+
+    Q_INVOKABLE QColor tableColour(const QString &property, const QString &key) const {
+        if (property == QStringLiteral("folder"))
+            return recordFolderColour(key.toLongLong());
+        if (property == QStringLiteral("project") && key.toLongLong() > 0)
+            return QColor::fromHsv(int(quint64(key.toLongLong()) * 137 % 360), 100, 238);
+        return key.isEmpty() ? QColor(171, 165, 191)
+                             : QColor::fromHsv(int(qHash(key, 0) % 360), 132, 230);
+    }
+
+    Q_INVOKABLE void table(const QVariantMap &request) {
+        if (tableProcess.state() != QProcess::NotRunning)
+            return;
+        const auto action = request.value(QStringLiteral("action")).toString();
+        canvasQuery(tableProcess, {"--table"},
+                    [this, action](const QJsonDocument &document) {
+                        emit tableReady(action, document.toVariant());
+                    },
+                    [this](const QString &reason) { emit tableFailed(reason); },
+                    QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
+    Q_INVOKABLE void hostedLookup(const QVariantMap &request, const QString &approval) {
+        if (hostedProcess.state() != QProcess::NotRunning)
+            return;
+        const bool sending = !approval.isEmpty();
+        if (sending && !hostedEnabled()) {
+            emit hostedFailed(tr("Hosted sending is disabled."));
+            return;
+        }
+        const auto arguments = sending ? QStringList{"--hosted-send", approval}
+                                       : QStringList{"--hosted-preview"};
+        canvasQuery(hostedProcess, arguments, [this, sending](const QJsonDocument &document) {
+            emit hostedReady(sending, document.toVariant());
+        }, [this](const QString &reason) {
+            emit hostedFailed(reason);
+        }, QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
+    Q_INVOKABLE void omniboxSearch(const QVariantMap &request, int ticket) {
+        canvasQuery(searchProcess, {"--omnibox"},
+                    [this, ticket](const QJsonDocument &document) {
+                        emit omniboxReady(ticket, document.toVariant());
+                    }, [this, ticket](const QString &reason) {
+                        emit omniboxFailed(ticket, reason);
+                    }, QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
+    Q_INVOKABLE void space(const QVariantMap &request) {
+        if (!pendingView.isEmpty() || viewWriter.state() != QProcess::NotRunning) {
+            queuedSpace = request;
+            return;
+        }
+        if (spaceProcess.state() != QProcess::NotRunning)
+            return;
+        const auto action = request.value(QStringLiteral("action")).toString();
+        canvasQuery(spaceProcess, {"--space"}, [this, action](const QJsonDocument &document) {
+            if (action == QStringLiteral("open"))
+                refreshView();
+            emit spaceReady(action, document.toVariant());
+        }, [this](const QString &reason) { emit spaceFailed(reason); },
+        QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
 signals:
+    void spaceReady(const QString &action, const QVariant &result);
+    void spaceFailed(const QString &reason);
+    void omniboxReady(int ticket, const QVariant &result);
+    void omniboxFailed(int ticket, const QString &reason);
+    void hostedReady(bool sent, const QVariant &result);
+    void hostedFailed(const QString &reason);
+    void tableReady(const QString &action, const QVariant &result);
+    void tableFailed(const QString &reason);
+    void canvasViewReady(const QVariantMap &view);
+    void retentionReady(const QString &action, const QVariant &result);
+    void retentionFailed(const QString &reason);
+    void reviewReady(const QVariantList &rows);
+    void reviewChanged();
+    void reviewFailed(const QString &reason);
     void globalDailyShortcutChanged();
     void globalDailyShortcutPressed();
     void vaultChanged();
@@ -286,6 +414,60 @@ signals:
     void queryFailed(const QString &message);
 
 private:
+    void refreshView() {
+        if (!pendingView.isEmpty() || viewWriter.state() != QProcess::NotRunning)
+            return;
+        if (!viewReader.isOpen() && !viewReader.open())
+            return;
+        QSqlQuery version(viewReader);
+        if (!version.exec(QStringLiteral("PRAGMA data_version")) || !version.next())
+            return;
+        const auto revision = version.value(0).toLongLong();
+        if (revision == viewRevision)
+            return;
+        QSqlQuery query(viewReader);
+        if (!query.exec(QStringLiteral("SELECT value FROM settings WHERE key = 'canvas.view'")))
+            return;
+        const auto json = query.next() ? query.value(0).toByteArray() : QByteArrayLiteral("{}");
+        const auto saved = QJsonDocument::fromJson(json);
+        if (!saved.isObject())
+            return;
+        viewRevision = revision;
+        const auto view = saved.object().toVariantMap();
+        if (view != currentView) {
+            currentView = view;
+            emit canvasViewReady(view);
+        }
+    }
+
+    void writeCanvasView() {
+        if (pendingView.isEmpty() || viewWriter.state() != QProcess::NotRunning)
+            return;
+        const auto request = QJsonDocument::fromVariant(pendingView).toJson(QJsonDocument::Compact);
+        pendingView.clear();
+        canvasQuery(viewWriter, {"--set-view"}, [this](const QJsonDocument &) {
+            if (pendingView.isEmpty()) {
+                refreshView();
+                if (!queuedSpace.isEmpty()) {
+                    auto request = queuedSpace;
+                    queuedSpace.clear();
+                    space(request);
+                }
+            } else {
+                writeCanvasView();
+            }
+        }, [this](const QString &reason) {
+            viewRevision = -1;
+            currentView.clear();
+            if (!queuedSpace.isEmpty()) {
+                queuedSpace.clear();
+                emit spaceFailed(reason);
+            }
+            writeCanvasView();
+            emit queryFailed(reason);
+        }, request);
+    }
+
     void writeRevision(qint64 id, QStringList arguments, const QByteArray &content) {
         if (noteProcess.state() != QProcess::NotRunning)
             return;
@@ -309,18 +491,21 @@ private:
     }
 
     template<typename Handler>
-    void canvasQuery(QProcess &process, QStringList arguments, Handler handler) {
+    void canvasQuery(QProcess &process, QStringList arguments, Handler handler,
+                     std::function<void(const QString &)> onError = {},
+                     const QByteArray &input = {}) {
+        const auto failed = onError ? onError : [this](const QString &reason) { emit queryFailed(reason); };
         auto *request = &process;
         request->disconnect(this);
         if (request->state() != QProcess::NotRunning) {
             request->kill();
             if (!request->waitForFinished(50)) {
-                emit queryFailed(tr("Previous canvas query is still stopping."));
+                failed(tr("Previous canvas query is still stopping."));
                 return;
             }
         }
         connect(request, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
-                [this, request, handler](int code, QProcess::ExitStatus status) {
+                [this, request, handler, failed](int code, QProcess::ExitStatus status) {
             const auto output = request->readAllStandardOutput().trimmed();
             if (code == 0 && status == QProcess::NormalExit) {
                 const auto document = QJsonDocument::fromJson(output);
@@ -330,14 +515,18 @@ private:
                 }
             }
             const auto reason = QString::fromUtf8(request->readAllStandardError()).trimmed();
-            emit queryFailed(reason.isEmpty() ? tr("Could not read canvas data.") : reason);
+            failed(reason.isEmpty() ? tr("Could not read record data.") : reason);
         });
-        connect(request, &QProcess::errorOccurred, this, [this, request](QProcess::ProcessError error) {
+        connect(request, &QProcess::errorOccurred, this, [request, failed](QProcess::ProcessError error) {
             if (error == QProcess::FailedToStart)
-                emit queryFailed(request->errorString());
+                failed(request->errorString());
         });
         arguments.prepend(database);
         request->start(executable, arguments);
+        if (!input.isEmpty()) {
+            request->write(input);
+            request->closeWriteChannel();
+        }
     }
 
     void maintain() {
@@ -434,6 +623,20 @@ private:
     QProcess entryProcess;
     QProcess noteProcess;
     QProcess historyProcess;
+    QProcess reviewListProcess;
+    QProcess reviewWriteProcess;
+    QProcess retentionProcess;
+    QProcess tableProcess;
+    QProcess hostedProcess;
+    QProcess searchProcess;
+    QProcess spaceProcess;
+    QProcess viewWriter;
+    QSqlDatabase viewReader;
+    QTimer viewTimer;
+    qint64 viewRevision = -1;
+    QVariantMap pendingView;
+    QVariantMap queuedSpace;
+    QVariantMap currentView;
     QProcess wikiProcess;
     QProcess wikiCreateProcess;
     QProcess dailyNoteProcess;

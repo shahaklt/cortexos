@@ -25,6 +25,18 @@ Item {
     property real pendingDailyNote: 0
     property real hoveredEntry: 0
     property var preview: null
+    property bool applyingView: false
+    property var sharedView: null
+    property var recordFilter: null
+
+    function applyView(view) {
+        applyingView = true
+        canvas.selected = view.entry_id || 0
+        canvas.brainFocused = Boolean(view.focused)
+        canvas.neurons = Boolean(view.neurons)
+        recordFilter = view.filter || null
+        applyingView = false
+    }
 
     function clearPreview() {
         previewDelay.stop()
@@ -47,6 +59,14 @@ Item {
 
     Connections {
         target: recordBackend
+        function onCanvasViewReady(view) {
+            surface.sharedView = view
+            surface.applyView(view)
+        }
+        function onReviewChanged() {
+            if (canvas.selected)
+                recordBackend.loadCanvasEntry(canvas.selected)
+        }
         function onGlobalDailyShortcutPressed() {
             if (!noteEditor.visible && !history.visible)
                 recordBackend.openDailyNote(0)
@@ -56,7 +76,14 @@ Item {
                 surface.activity = rungs
         }
         function onCanvasLinksReady(links) { surface.links = links }
-        function onBrainPointsReady(entries) { surface.entries = entries }
+        function onBrainPointsReady(entries) {
+            surface.entries = entries
+            if (surface.sharedView && surface.sharedView.neurons && !canvas.neurons) {
+                surface.applyingView = true
+                canvas.neurons = true
+                surface.applyingView = false
+            }
+        }
         function onCanvasPreviewReady(id, entry) {
             if (id === surface.hoveredEntry)
                 surface.preview = entry
@@ -162,6 +189,11 @@ Item {
             canvas.stopOrbit()
             event.accepted = true
         }
+        Keys.onEscapePressed: event => {
+            canvas.selected = 0
+            recordBackend.patchCanvasView({ filter: null })
+            event.accepted = true
+        }
         Keys.onReleased: event => {
             if (event.key === Qt.Key_Space) {
                 surface.orbitHeld = false
@@ -175,10 +207,20 @@ Item {
 
         atlasPath: atlasInputPath
         records: surface.entries
+        filterActive: surface.recordFilter !== null
+        filterIds: surface.recordFilter ? surface.recordFilter.entry_ids : []
         links: surface.links
         onNeuronsChanged: {
             if (neurons)
                 recordBackend.loadCanvasLinks()
+            if (!surface.applyingView) {
+                surface.sharedView = null
+                recordBackend.patchCanvasView({ neurons: neurons })
+            }
+        }
+        onBrainFocusedChanged: {
+            if (!surface.applyingView)
+                recordBackend.patchCanvasView({ focused: brainFocused })
         }
         rungs: surface.activity
         dayStart: surface.firstHour
@@ -189,6 +231,8 @@ Item {
             surface.entry = null
             if (selected)
                 recordBackend.loadCanvasEntry(selected)
+            if (!surface.applyingView)
+                recordBackend.patchCanvasView({ entry_id: selected })
         }
 
         DragHandler {
@@ -270,6 +314,7 @@ Item {
             onDoubleTapped: {
                 canvas.selected = 0
                 canvas.fit()
+                recordBackend.patchCanvasView({ filter: null })
             }
         }
 
@@ -584,8 +629,20 @@ Item {
             onClicked: recordBackend.openDailyNote(surface.entry.id)
         }
 
-        ScrollView {
+        Label {
+            id: entryTags
             anchors.top: close.bottom
+            anchors.topMargin: visible ? 10 : 0
+            anchors.left: parent.left
+            anchors.right: parent.right
+            visible: !!surface.entry && !!surface.entry.tags && surface.entry.tags.length > 0
+            textFormat: Text.PlainText
+            wrapMode: Text.WrapAnywhere
+            text: visible ? surface.entry.tags.join(" · ") : ""
+        }
+
+        ScrollView {
+            anchors.top: entryTags.bottom
             anchors.topMargin: 12
             anchors.bottom: parent.bottom
             anchors.left: parent.left

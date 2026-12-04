@@ -1,4 +1,4 @@
-QT += quick webenginequick
+QT += quick webenginequick sql
 CONFIG += c++17
 TARGET = corpusbrain-desktop
 SOURCES = main.cpp atlas/mesh.cpp atlas/atlasview.cpp platform/dailyhotkey.cpp

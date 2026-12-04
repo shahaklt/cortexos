@@ -1,5 +1,5 @@
 use crate::Record;
-use rusqlite::{OptionalExtension, Result, params};
+use rusqlite::{OptionalExtension, Result, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 
 const DAY: i64 = 86_400;
@@ -81,14 +81,7 @@ impl Record {
         activity_days: u16,
         ambient_days: u16,
     ) -> Result<RetentionCounts> {
-        let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
-        self.read(|connection| {
-            Ok(RetentionCounts {
-                activity: count(connection, "entries", EXPIRED_ACTIVITY, activity)?,
-                moments: count(connection, "moments", EXPIRED_MOMENTS, ambient)?,
-                screenshots: count(connection, "screenshots", EXPIRED_SCREENSHOTS, ambient)?,
-            })
-        })
+        self.read(|connection| preview(connection, now, activity_days, ambient_days))
     }
 
     pub fn discard_capture_window(&self, now: i64, minutes: u16) -> Result<RetentionCounts> {
@@ -132,10 +125,18 @@ impl Record {
         activity_days: u16,
         ambient_days: u16,
     ) -> Result<RetentionCounts> {
-        let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
+        self.expire_with_policy(now, Some((activity_days, ambient_days)))
+    }
+
+    fn expire_with_policy(&self, now: i64, days: Option<(u16, u16)>) -> Result<RetentionCounts> {
         let mut writer = self.writer.lock().unwrap();
         let transaction =
             writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let (activity_days, ambient_days) = match days {
+            Some(days) => days,
+            None => retention_days(&transaction)?,
+        };
+        let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
         delete_entry_dependencies(&transaction, EXPIRED_ACTIVITY, &[&activity])?;
         let counts = RetentionCounts {
             activity: delete(&transaction, "entries", EXPIRED_ACTIVITY, activity)?,
@@ -189,6 +190,20 @@ fn cutoffs(now: i64, activity_days: u16, ambient_days: u16) -> (i64, i64) {
         now.saturating_sub(i64::from(activity_days.min(ACTIVITY_DAYS)) * DAY),
         now.saturating_sub(i64::from(ambient_days.min(AMBIENT_DAYS)) * DAY),
     )
+}
+
+fn preview(
+    db: &rusqlite::Connection,
+    now: i64,
+    activity_days: u16,
+    ambient_days: u16,
+) -> Result<RetentionCounts> {
+    let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
+    Ok(RetentionCounts {
+        activity: count(db, "entries", EXPIRED_ACTIVITY, activity)?,
+        moments: count(db, "moments", EXPIRED_MOMENTS, ambient)?,
+        screenshots: count(db, "screenshots", EXPIRED_SCREENSHOTS, ambient)?,
+    })
 }
 
 fn count(db: &rusqlite::Connection, table: &str, predicate: &str, cutoff: i64) -> Result<u64> {
@@ -307,10 +322,95 @@ impl Record {
             ));
         }
         let digest_ids = self.day_digests(yesterday_start, today_start)?;
-        let expired = self.expire(now, ACTIVITY_DAYS, AMBIENT_DAYS)?;
+        let expired = self.expire_with_policy(now, None)?;
         Ok(MaintenanceReport {
             digest_ids,
             expired,
         })
+    }
+}
+
+fn retention_days(db: &rusqlite::Connection) -> Result<(u16, u16)> {
+    fn days(db: &rusqlite::Connection, key: &str, maximum: u16) -> Result<u16> {
+        let stored: Option<String> = db
+            .query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(stored
+            .as_deref()
+            .and_then(|value| value.parse::<u16>().ok())
+            .filter(|days| (1..=maximum).contains(days))
+            .unwrap_or(maximum))
+    }
+    Ok((
+        days(db, "retention.activity_days", ACTIVITY_DAYS)?,
+        days(db, "retention.ambient_days", AMBIENT_DAYS)?,
+    ))
+}
+
+impl Record {
+    pub fn retention_action(
+        &self,
+        args: serde_json::Value,
+    ) -> crate::source::SourceResult<serde_json::Value> {
+        use serde_json::json;
+        let action = args["action"]
+            .as_str()
+            .ok_or("Expected a retention action")?;
+        if action == "read" {
+            let (activity, ambient) = self.read(retention_days)?;
+            return Ok(json!({"activity_days": activity, "ambient_days": ambient}));
+        }
+        if !matches!(action, "preview" | "apply") {
+            return Err("Expected read, preview or apply".into());
+        }
+        let days = |key: &str, maximum: u16| {
+            args[key]
+                .as_u64()
+                .filter(|value| (1..=u64::from(maximum)).contains(value))
+                .map(|value| value as u16)
+                .ok_or_else(|| format!("{key} must be between 1 and {maximum}"))
+        };
+        let activity = days("activity_days", ACTIVITY_DAYS)?;
+        let ambient = days("ambient_days", AMBIENT_DAYS)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_secs() as i64;
+        let proposal = |db: &rusqlite::Connection| -> Result<serde_json::Value> {
+            let (old_activity, old_ambient) = retention_days(db)?;
+            let counts = preview(db, now, activity, ambient)?;
+            Ok(json!({
+                "activity_days": activity, "ambient_days": ambient,
+                "previous_activity_days": old_activity, "previous_ambient_days": old_ambient,
+                "would_expire": counts,
+            }))
+        };
+        if action == "preview" {
+            return Ok(self.read(proposal)?);
+        }
+        if args["user_authorized"] != true {
+            return Err("Expected explicit user authorization to save retention".into());
+        }
+        let mut writer = self.writer.lock().unwrap();
+        let tx = writer.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let current = proposal(&tx)?;
+        if args["preview"] != current {
+            return Err(
+                "Retention preview is missing or stale. Refresh the preview before saving.".into(),
+            );
+        }
+        for (key, value) in [
+            ("retention.activity_days", activity),
+            ("retention.ambient_days", ambient),
+        ] {
+            tx.execute(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                params![key, value.to_string()],
+            )?;
+        }
+        tx.commit()?;
+        Ok(json!({"activity_days": activity, "ambient_days": ambient}))
     }
 }

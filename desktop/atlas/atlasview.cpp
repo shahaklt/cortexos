@@ -163,19 +163,31 @@ void AtlasView::paint(QPainter *painter)
         if (!boundingRect().contains(screen))
             continue;
         painter->setPen(Qt::NoPen);
-        painter->setBrush(point.colour);
+        auto colour = point.colour;
+        const bool match = filtering && matchingIds.contains(point.id);
+        if (filtering && !match)
+            colour.setAlphaF(colour.alphaF() * 0.12);
+        else if (match)
+            colour.setAlphaF(std::min(1.0f, colour.alphaF() * 3));
+        painter->setBrush(colour);
         if (neuronMode) {
             const qreal radius = point.radius + 3;
             QRadialGradient glow(screen, radius * 3);
-            glow.setColorAt(0, point.colour.lighter(145));
-            glow.setColorAt(0.3, point.colour);
-            auto transparent = point.colour;
+            glow.setColorAt(0, colour.lighter(145));
+            glow.setColorAt(0.3, colour);
+            auto transparent = colour;
             transparent.setAlpha(0);
             glow.setColorAt(1, transparent);
             painter->setBrush(glow);
             painter->drawEllipse(screen, radius * 3, radius * 3);
         } else {
             painter->drawEllipse(screen, point.radius, point.radius);
+            if (match) {
+                const qreal width = point.radius + 2;
+                painter->setBrush(Qt::NoBrush);
+                painter->setPen(QPen(colour, 0.8));
+                painter->drawEllipse(screen, width, width);
+            }
         }
         if (point.id == selectedId || point.reviewPending) {
             painter->setBrush(Qt::NoBrush);
@@ -185,6 +197,20 @@ void AtlasView::paint(QPainter *painter)
                 painter->drawEllipse(screen, point.radius + 6, point.radius + 6);
         }
     }
+}
+
+void AtlasView::setFilterActive(bool enabled)
+{
+    filtering = enabled;
+    update();
+}
+
+void AtlasView::setFilterIds(const QVariantList &ids)
+{
+    matchingIds.clear();
+    for (const auto &id : ids)
+        matchingIds.insert(id.toLongLong());
+    update();
 }
 
 void AtlasView::stopOrbit()
@@ -331,8 +357,7 @@ void AtlasView::placeRecords()
             const auto &patch = folderPatch(folder, vertices);
             position = vertices[patch[stableMix(quint64(id)) % patch.size()]];
         }
-        auto colour = unfiled ? QColor(171, 165, 191)
-            : QColor::fromHsv(int(stableMix(quint64(folder)) % 360), 117, 246);
+        auto colour = recordFolderColour(unfiled ? 0 : folder);
         const auto ageDays = std::clamp((double(now) - double(time)) / 86400.0, 0.0, 90.0);
         colour.setAlphaF(float((unfiled ? 0.64 : 1.0) * (1.0 - 0.46 * ageDays / 90.0)));
         const auto words = item.value(QStringLiteral("words")).toDouble();
@@ -478,4 +503,10 @@ void AtlasView::setNeurons(bool enabled)
     targetZoom = enabled ? 4.5 : 1;
     moveCamera(280);
     emit neuronsChanged();
+}
+
+QColor recordFolderColour(qint64 id)
+{
+    return id > 0 ? QColor::fromHsv(int(stableMix(quint64(id)) % 360), 117, 246)
+                  : QColor(171, 165, 191);
 }
