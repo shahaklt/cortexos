@@ -17,6 +17,7 @@ TestCase {
         property string vaultStatus: ""
         property bool globalDailyShortcut: false
         property bool hostedEnabled: false
+        property string dataPalette: "Default"
         property bool isDemo: false
         property bool startWalkthrough: false
         signal vaultUpdated()
@@ -105,6 +106,19 @@ TestCase {
         compare(window.currentMoment, null)
         testCase.parent = originalParent
     }
+    function test_themeControlsChangeWindowColour() {
+        const window = createTemporaryObject(ribbonWindow, testCase)
+        verify(window)
+        const panel = findChild(window, "viewPanel")
+        verify(panel)
+        panel.themeEdited(3)
+        compare(window.activeTheme.name, "Pine")
+        compare(window.color, window.activeTheme.background)
+        compare(panel.themeIndex, 3)
+        panel.themeEdited(0)
+        compare(window.activeTheme.name, "Graphite")
+    }
+
     function test_pinMoment() {
         const window = createTemporaryObject(ribbonWindow, testCase)
         verify(window)

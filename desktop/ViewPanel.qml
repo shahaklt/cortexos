@@ -7,6 +7,10 @@ import QtQuick.Layouts
 Pane {
     id: panel
     required property var appearance
+    required property var themes
+    required property int themeIndex
+    required property var activeTheme
+    signal themeEdited(int index)
     required property bool split
     required property bool demoAvailable
     signal walkthroughRequested()
@@ -18,18 +22,19 @@ Pane {
 
     padding: 14
     background: Rectangle {
-        color: "#1a202c"
+        color: panel.activeTheme.panel
         Rectangle {
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             width: 1
-            color: "#303a4b"
+            color: panel.activeTheme.border
         }
     }
 
     Settings {
         id: settings
         category: "CanvasViewPanel"
+        property bool themeOpen: true
         property bool paletteOpen: true
         property bool formOpen: true
         property bool displayOpen: true
@@ -56,6 +61,69 @@ Pane {
                     text: qsTr("×")
                     Accessible.name: qsTr("Close View panel")
                     onClicked: panel.closeRequested()
+                }
+            }
+            ToolButton {
+                Layout.fillWidth: true
+                text: (settings.themeOpen ? "▾  " : "▸  ") + qsTr("Theme")
+                onClicked: settings.themeOpen = !settings.themeOpen
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                visible: settings.themeOpen
+                columns: 2
+                Repeater {
+                    model: panel.themes
+                    delegate: Button {
+                        id: thumbnail
+                        required property var modelData
+                        required property int index
+                        implicitWidth: 96
+                        implicitHeight: 64
+                        padding: 0
+                        checkable: true
+                        checked: panel.themeIndex === index
+                        Accessible.name: modelData.name
+                        onClicked: panel.themeEdited(index)
+                        background: Rectangle {
+                            color: thumbnail.modelData.background
+                            border.width: thumbnail.checked || thumbnail.activeFocus ? 2 : 1
+                            border.color: thumbnail.checked || thumbnail.activeFocus
+                                ? thumbnail.modelData.accent : thumbnail.modelData.border
+                        }
+                        contentItem: Item {
+                            Canvas {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 66
+                                height: 40
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    ctx.fillStyle = thumbnail.modelData.accent.toString()
+                                    for (let side = 0; side < 2; ++side) {
+                                        for (let row = 0; row < 9; ++row) {
+                                            for (let column = 0; column < 10; ++column) {
+                                                const x = column - 4.5
+                                                const y = row - 4
+                                                if (x * x / 23 + y * y / 18 > 1)
+                                                    continue
+                                                ctx.globalAlpha = 0.44 + ((row * 7 + column * 3 + side) % 6) / 12
+                                                ctx.fillRect(3 + side * 31 + column * 2.9, 6 + row * 3.1, 1.5, 1.5)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Label {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 5
+                                text: thumbnail.modelData.name
+                                color: thumbnail.modelData.accent
+                                font.pixelSize: 11
+                            }
+                        }
+                    }
                 }
             }
             ToolButton {
@@ -179,7 +247,11 @@ Pane {
             Button {
                 Layout.fillWidth: true
                 text: qsTr("Reset display settings")
-                onClicked: panel.appearanceEdited({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
+                onClicked: {
+                    panel.themeEdited(0)
+                    recordBackend.dataPalette = "Default"
+                    panel.appearanceEdited({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
+                }
             }
         }
     }

@@ -123,3 +123,5 @@ Once the product work is complete, apply the user-requested [Unslop skill](https
 ## Latest desktop checkpoint
 
 Split comparison, isolated seeded demo, nine-step walkthrough and seven shared data palettes are implemented. Desktop build, Rust, Vitest and QML tests passed. Offscreen startup loaded the generated fixture without QML errors. Visually verify every walkthrough step and palette, then finish theme thumbnails, neighbouring point contrast, shell coverage and the remaining stage gaps above. Apply the reference-informed monochrome shell sweep after feature completion as requested.
+
+Six device-local themes now have dotted previews in View, a top-bar indicator, and a shared reset with the data palette. QML verified selecting Pine changes the window and panel bindings. The desktop launched offscreen with the View panel configured open. Dialog-specific colour coverage and visual verification of all themes remain open.

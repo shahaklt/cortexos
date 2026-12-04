@@ -13,9 +13,10 @@ ApplicationWindow {
     minimumHeight: 700
     visible: true
     title: recordBackend.isDemo ? qsTr("corpusbrain · Demo") : qsTr("corpusbrain")
-    color: "#141822"
+    color: activeTheme.background
     Material.theme: Material.Dark
-    Material.accent: "#a5e6d2"
+    Material.accent: activeTheme.accent
+    Material.background: activeTheme.background
 
     property int dayOffset: 0
     property var hours: []
@@ -31,11 +32,21 @@ ApplicationWindow {
 
     readonly property var defaultAppearance: ({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
     property var canvasAppearance: defaultAppearance
+    readonly property var themes: [
+        {name: qsTr("Graphite"), background: "#111111", panel: "#202020", border: "#454545", accent: "#f1f1f1"},
+        {name: qsTr("Midnight"), background: "#141822", panel: "#1a202c", border: "#354051", accent: "#a5e6d2"},
+        {name: qsTr("Ink"), background: "#111926", panel: "#1a2739", border: "#41516a", accent: "#a9d2ff"},
+        {name: qsTr("Pine"), background: "#101b16", panel: "#192820", border: "#3c5144", accent: "#b3e3bc"},
+        {name: qsTr("Ember"), background: "#211715", panel: "#2f211e", border: "#62443a", accent: "#ffbd9e"},
+        {name: qsTr("Plum"), background: "#1a1521", panel: "#292033", border: "#51425d", accent: "#e5bfff"}
+    ]
+    readonly property var activeTheme: themes[shellSettings.themeIndex] || themes[0]
     Settings {
         id: shellSettings
         category: "CanvasShell"
         property bool showViewPanel: false
         property bool splitCanvas: false
+        property int themeIndex: 0
     }
     Shortcut {
         sequence: "V"
@@ -397,7 +408,7 @@ ApplicationWindow {
         anchors.left: parent.left
         anchors.right: parent.right
         height: 40
-        color: "#181e29"
+        color: window.activeTheme.panel
         RowLayout {
             anchors.fill: parent
             anchors.leftMargin: 12
@@ -427,6 +438,25 @@ ApplicationWindow {
                 checkable: true
                 checked: shellSettings.showViewPanel
                 onClicked: shellSettings.showViewPanel = checked
+            }
+            ToolButton {
+                Accessible.name: qsTr("Theme: %1").arg(window.activeTheme.name)
+                onClicked: shellSettings.showViewPanel = !shellSettings.showViewPanel
+                contentItem: Rectangle {
+                    implicitWidth: 24
+                    implicitHeight: 16
+                    color: window.activeTheme.background
+                    border.color: window.activeTheme.accent
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: 5
+                        height: 5
+                        radius: width / 2
+                        color: window.activeTheme.accent
+                    }
+                }
+                ToolTip.visible: hovered
+                ToolTip.text: window.activeTheme.name
             }
         }
     }
@@ -477,12 +507,17 @@ ApplicationWindow {
 
     ViewPanel {
         id: viewPanel
+        objectName: "viewPanel"
         anchors.top: topBar.bottom
         anchors.bottom: compactBar.top
         anchors.right: parent.right
         width: visible ? 320 : 0
         visible: shellSettings.showViewPanel
         appearance: window.canvasAppearance
+        themes: window.themes
+        themeIndex: shellSettings.themeIndex
+        activeTheme: window.activeTheme
+        onThemeEdited: index => shellSettings.themeIndex = index
         onAppearanceEdited: patch => {
             window.canvasAppearance = Object.assign({}, window.canvasAppearance, patch)
             recordBackend.patchCanvasView({appearance: patch})
