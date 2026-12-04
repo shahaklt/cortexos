@@ -129,3 +129,12 @@ CREATE TABLE IF NOT EXISTS shell_commands (
 );
 CREATE INDEX IF NOT EXISTS shell_failures ON shell_commands(exit_code)
 WHERE exit_code <> 0;
+
+CREATE TABLE IF NOT EXISTS screenshots (
+    id INTEGER PRIMARY KEY,
+    occurred_at INTEGER NOT NULL,
+    mime TEXT NOT NULL,
+    image BLOB NOT NULL,
+    ocr_text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS screenshots_time ON screenshots(occurred_at);

@@ -1,9 +1,14 @@
+pub mod ambient;
 #[cfg(target_os = "linux")]
 pub mod browser_capture;
+#[cfg(target_os = "linux")]
+mod clipboard_capture;
 #[cfg(target_os = "linux")]
 pub mod file_capture;
 #[cfg(target_os = "linux")]
 pub mod git_capture;
+#[cfg(target_os = "linux")]
+pub mod screenshot_capture;
 use rusqlite::{Connection, OpenFlags, Result, params};
 use sha2::{Digest, Sha256};
 use std::{
@@ -242,12 +247,29 @@ impl Record {
              VALUES (?1, ?1 + 300, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(start) DO UPDATE SET dominant_app = excluded.dominant_app,
                 dominant_title = excluded.dominant_title, titles_json = excluded.titles_json,
-                clipboard_digest = excluded.clipboard_digest, screenshot_ids = excluded.screenshot_ids,
+                clipboard_digest = excluded.clipboard_digest,
+                screenshot_ids = (
+                    SELECT json_group_array(value)
+                    FROM (
+                        SELECT value FROM json_each(moments.screenshot_ids)
+                        UNION SELECT value FROM json_each(excluded.screenshot_ids)
+                        ORDER BY value
+                    )
+                ),
                 keystrokes = excluded.keystrokes, idle_seconds = excluded.idle_seconds,
                 project_id = excluded.project_id
              RETURNING id",
-            params![moment.start, moment.dominant_app, moment.dominant_title, titles,
-                moment.clipboard_digest, screenshots, moment.keystrokes, moment.idle_seconds, project_id],
+            params![
+                moment.start,
+                moment.dominant_app,
+                moment.dominant_title,
+                titles,
+                moment.clipboard_digest,
+                screenshots,
+                moment.keystrokes,
+                moment.idle_seconds,
+                project_id
+            ],
             |row| row.get(0),
         )
     }
@@ -371,3 +393,12 @@ fn attribute(projects: &[Project], evidence: &Attribution<'_>) -> Option<i64> {
 
 #[cfg(target_os = "linux")]
 pub mod terminal_capture;
+
+#[cfg(target_os = "linux")]
+pub mod x11_capture;
+
+#[cfg(target_os = "linux")]
+pub mod wayland_capture;
+
+#[cfg(target_os = "linux")]
+pub mod compositor_capture;

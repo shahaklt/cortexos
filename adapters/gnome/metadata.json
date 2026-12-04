@@ -1,0 +1,6 @@
+{
+  "uuid": "focus@corpusbrain.local",
+  "name": "corpusbrain Focus",
+  "description": "Send active window changes to a local corpusbrain recorder",
+  "shell-version": ["46", "47", "48", "49", "50"]
+}

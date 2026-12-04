@@ -137,3 +137,12 @@ test.runIf(process.platform === 'linux')('Git post-commit hook records a new com
   git('commit', '--allow-empty', '-m', 'postcommitmarker');
   expect(execFileSync(binary, [database, 'postcommitmarker'], { encoding: 'utf8' }).trim()).toMatch(/^\d+$/);
 });
+
+test('renders an empty local day ribbon as hourly bins', () => {
+  const database = join(directory, 'record.db');
+  const output = execFileSync('./target/debug/corpusbrain',
+    [database, '--day-ribbon', '0', '82800'], { encoding: 'utf8' });
+  const hours = JSON.parse(output);
+  expect(hours).toHaveLength(23);
+  expect(hours[22]).toEqual({ start: 79200, authored: 0, activity: 0, ambient: 0, failures: 0, screenshots: 0 });
+});

@@ -180,6 +180,109 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&domains)?);
             return Ok(());
         }
+        if query == "--day-ribbon" || query == "--spine-rungs" {
+            let mut bounds = arguments.map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"));
+            let start = bounds
+                .next()
+                .ok_or("Expected the day start in Unix seconds")??
+                .parse()?;
+            let end = bounds
+                .next()
+                .ok_or("Expected the day end in Unix seconds")??
+                .parse()?;
+            if bounds.next().is_some() {
+                return Err("Unexpected ribbon argument".into());
+            }
+            let output = if query == "--spine-rungs" {
+                serde_json::to_string(&record.spine_rungs(start, end)?)?
+            } else {
+                serde_json::to_string(&record.day_ribbon(start, end)?)?
+            };
+            println!("{output}");
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--watch-x11-focus" {
+            use corpusbrain::{source::Source, x11_capture::X11Focus};
+            let mut source = X11Focus::default();
+            for flag in arguments {
+                if flag == "--clipboard" {
+                    source = source.with_clipboard();
+                } else if flag == "--screenshots" {
+                    source = source.with_screenshots();
+                } else {
+                    return Err("Expected optional --clipboard or --screenshots".into());
+                }
+            }
+            source.enable().map_err(std::io::Error::other)?;
+            println!("Watching X11 focus");
+            loop {
+                let count = source.live(&record).map_err(std::io::Error::other)?;
+                if count > 0 {
+                    println!("Captured {count} moments");
+                }
+            }
+        }
+        if query == "--moment-at" {
+            let timestamp = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected a timestamp in Unix seconds")?
+                .parse()?;
+            if arguments.next().is_some() {
+                return Err("Unexpected moment argument".into());
+            }
+            println!("{}", serde_json::to_string(&record.moment_at(timestamp)?)?);
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--watch-wayland-focus" {
+            use corpusbrain::{source::Source, wayland_capture::WaylandFocus};
+            let mut source = WaylandFocus::default();
+            if let Some(flag) = arguments.next() {
+                if flag != "--clipboard" || arguments.next().is_some() {
+                    return Err("Expected optional --clipboard".into());
+                }
+                source = source.with_clipboard();
+            }
+            source.enable().map_err(std::io::Error::other)?;
+            println!("Watching Wayland focus");
+            loop {
+                let count = source.live(&record).map_err(std::io::Error::other)?;
+                if count > 0 {
+                    println!("Captured {count} moments");
+                }
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--capture-portal-screenshot" {
+            if arguments.next().is_some() {
+                return Err("Unexpected portal screenshot argument".into());
+            }
+            match corpusbrain::screenshot_capture::portal_capture(&record)
+                .map_err(std::io::Error::other)?
+            {
+                Some(id) => println!("Captured screenshot {id}"),
+                None => println!("Screenshot skipped"),
+            }
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--watch-compositor-focus" {
+            use corpusbrain::{compositor_capture::CompositorFocus, source::Source};
+            if arguments.next().is_some() {
+                return Err("Unexpected compositor focus argument".into());
+            }
+            let mut source = CompositorFocus::default();
+            source.enable().map_err(std::io::Error::other)?;
+            println!("Waiting for KDE or GNOME focus updates");
+            loop {
+                let count = source.live(&record).map_err(std::io::Error::other)?;
+                if count > 0 {
+                    println!("Captured {count} moments");
+                }
+            }
+        }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");
         }

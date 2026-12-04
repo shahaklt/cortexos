@@ -359,3 +359,133 @@ fn native_browser_capture_skips_private_visits() {
     assert!(record.search("secret", 10).unwrap().is_empty());
     assert_eq!(record.search("812", 10).unwrap(), [1]);
 }
+
+#[test]
+fn ambient_aggregation_crosses_boundaries_and_drives_the_ribbon() {
+    use corpusbrain::ambient::AmbientMoments;
+
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let mut pending = AmbientMoments::default();
+    pending.focus(3500, 3620, "editor", "Harbour notes", false);
+    pending.focus(3620, 3720, "terminal", "Tide logger tests", true);
+    pending.clipboard(3625, [7; 32]);
+    {
+        let db = Connection::open(fixture.path()).unwrap();
+        db.execute(
+            "INSERT INTO moments (start, end, dominant_app, dominant_title, titles_json, screenshot_ids, keystrokes, idle_seconds)
+             VALUES (3600, 3900, '', '', '[]', '[5]', 0, 0)",
+            [],
+        ).unwrap();
+    }
+    pending.screenshot(3630, 9);
+    pending.screenshot(3631, 9);
+    pending.keystrokes(3650, 17);
+    assert_eq!(pending.flush_before(&record, 3600).unwrap(), 1);
+    let first = record.day_ribbon(0, 7200).unwrap();
+    assert_eq!((first[0].ambient, first[1].ambient), (1, 1));
+    assert_eq!(pending.flush_before(&record, 3900).unwrap(), 1);
+    assert_eq!(pending.flush_before(&record, 3900).unwrap(), 0);
+
+    let db = Connection::open(fixture.path()).unwrap();
+    let moment = db
+        .query_row(
+            "SELECT dominant_app, dominant_title, titles_json, clipboard_digest,
+                screenshot_ids, keystrokes, idle_seconds
+         FROM moments WHERE start = 3600",
+            [],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Vec<u8>>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, u32>(5)?,
+                    row.get::<_, u16>(6)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        moment,
+        (
+            "terminal".into(),
+            "Tide logger tests".into(),
+            r#"["Tide logger tests","Harbour notes"]"#.into(),
+            vec![7; 32],
+            "[5,9]".into(),
+            17,
+            100
+        )
+    );
+    record
+        .import(&[
+            entry("authored fixture", Tier::Authored, 3605),
+            entry("activity fixture", Tier::Activity, 3606),
+        ])
+        .unwrap();
+    let card = record.moment_at(3650).unwrap().unwrap();
+    assert_eq!(card.start, 3600);
+    assert_eq!(card.end, 3900);
+    assert_eq!(card.screenshot_ids, [5, 9]);
+    assert!(card.had_clipboard_change);
+    assert!(record.moment_at(3900).unwrap().is_none());
+    let reread = record.day_ribbon(0, 7200).unwrap();
+    assert_eq!(reread[1].screenshots, 2);
+    assert_eq!(
+        (reread[1].authored, reread[1].activity, reread[1].ambient),
+        (1, 1, 1)
+    );
+    assert_eq!(record.day_ribbon(0, 23 * 3600).unwrap().len(), 23);
+    assert_eq!(record.day_ribbon(0, 25 * 3600).unwrap().len(), 25);
+    assert!(record.day_ribbon(7200, 0).is_err());
+}
+
+#[test]
+fn spine_rungs_group_activity_and_include_screenshot_only_minutes() {
+    let fixture = Fixture::new();
+    let record = Record::open(&fixture.path()).unwrap();
+    let ids = record
+        .import(&[
+            entry("first activity", Tier::Activity, 3662),
+            entry("second activity", Tier::Activity, 3719),
+            entry("authored note", Tier::Authored, 3665),
+            entry("deleted command", Tier::Activity, 3840),
+        ])
+        .unwrap();
+    let db = Connection::open(fixture.path()).unwrap();
+    db.execute(
+        "INSERT INTO shell_commands(entry_id, exit_code) VALUES (?1, 42)",
+        [ids[0]],
+    )
+    .unwrap();
+    db.execute("UPDATE entries SET tombstoned = 1 WHERE id = ?1", [ids[3]])
+        .unwrap();
+    db.execute(
+        "INSERT INTO screenshots(occurred_at, mime, image, ocr_text)
+                VALUES (3665, 'image/png', X'00', ''), (3740, 'image/png', X'00', '')",
+        [],
+    )
+    .unwrap();
+    let rungs = record.spine_rungs(3600, 7200).unwrap();
+    assert_eq!(rungs.len(), 2);
+    assert_eq!(
+        (
+            rungs[0].start,
+            rungs[0].events,
+            rungs[0].failed,
+            rungs[0].screenshot
+        ),
+        (3660, 2, true, true)
+    );
+    assert_eq!(
+        (
+            rungs[1].start,
+            rungs[1].events,
+            rungs[1].failed,
+            rungs[1].screenshot
+        ),
+        (3720, 0, false, true)
+    );
+}
