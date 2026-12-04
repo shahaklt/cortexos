@@ -816,12 +816,42 @@ int main(int argc, char *argv[])
     app.setOrganizationName("corpusbrain");
     app.setApplicationName("corpusbrain");
     const auto args = app.arguments();
-    if (args.size() != 3 && args.size() != 4) {
-        qCritical("Usage: corpusbrain-desktop <record executable> <database> [atlas.json]");
+    if (args.size() < 2 || args.size() > 4) {
+        qCritical("Usage: corpusbrain-desktop <record executable> [database [atlas.json]]");
         return 2;
     }
 
-    RecordBackend backend(args.at(1), args.at(2));
+    auto database = args.value(2);
+#ifdef Q_OS_LINUX
+    {
+        QStringList locatorArgs{QStringLiteral("--record-path")};
+        if (!database.isEmpty())
+            locatorArgs.append(database);
+        QProcess locator;
+        locator.start(args.at(1), locatorArgs);
+        if (!locator.waitForFinished(5000) || locator.exitStatus() != QProcess::NormalExit
+                || locator.exitCode() != 0) {
+            qCritical().noquote() << "Could not prepare the record:"
+                                  << locator.errorString() << locator.readAllStandardError();
+            return 1;
+        }
+        // Parse the backend's JSON string as the sole value in a JSON array.
+        const auto output = QJsonDocument::fromJson("[" + locator.readAllStandardOutput() + "]");
+        database = output.array().at(0).toString();
+        if (database.isEmpty()) {
+            qCritical("The backend did not return a record path.");
+            return 1;
+        }
+    }
+
+#else
+    if (database.isEmpty()) {
+        qCritical("A database path is required on this platform.");
+        return 2;
+    }
+#endif
+
+    RecordBackend backend(args.at(1), database);
     qmlRegisterType<AtlasView>("Corpusbrain", 1, 0, "AtlasView");
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));

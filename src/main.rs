@@ -10,6 +10,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         std::process::exit(2);
     };
     #[cfg(target_os = "linux")]
+    let path = match path.to_str() {
+        Some("--record-path") => {
+            let explicit = arguments.next().map(PathBuf::from);
+            if arguments.next().is_some() {
+                return Err("Expected at most one database path".into());
+            }
+            let location = if let Some(explicit) = explicit {
+                corpusbrain::record_location::check_sync_location(&explicit)?;
+                explicit
+            } else {
+                corpusbrain::record_location::default_record_path()?
+            };
+            println!("{}", serde_json::to_string(&location)?);
+            return Ok(());
+        }
+        Some("--default-record") => corpusbrain::record_location::default_record_path()?,
+        _ => path,
+    };
+    #[cfg(target_os = "linux")]
     if path.as_os_str() == "shell" {
         let database = arguments
             .next()

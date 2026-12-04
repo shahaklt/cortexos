@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
@@ -17,6 +17,32 @@ test('opens and searches a new record through the executable', () => {
   const run = (...args) => execFileSync('./target/debug/corpusbrain', args, { encoding: 'utf8' });
   expect(run(database)).toBe('Record ready\n');
   expect(run(database, 'missing')).toBe('');
+});
+
+test.runIf(process.platform === 'linux')('protects the managed record directory and rejects known sync paths', () => {
+  const env = { ...process.env, XDG_DATA_HOME: directory, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '0' };
+  const executable = './target/debug/corpusbrain';
+  const run = (...args) => execFileSync(executable, args, { encoding: 'utf8', env });
+  const managed = join(directory, 'corpusbrain');
+  const database = join(managed, 'record.db');
+  expect(JSON.parse(run('--record-path'))).toBe(database);
+  expect(statSync(managed).mode & 0o777).toBe(0o700);
+  chmodSync(managed, 0o755);
+  expect(run('--default-record')).toBe('Record ready\n');
+  expect(statSync(managed).mode & 0o777).toBe(0o700);
+  expect(existsSync(database)).toBe(true);
+
+  const synced = join(directory, 'Dropbox');
+  const alias = join(directory, 'alias');
+  mkdirSync(synced);
+  symlinkSync(synced, alias);
+  const rejected = spawnSync(executable, [join(alias, 'example.db')], { encoding: 'utf8', env });
+  expect(rejected.status).not.toBe(0);
+  expect(rejected.stderr).toContain('cloud-synced');
+  expect(existsSync(join(synced, 'example.db'))).toBe(false);
+  expect(execFileSync(executable, [join(alias, 'example.db')], {
+    encoding: 'utf8', env: { ...env, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '1' },
+  })).toBe('Record ready\n');
 });
 
 test.runIf(process.platform === 'linux')('imports repeated shell commands and dedupes re-imports', () => {

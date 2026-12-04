@@ -90,6 +90,10 @@ pub struct Record {
 
 impl Record {
     pub fn open(path: &Path) -> Result<Self> {
+        #[cfg(target_os = "linux")]
+        if let Err(error) = record_location::check_sync_location(path) {
+            return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error)));
+        }
         let writer = Connection::open(path)?;
         writer.busy_timeout(Duration::from_secs(5))?;
         writer.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;")?;
@@ -470,3 +474,6 @@ pub mod compositor_capture;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "tests/import_recovery.rs"]
 mod import_recovery;
+
+#[cfg(target_os = "linux")]
+pub mod record_location;
