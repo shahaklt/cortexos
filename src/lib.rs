@@ -1,4 +1,6 @@
 #[cfg(target_os = "linux")]
+pub mod browser_capture;
+#[cfg(target_os = "linux")]
 pub mod file_capture;
 #[cfg(target_os = "linux")]
 pub mod git_capture;
@@ -105,6 +107,28 @@ impl Record {
         self.import_batch(entries, None).map(|(_, count)| count)
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn import_browser_visits(&self, entries: &[Entry<'_>]) -> Result<(Vec<i64>, u64)> {
+        self.import_batch(entries, None)
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn link_browser_referrals(&self, links: &[(i64, i64)]) -> Result<()> {
+        let mut writer = self.writer.lock().unwrap();
+        let transaction = writer.transaction()?;
+        {
+            let mut insert = transaction.prepare_cached(
+                "INSERT INTO links (from_entry, to_entry, kind, score, source)
+                 VALUES (?1, ?2, 'derived', 1, 'browser-referral')
+                 ON CONFLICT(from_entry, to_entry, kind, source) DO NOTHING",
+            )?;
+            for &(from, to) in links {
+                insert.execute(params![from, to])?;
+            }
+        }
+        transaction.commit()
+    }
+
     fn import_batch(
         &self,
         entries: &[Entry<'_>],
@@ -157,7 +181,10 @@ impl Record {
                 if entry.source == "git" {
                     hash.update(b"corpusbrain git commit\0");
                     hash.update(entry.source_ref);
-                } else if matches!(entry.source, "file-events" | "terminal-session") {
+                } else if matches!(
+                    entry.source,
+                    "file-events" | "terminal-session" | "browser-history"
+                ) {
                     hash.update(entry.source);
                     hash.update(b"\0");
                     hash.update(entry.source_ref);
@@ -165,13 +192,13 @@ impl Record {
                     hash.update(entry.content.as_bytes());
                 }
                 let digest = hash.finalize();
-                let is_new_git = entry.source == "git"
+                let is_new_activity = matches!(entry.source, "git" | "browser-history")
                     && !transaction.query_row(
                         "SELECT EXISTS(SELECT 1 FROM entries WHERE content_hash = ?1)",
                         [digest.as_slice()],
                         |row| row.get::<_, bool>(0),
                     )?;
-                captured += u64::from(is_new_git);
+                captured += u64::from(is_new_activity);
                 let id = insert.query_row(
                     params![
                         entry.source,

@@ -121,6 +121,65 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map_err(std::io::Error::other)?;
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
+        if query == "--import-browser" {
+            use corpusbrain::{
+                browser_capture::{BrowserFormat, BrowserSource},
+                source::Source,
+            };
+            let format = match arguments
+                .next()
+                .as_deref()
+                .and_then(std::ffi::OsStr::to_str)
+            {
+                Some("firefox") => BrowserFormat::Firefox,
+                Some("chromium" | "brave" | "edge" | "chrome") => BrowserFormat::Chromium,
+                _ => return Err("Expected firefox, chromium, brave, edge, or chrome".into()),
+            };
+            let history = arguments
+                .next()
+                .map(PathBuf::from)
+                .ok_or("Expected a browser history database path")?;
+            if arguments.next().is_some() {
+                return Err("Unexpected argument after history path".into());
+            }
+            let mut source = BrowserSource::new(history, format);
+            source.enable().map_err(std::io::Error::other)?;
+            println!(
+                "Imported {} browser visits",
+                source.backfill(&record).map_err(std::io::Error::other)?
+            );
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--browser-native-host" {
+            corpusbrain::browser_capture::native_host(
+                &record,
+                std::io::stdin().lock(),
+                std::io::stdout().lock(),
+            )
+            .map_err(std::io::Error::other)?;
+            return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if query == "--project-domains" {
+            let mut arguments =
+                arguments.map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"));
+            let name = arguments.next().ok_or("Expected a project name")??;
+            let replacement = match arguments.next().transpose()? {
+                None => None,
+                Some(flag) if flag == "--set" => Some(arguments.collect::<Result<Vec<_>, _>>()?),
+                Some(_) => return Err("Expected --set before replacement domains".into()),
+            };
+            let domains = corpusbrain::browser_capture::project_domains(
+                &record,
+                &name,
+                replacement.as_deref(),
+            )
+            .map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&domains)?);
+            return Ok(());
+        }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {
             println!("{id}");
         }
