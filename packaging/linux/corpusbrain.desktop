@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=corpusbrain
+Comment=Explore your local record of notes and activity
+Exec=corpusbrain-desktop
+Terminal=false
+Categories=Utility;

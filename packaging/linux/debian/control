@@ -1,0 +1,11 @@
+Source: corpusbrain
+Section: utils
+Priority: optional
+Maintainer: corpusbrain contributors <shahaklt@users.noreply.github.com>
+
+Package: corpusbrain
+Section: utils
+Priority: optional
+Description: Local-first desktop record and activity explorer
+ Organize authored notes and capture opted-in activity in a local record,
+ then explore it through an anatomical graph, timeline and query tools.

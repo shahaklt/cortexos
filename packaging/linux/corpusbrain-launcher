@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+libdir=$(CDPATH='' cd -- "$(dirname -- "$0")/../lib/corpusbrain" && pwd -P)
+exec "$libdir/corpusbrain-desktop" "$libdir/../../bin/corpusbrain" "$@"
