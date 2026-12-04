@@ -20,13 +20,14 @@ test('opens and searches a new record through the executable', () => {
 });
 
 test.runIf(process.platform === 'linux')('protects the managed record directory and rejects known sync paths', () => {
-  const env = { ...process.env, XDG_DATA_HOME: directory, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '0' };
+  const env = { ...process.env, XDG_DATA_HOME: directory, PATH: directory, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '0' };
   const executable = './target/debug/corpusbrain';
   const run = (...args) => execFileSync(executable, args, { encoding: 'utf8', env });
   const managed = join(directory, 'corpusbrain');
   const database = join(managed, 'record.db');
   expect(JSON.parse(run('--record-path'))).toBe(database);
   expect(statSync(managed).mode & 0o777).toBe(0o700);
+  expect(existsSync(join(managed, '.nomedia'))).toBe(true);
   chmodSync(managed, 0o755);
   expect(run('--default-record')).toBe('Record ready\n');
   expect(statSync(managed).mode & 0o777).toBe(0o700);
@@ -43,6 +44,29 @@ test.runIf(process.platform === 'linux')('protects the managed record directory 
   expect(execFileSync(executable, [join(alias, 'example.db')], {
     encoding: 'utf8', env: { ...env, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '1' },
   })).toBe('Record ready\n');
+});
+
+test.runIf(process.platform === 'linux')('registers only the managed directory with Baloo', () => {
+  const bin = join(directory, 'bin');
+  const log = join(directory, 'baloo-exclusions');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'balooctl6'), `#!/bin/sh
+case "$2" in
+  list) printf 'excludeFolders:\\n'; test ! -f "$BALOO_LOG" || cat "$BALOO_LOG" ;;
+  add) printf '    %s/\\n' "$4" >> "$BALOO_LOG" ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o700 });
+  const env = { ...process.env, XDG_DATA_HOME: directory, PATH: `${bin}:${process.env.PATH}`, BALOO_LOG: log };
+  const run = (...args) => execFileSync('./target/debug/corpusbrain', args, { encoding: 'utf8', env });
+  const database = JSON.parse(run('--record-path'));
+  run('--record-path');
+  expect(readFileSync(log, 'utf8')).toBe(`    ${join(directory, 'corpusbrain')}/\n`);
+  expect(JSON.parse(run(database, '--record-encryption'))).toMatchObject({
+    gnome_marker: true, baloo_excluded: true,
+  });
+  run(join(directory, 'explicit.db'));
+  expect(existsSync(join(directory, '.nomedia'))).toBe(false);
 });
 
 test.runIf(process.platform === 'linux')('imports repeated shell commands and dedupes re-imports', () => {

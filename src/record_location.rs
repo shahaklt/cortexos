@@ -4,6 +4,7 @@ use std::{
     env, fs, io,
     os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
 };
 
 pub fn default_record_path() -> io::Result<PathBuf> {
@@ -41,6 +42,19 @@ pub fn default_record_path() -> io::Result<PathBuf> {
     ] {
         check_record_member(&directory.join(filename), false)?;
     }
+    let marker = directory.join(".nomedia");
+    match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&marker)
+    {
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            check_record_member(&marker, false)?;
+        }
+        Err(error) => return Err(error),
+    }
+    exclude_from_baloo(&directory);
     Ok(directory.join("record.db"))
 }
 
@@ -97,4 +111,57 @@ fn known_sync_component(path: &Path) -> bool {
                 | "cloudstorage"
         )
     })
+}
+
+/// Returns configured exclusions, without asserting what an index already contains.
+pub fn index_exclusions(database: &Path) -> (bool, Option<bool>) {
+    let Ok(database) = std::path::absolute(database) else {
+        return (false, None);
+    };
+    let Some(directory) = database
+        .parent()
+        .and_then(|parent| parent.canonicalize().ok())
+    else {
+        return (false, None);
+    };
+    let marker = fs::symlink_metadata(directory.join(".nomedia")).is_ok_and(|file| file.is_file());
+    let baloo = baloo_exclusions().map(|(_, output)| has_baloo_exclusion(&directory, &output));
+    (marker, baloo)
+}
+
+fn exclude_from_baloo(directory: &Path) {
+    if let Some((program, output)) = baloo_exclusions() {
+        if !has_baloo_exclusion(directory, &output) {
+            // Baloo validates the path and updates its own configuration.
+            let _ = Command::new(program)
+                .args(["config", "add", "excludeFolders"])
+                .arg(directory)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        }
+    }
+}
+
+fn baloo_exclusions() -> Option<(&'static str, String)> {
+    ["balooctl6", "balooctl"].into_iter().find_map(|program| {
+        let output = Command::new(program)
+            .args(["config", "list", "excludeFolders"])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        Some((program, String::from_utf8(output.stdout).ok()?))
+    })
+}
+
+fn has_baloo_exclusion(directory: &Path, output: &str) -> bool {
+    output
+        .lines()
+        .filter_map(|line| line.strip_prefix("    "))
+        .any(|line| {
+            let excluded = Path::new(line);
+            excluded.is_absolute() && directory.starts_with(excluded)
+        })
 }

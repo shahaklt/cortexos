@@ -28,6 +28,8 @@ ApplicationWindow {
     property string error: ""
     property string captureNotice: ""
     property string encryptionStatus: ""
+    property bool gnomeIndexerMarker: false
+    property var balooExcluded: null
     readonly property string encryptionLabel: {
         switch (encryptionStatus) {
         case "encrypted": return qsTr("Encrypted block device detected")
@@ -52,6 +54,7 @@ ApplicationWindow {
     readonly property var activeTheme: themes[shellSettings.themeIndex] || themes[0]
     Settings {
         id: shellSettings
+        objectName: "shellSettings"
         category: "CanvasShell"
         property bool showViewPanel: false
         property bool splitCanvas: false
@@ -387,16 +390,35 @@ ApplicationWindow {
         standardButtons: Dialog.Close
         onClosed: if (window.encryptionStatus)
             shellSettings.acknowledgedEncryptionStatus = window.encryptionStatus
-        contentItem: Label {
-            text: window.encryptionLabel
-            wrapMode: Text.WordWrap
+        contentItem: ColumnLayout {
+            Label {
+                Layout.fillWidth: true
+                text: window.encryptionLabel
+                wrapMode: Text.WordWrap
+            }
+            Label {
+                Layout.fillWidth: true
+                text: window.gnomeIndexerMarker ? qsTr("GNOME search exclusion marker present")
+                                                 : qsTr("GNOME search exclusion marker missing")
+                wrapMode: Text.WordWrap
+            }
+            Label {
+                Layout.fillWidth: true
+                text: window.balooExcluded === true ? qsTr("KDE file search exclusion configured")
+                     : window.balooExcluded === false ? qsTr("KDE file search exclusion missing")
+                     : qsTr("KDE file search configuration unavailable")
+                wrapMode: Text.WordWrap
+            }
         }
     }
 
     Connections {
         target: recordBackend
-        function onRecordEncryptionReady(status) {
+        function onRecordProtectionReady(report) {
+            const status = report.status
             window.encryptionStatus = status
+            window.gnomeIndexerMarker = report.gnome_marker === true
+            window.balooExcluded = report.baloo_excluded
             if (!recordBackend.isDemo && status !== "encrypted"
                     && status !== shellSettings.acknowledgedEncryptionStatus)
                 recordTrust.open()

@@ -47,7 +47,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Err("Unexpected argument after --record-encryption".into());
         }
         corpusbrain::record_location::check_sync_location(&path)?;
-        println!("{}", serde_json::json!({"status": corpusbrain::record_encryption::status(&path)}));
+        let (gnome_marker, baloo_excluded) = corpusbrain::record_location::index_exclusions(&path);
+        println!("{}", serde_json::json!({
+            "status": corpusbrain::record_encryption::status(&path),
+            "gnome_marker": gnome_marker,
+            "baloo_excluded": baloo_excluded,
+        }));
         return Ok(());
     }
     let record = Record::open(&path)?;

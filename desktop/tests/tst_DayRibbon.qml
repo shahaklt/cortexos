@@ -20,7 +20,7 @@ TestCase {
         property string dataPalette: "Default"
         property bool isDemo: false
         property bool startWalkthrough: false
-        signal recordEncryptionReady(string status)
+        signal recordProtectionReady(var report)
         function checkRecordEncryption() {}
         signal vaultUpdated()
         signal canvasViewReady(var view)
@@ -111,15 +111,23 @@ TestCase {
     function test_encryptionWarningAndAcknowledgment() {
         const window = createTemporaryObject(ribbonWindow, testCase)
         verify(window)
+        window.requestActivate()
+        tryCompare(window, "active", true)
+        const settings = findChild(window, "shellSettings")
+        verify(settings)
+        settings.acknowledgedEncryptionStatus = ""
         const dialog = findChild(window, "recordTrust")
         verify(dialog)
-        backend.recordEncryptionReady("encrypted")
+        backend.recordProtectionReady({status: "encrypted", gnome_marker: true, baloo_excluded: false})
+        verify(window.gnomeIndexerMarker)
+        compare(window.balooExcluded, false)
         verify(!dialog.visible)
-        backend.recordEncryptionReady("unencrypted")
-        tryCompare(dialog, "opened", true)
+        backend.recordProtectionReady({status: "unencrypted"})
+        compare(window.encryptionStatus, "unencrypted")
+        tryCompare(dialog, "visible", true)
         dialog.close()
         tryCompare(dialog, "visible", false)
-        backend.recordEncryptionReady("unencrypted")
+        backend.recordProtectionReady({status: "unencrypted"})
         verify(!dialog.visible)
     }
 

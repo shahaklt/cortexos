@@ -398,10 +398,10 @@ public:
 #ifdef Q_OS_LINUX
         canvasQuery(encryptionProcess, {"--record-encryption"},
                     [this](const QJsonDocument &document) {
-                        emit recordEncryptionReady(document.object().value(QStringLiteral("status")).toString());
-                    }, [this](const QString &) { emit recordEncryptionReady(QStringLiteral("unknown")); });
+                        emit recordProtectionReady(document.object().toVariantMap());
+                    }, [this](const QString &) { emit recordProtectionReady({{QStringLiteral("status"), QStringLiteral("unknown")}}); });
 #else
-        emit recordEncryptionReady(QStringLiteral("unknown"));
+        emit recordProtectionReady({{QStringLiteral("status"), QStringLiteral("unknown")}});
 #endif
     }
 
@@ -509,7 +509,7 @@ public:
 
 signals:
     void dataPaletteChanged();
-    void recordEncryptionReady(const QString &status);
+    void recordProtectionReady(const QVariantMap &report);
     void addNoteReady();
     void addNoteFailed(const QString &reason);
     void rungPromoted(int count);
