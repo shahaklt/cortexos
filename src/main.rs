@@ -9,7 +9,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         );
         std::process::exit(2);
     };
-    #[cfg(target_os = "linux")]
     let path = match path.to_str() {
         Some("--record-path") => {
             let explicit = arguments.next().map(PathBuf::from);
@@ -41,7 +40,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             corpusbrain::terminal_capture::run(&database).map_err(std::io::Error::other)?;
         std::process::exit(status.code().unwrap_or(1));
     }
-    #[cfg(target_os = "linux")]
     if arguments.peek().is_some_and(|arg| arg == "--record-encryption") {
         if arguments.count() != 1 {
             return Err("Unexpected argument after --record-encryption".into());
@@ -53,6 +51,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             "gnome_marker": gnome_marker,
             "baloo_excluded": baloo_excluded,
         }));
+        return Ok(());
+    }
+    if arguments.peek().is_some_and(|arg| arg == "--platform-status") {
+        if arguments.count() != 1 {
+            return Err("Unexpected argument after --platform-status".into());
+        }
+        corpusbrain::record_location::check_sync_location(&path)?;
+        println!(
+            "{}",
+            serde_json::to_string(&corpusbrain::platform::platform_report(&path))?
+        );
         return Ok(());
     }
     let record = Record::open(&path)?;
@@ -245,7 +254,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             corpusbrain::mcp::serve(&record, std::io::stdin().lock(), std::io::stdout().lock())?;
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--import-shell-history" {
             use corpusbrain::linux_capture::{HistoryFormat, ShellHistory};
             use corpusbrain::shell_history::TextHistory;
@@ -259,8 +267,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some("bash") => HistoryFormat::Text(TextHistory::Bash),
                 Some("zsh") => HistoryFormat::Text(TextHistory::Zsh),
                 Some("fish") => HistoryFormat::Text(TextHistory::Fish),
+                Some("powershell") => HistoryFormat::Text(TextHistory::PowerShell),
                 Some("atuin") => HistoryFormat::Atuin,
-                _ => return Err("Expected bash, zsh, fish, or atuin".into()),
+                _ => return Err("Expected bash, zsh, fish, powershell, or atuin".into()),
             };
             let history = arguments
                 .next()
@@ -277,7 +286,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--import-git" {
             use corpusbrain::{git_capture::GitSource, source::Source};
             let root = arguments
@@ -295,7 +303,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--watch-files" {
             use corpusbrain::{file_capture::FileSource, source::Source};
             let root = arguments
@@ -315,7 +322,6 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-        #[cfg(target_os = "linux")]
         if query == "--capture-shell" {
             use std::io::Read;
             let mut metadata = arguments.map(|arg| {
@@ -342,7 +348,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map_err(std::io::Error::other)?;
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--import-browser" {
             use corpusbrain::{
                 browser_capture::{BrowserFormat, BrowserSource},
@@ -355,7 +360,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             {
                 Some("firefox") => BrowserFormat::Firefox,
                 Some("chromium" | "brave" | "edge" | "chrome") => BrowserFormat::Chromium,
-                _ => return Err("Expected firefox, chromium, brave, edge, or chrome".into()),
+                Some("safari") => BrowserFormat::Safari,
+                _ => return Err("Expected firefox, chromium, brave, edge, chrome, or safari".into()),
             };
             let history = arguments
                 .next()
@@ -372,7 +378,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--browser-native-host" {
             corpusbrain::browser_capture::native_host(
                 &record,
@@ -382,7 +387,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             .map_err(std::io::Error::other)?;
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--project-domains" {
             let mut arguments =
                 arguments.map(|arg| arg.into_string().map_err(|_| "Expected UTF-8"));
@@ -558,7 +562,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&record.capture_status()?)?);
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--capture-domain" {
             let values = arguments
                 .map(|value| value.into_string().map_err(|_| "Expected UTF-8"))
@@ -628,7 +631,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&entry)?);
             return Ok(());
         }
-        #[cfg(target_os = "linux")]
         if query == "--watch-vault" {
             let root = arguments
                 .next()

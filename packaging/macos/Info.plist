@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleDisplayName</key>
+    <string>corpusbrain</string>
+    <key>CFBundleExecutable</key>
+    <string>corpusbrain-launcher</string>
+    <key>CFBundleIdentifier</key>
+    <string>org.corpusbrain.Desktop</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>corpusbrain</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>0.1.0</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSRequiresAquaSystemAppearance</key>
+    <false/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>corpusbrain uses Apple Events only when opted-in active window metadata capture is enabled.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>corpusbrain captures local screenshots only when ambient screenshot capture is explicitly enabled.</string>
+</dict>
+</plist>

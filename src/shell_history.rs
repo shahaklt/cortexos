@@ -6,6 +6,7 @@ pub enum TextHistory {
     Bash,
     Zsh,
     Fish,
+    PowerShell,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,7 +35,41 @@ pub fn parse_text(format: TextHistory, history: &str) -> Vec<Command> {
         TextHistory::Bash => parse_bash(history),
         TextHistory::Zsh => parse_zsh(history),
         TextHistory::Fish => parse_fish(history),
+        TextHistory::PowerShell => parse_powershell(history),
     }
+}
+
+/// Parses PowerShell PSReadLine `ConsoleHost_history.txt` entries.
+/// PSReadLine encodes embedded newlines with a trailing backtick escape.
+fn parse_powershell(history: &str) -> Vec<Command> {
+    let mut commands = Vec::new();
+    let mut current: Option<String> = None;
+    for raw_line in history.lines() {
+        let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
+        let (piece, continued) = match line.strip_suffix('`') {
+            Some(prefix) => (prefix, true),
+            None => (line, false),
+        };
+        if let Some(buf) = current.as_mut() {
+            buf.push('\n');
+            buf.push_str(piece);
+        } else if !piece.is_empty() || continued {
+            current = Some(piece.to_owned());
+        }
+        if !continued {
+            if let Some(text) = current.take() {
+                if !text.is_empty() {
+                    commands.push(Command::new(&text, None, None));
+                }
+            }
+        }
+    }
+    if let Some(text) = current {
+        if !text.is_empty() {
+            commands.push(Command::new(&text, None, None));
+        }
+    }
+    commands
 }
 
 fn parse_bash(history: &str) -> Vec<Command> {
@@ -190,5 +225,20 @@ mod tests {
             "- cmd: echo a\\nb\\\\c\n  when: 100\n  paths:\n    - abc\n",
         );
         assert_eq!(commands, [Command::new("echo a\nb\\c", Some(100), None)]);
+    }
+
+    #[test]
+    fn parses_powershell_psreadline_continuations() {
+        let commands = parse_text(
+            TextHistory::PowerShell,
+            "Get-ChildItem`\r\n  | Where-Object { $_.Length -gt 0 }\r\ncargo test\r\n",
+        );
+        assert_eq!(
+            commands,
+            [
+                Command::new("Get-ChildItem\n  | Where-Object { $_.Length -gt 0 }", None, None),
+                Command::new("cargo test", None, None),
+            ]
+        );
     }
 }

@@ -896,3 +896,52 @@ fn wiki_links_follow_existing_notes_and_current_revision() {
         [(1, 3)]
     );
 }
+
+#[test]
+fn safari_history_converts_cocoa_epoch_and_preserves_referrals() {
+    use corpusbrain::browser_capture::{BrowserFormat, BrowserSource};
+    use corpusbrain::source::Source;
+
+    let fixture = Fixture::new();
+    let safari_db = fixture.0.join("SafariHistory.db");
+    let conn = Connection::open(&safari_db).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE history_items (id INTEGER PRIMARY KEY, url TEXT NOT NULL);
+         CREATE TABLE history_visits (
+             id INTEGER PRIMARY KEY,
+             history_item INTEGER NOT NULL,
+             visit_time REAL NOT NULL,
+             title TEXT,
+             redirect_source INTEGER
+         );
+         INSERT INTO history_items VALUES (1, 'https://duckduckgo.com/?q=rust+sqlite');
+         INSERT INTO history_items VALUES (2, 'https://docs.rs/rusqlite/latest/rusqlite/');
+         INSERT INTO history_visits VALUES (10, 1, 700000000.5, 'rust sqlite at DuckDuckGo', NULL);
+         INSERT INTO history_visits VALUES (11, 2, 700000010.2, 'rusqlite - Rust', 10);",
+    )
+    .unwrap();
+    drop(conn);
+
+    let record = Record::open(&fixture.path()).unwrap();
+    let mut source = BrowserSource::new(safari_db, BrowserFormat::Safari);
+    source.enable().unwrap();
+    assert_eq!(source.backfill(&record).unwrap(), 2);
+
+    let db = Connection::open(fixture.path()).unwrap();
+    let occurred: i64 = db
+        .query_row(
+            "SELECT occurred_at FROM entries WHERE kind = 'search'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(occurred, 700_000_000 + 978_307_200);
+    let link_count: i64 = db
+        .query_row(
+            "SELECT count(*) FROM links WHERE source = 'browser-referral'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(link_count, 1);
+}

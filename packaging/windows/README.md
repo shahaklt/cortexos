@@ -1,0 +1,54 @@
+# Windows packaging and port (Windows 11 and Windows 10 2004+)
+
+## Build requirements
+
+Build natively on Windows 10 2004+ (build 19041+) or Windows 11 x64 with:
+
+- Visual Studio 2022 Build Tools (C++17)
+- Rust 1.88+ (`x86_64-pc-windows-msvc`)
+- Qt 6 (Qt Quick, Qt Quick Controls, Qt SQLite, Qt WebChannel, Qt WebEngine) with `qmake6` and `windeployqt6`
+- Optional: Inno Setup 6 (`ISCC.exe`) for the per-user installer `.exe`
+
+```powershell
+cargo build --locked --release
+New-Item -ItemType Directory -Force desktop\build | Out-Null
+Push-Location desktop\build
+qmake6 ..\corpusbrain-desktop.pro
+nmake release
+Pop-Location
+
+.\packaging\windows\build.ps1 `
+    -OutDir dist\windows `
+    -BackendBinary target\release\corpusbrain.exe `
+    -DesktopBinary desktop\build\release\corpusbrain-desktop.exe
+```
+
+## No elevation for the base app
+
+- Installs per-user under `%LOCALAPPDATA%\Programs\corpusbrain` (`PrivilegesRequired=lowest`).
+- Managed record path: `%LOCALAPPDATA%\corpusbrain\record.db`.
+- Cloud-sync guard rejects OneDrive, Dropbox, Google Drive, iCloud Drive, and Nextcloud paths unless `CORPUSBRAIN_ALLOW_SYNCED_RECORD=1`.
+- Windows Search exclusion sets `FILE_ATTRIBUTE_NOT_CONTENT_INDEXED` via `attrib +I` without requiring admin rights.
+- BitLocker inspection tries `manage-bde -status` and falls back to the non-elevated `Shell.Application` `System.Volume.BitLockerProtection` extended property.
+
+## Capture sources on Windows
+
+- **Files and Markdown vault**: native `ReadDirectoryChangesW` via `notify`.
+- **PowerShell PSReadLine backfill**:
+  ```powershell
+  corpusbrain.exe --default-record --import-shell-history powershell `
+      "$env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt"
+  ```
+- **Live PowerShell hook**: dot-source `hooks\powershell.ps1` from your `$PROFILE`.
+- **Browsers**: Chromium/Edge/Brave/Chrome/Firefox SQLite read-only snapshot backfill and optional browser extension.
+- **Platform diagnostics**: run `corpusbrain.exe --default-record --platform-status` to check PSReadLine, Windows Search exclusion, and BitLocker status.
+- **Global daily-note shortcut**: `Ctrl+Alt+D` registers via Win32 `RegisterHotKey` while a vault is connected.
+
+## Nightly maintenance Task Scheduler
+
+Register the per-user task (`LeastPrivilege`, 04:00 local) without elevation:
+
+```powershell
+schtasks /Create /TN "\corpusbrain\NightlyMaintenance" `
+    /XML "$env:LOCALAPPDATA\Programs\corpusbrain\corpusbrain-maintenance-task.xml" /F
+```

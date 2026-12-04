@@ -1,13 +1,10 @@
 mod agent_actions;
 pub mod ambient;
 pub mod anatomy;
-#[cfg(target_os = "linux")]
 pub mod browser_capture;
 #[cfg(target_os = "linux")]
 mod clipboard_capture;
-#[cfg(target_os = "linux")]
 pub mod file_capture;
-#[cfg(target_os = "linux")]
 pub mod git_capture;
 mod hosted_model;
 pub mod lifecycle;
@@ -28,8 +25,8 @@ use std::{
     time::Duration,
 };
 
-#[cfg(target_os = "linux")]
 pub mod linux_capture;
+pub mod platform;
 pub mod shell_history;
 pub mod source;
 mod tag_runs;
@@ -90,7 +87,6 @@ pub struct Record {
 
 impl Record {
     pub fn open(path: &Path) -> Result<Self> {
-        #[cfg(target_os = "linux")]
         if let Err(error) = record_location::check_sync_location(path) {
             return Err(rusqlite::Error::ToSqlConversionFailure(Box::new(error)));
         }
@@ -120,7 +116,6 @@ impl Record {
         self.import_batch(entries, None).map(|(ids, _)| ids)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn import_shell_history(
         &self,
         entries: &[Entry<'_>],
@@ -130,17 +125,14 @@ impl Record {
             .map(|(_, count)| count)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn import_git_commits(&self, entries: &[Entry<'_>]) -> Result<u64> {
         self.import_batch(entries, None).map(|(_, count)| count)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn import_browser_visits(&self, entries: &[Entry<'_>]) -> Result<(Vec<i64>, u64)> {
         self.import_batch(entries, None)
     }
 
-    #[cfg(target_os = "linux")]
     pub(crate) fn link_browser_referrals(&self, links: &[(i64, i64)]) -> Result<()> {
         let mut writer = self.writer.lock().unwrap();
         let transaction = writer.transaction()?;
@@ -475,8 +467,6 @@ pub mod compositor_capture;
 #[path = "tests/import_recovery.rs"]
 mod import_recovery;
 
-#[cfg(target_os = "linux")]
 pub mod record_location;
 
-#[cfg(target_os = "linux")]
 pub mod record_encryption;

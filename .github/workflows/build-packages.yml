@@ -1,0 +1,98 @@
+name: Build and package
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Qt 6 and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qt6-base-dev qt6-declarative-dev qt6-webengine-dev \
+            qt6-webchannel-dev qml6-module-qtquick qml6-module-qtquick-controls \
+            qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
+            qml6-module-qtquick-templates qml6-module-qtquick-window \
+            qml6-module-qtwebchannel qml6-module-qtwebengine \
+            libqt6sql6-sqlite libxcb1-dev dpkg-dev rpm
+      - name: Build and test
+        run: |
+          cargo test --locked
+          cargo build --locked --release
+          mkdir -p desktop/build
+          (cd desktop/build && qmake6 ../corpusbrain-desktop.pro && make -j$(nproc))
+      - name: Package Debian, AppDir, and validate Flatpak
+        run: |
+          mkdir -p dist/linux
+          packaging/linux/debian/build.sh dist/linux/corpusbrain.deb \
+            target/release/corpusbrain desktop/build/corpusbrain-desktop
+          packaging/linux/appimage/build.sh --stage-only dist/linux/corpusbrain.AppDir \
+            target/release/corpusbrain desktop/build/corpusbrain-desktop
+          packaging/linux/flatpak/build.sh --validate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/linux/corpusbrain.deb
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.1'
+          modules: 'qtwebengine qtwebchannel qtpositioning'
+      - name: Build and test
+        run: |
+          cargo test --locked
+          cargo build --locked --release
+          mkdir -p desktop/build
+          (cd desktop/build && qmake ../corpusbrain-desktop.pro && make -j$(sysctl -n hw.ncpu))
+      - name: Package DMG
+        run: |
+          mkdir -p dist/macos
+          packaging/macos/build-dmg.sh dist/macos/corpusbrain-macos-arm64.dmg \
+            target/release/corpusbrain \
+            desktop/build/corpusbrain-desktop.app/Contents/MacOS/corpusbrain-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: dist/macos/corpusbrain-macos-arm64.dmg
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.1'
+          modules: 'qtwebengine qtwebchannel qtpositioning'
+      - name: Build and test
+        shell: pwsh
+        run: |
+          cargo test --locked
+          cargo build --locked --release
+          New-Item -ItemType Directory -Force desktop\build | Out-Null
+          Push-Location desktop\build
+          qmake ..\corpusbrain-desktop.pro
+          nmake release
+          Pop-Location
+      - name: Package Windows archive and installer
+        shell: pwsh
+        run: |
+          .\packaging\windows\build.ps1 `
+            -OutDir dist\windows `
+            -BackendBinary target\release\corpusbrain.exe `
+            -DesktopBinary desktop\build\release\corpusbrain-desktop.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: dist/windows/*.zip

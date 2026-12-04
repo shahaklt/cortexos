@@ -461,7 +461,6 @@ impl Record {
     }
 }
 
-#[cfg(target_os = "linux")]
 pub fn watch_vault(
     record: &Record,
     root: &std::path::Path,
@@ -534,7 +533,6 @@ impl Record {
     }
 }
 
-#[cfg(target_os = "linux")]
 fn reconcile_vault_renames(
     record: &Record,
     root: &std::path::Path,

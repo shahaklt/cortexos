@@ -9,6 +9,7 @@ use url::Url;
 pub enum BrowserFormat {
     Firefox,
     Chromium,
+    Safari,
 }
 
 pub struct BrowserSource {
@@ -212,6 +213,9 @@ impl Source for BrowserSource {
             BrowserFormat::Chromium =>
                 "SELECT v.id, v.from_visit, (v.visit_time - 11644473600000000) / 1000000, u.url, coalesce(u.title, '')
                  FROM visits v JOIN urls u ON u.id = v.url ORDER BY v.id",
+            BrowserFormat::Safari =>
+                "SELECT v.id, v.redirect_source, CAST(v.visit_time + 978307200 AS INTEGER), i.url, coalesce(v.title, '')
+                 FROM history_visits v JOIN history_items i ON i.id = v.history_item ORDER BY v.id",
         };
         let mut statement = snapshot.prepare(sql)?;
         let mut visits = Vec::new();

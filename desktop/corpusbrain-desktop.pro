@@ -10,3 +10,10 @@ linux {
     SOURCES += platform/portalhotkey.cpp
     HEADERS += platform/portalhotkey.h
 }
+macx {
+    QMAKE_MACOSX_DEPLOYMENT_TARGET = 14.0
+    QMAKE_INFO_PLIST = ../packaging/macos/Info.plist
+}
+win32 {
+    LIBS += -luser32
+}

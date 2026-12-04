@@ -1,39 +1,49 @@
-//! Resolve and protect the application-managed Linux record directory.
+//! Resolve and protect the application-managed record directory across Linux, macOS, and Windows.
 
 use std::{
     env, fs, io,
-    os::unix::fs::{DirBuilderExt, PermissionsExt},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
 };
 
+#[cfg(unix)]
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+#[cfg(any(target_os = "linux", target_os = "windows"))]
+use std::process::{Command, Stdio};
+
 pub fn default_record_path() -> io::Result<PathBuf> {
-    let base = env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .map(|home| home.join(".local/share"))
-        })
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Set HOME or XDG_DATA_HOME"))?;
+    let base = platform_data_root()?;
     check_sync_location(&base)?;
     fs::create_dir_all(&base)?;
     let base = base.canonicalize()?;
     check_sync_location(&base)?;
     let directory = base.join("corpusbrain");
-    match fs::DirBuilder::new().mode(0o700).create(&directory) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
+
+    #[cfg(unix)]
+    {
+        match fs::DirBuilder::new().mode(0o700).create(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
     }
+    #[cfg(not(unix))]
+    {
+        match fs::create_dir(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+
     check_record_member(&directory, true)?;
     let handle = fs::File::open(&directory)?;
     if !handle.metadata()?.is_dir() {
         return Err(io::Error::other("Managed record path is not a directory"));
     }
+    #[cfg(unix)]
     handle.set_permissions(fs::Permissions::from_mode(0o700))?;
+
     for filename in [
         "record.db",
         "record.db-wal",
@@ -42,20 +52,86 @@ pub fn default_record_path() -> io::Result<PathBuf> {
     ] {
         check_record_member(&directory.join(filename), false)?;
     }
-    let marker = directory.join(".nomedia");
+
+    apply_os_indexer_exclusions(&directory)?;
+    Ok(directory.join("record.db"))
+}
+
+fn platform_data_root() -> io::Result<PathBuf> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(override_dir) = env::var_os("CORPUSBRAIN_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+        {
+            return Ok(override_dir);
+        }
+        return env::var_os("HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .map(|home| home.join("Library/Application Support"))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Set HOME"));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        return env::var_os("LOCALAPPDATA")
+            .or_else(|| env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join("AppData\\Local").into_os_string()))
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Set LOCALAPPDATA"));
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| {
+                env::var_os("HOME")
+                    .map(PathBuf::from)
+                    .filter(|path| path.is_absolute())
+                    .map(|home| home.join(".local/share"))
+            })
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Set HOME or XDG_DATA_HOME"))
+    }
+}
+
+fn apply_os_indexer_exclusions(directory: &Path) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        touch_marker(&directory.join(".nomedia"))?;
+        exclude_from_baloo(directory);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // Spotlight skips directories containing `.metadata_never_index`.
+        touch_marker(&directory.join(".metadata_never_index"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // Mark the directory not content-indexed for Windows Search without requiring elevation.
+        let _ = Command::new("attrib")
+            .args(["+I"])
+            .arg(directory)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+    Ok(())
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn touch_marker(marker: &Path) -> io::Result<()> {
     match fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&marker)
+        .open(marker)
     {
-        Ok(_) => {}
+        Ok(_) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-            check_record_member(&marker, false)?;
+            check_record_member(marker, false)
         }
-        Err(error) => return Err(error),
+        Err(error) => Err(error),
     }
-    exclude_from_baloo(&directory);
-    Ok(directory.join("record.db"))
 }
 
 fn check_record_member(path: &Path, directory: bool) -> io::Result<()> {
@@ -107,13 +183,17 @@ fn known_sync_component(path: &Path) -> bool {
                 | "google drive"
                 | "google-drive"
                 | "icloud drive"
+                | "mobile documents"
                 | "nextcloud"
                 | "cloudstorage"
         )
     })
 }
 
-/// Returns configured exclusions, without asserting what an index already contains.
+/// Returns configured OS indexer exclusions without asserting what an index already contains.
+/// On Linux: (gnome_marker, baloo_excluded).
+/// On macOS: (spotlight_marker, None).
+/// On Windows: (windows_not_indexed, None).
 pub fn index_exclusions(database: &Path) -> (bool, Option<bool>) {
     let Ok(database) = std::path::absolute(database) else {
         return (false, None);
@@ -124,11 +204,31 @@ pub fn index_exclusions(database: &Path) -> (bool, Option<bool>) {
     else {
         return (false, None);
     };
-    let marker = fs::symlink_metadata(directory.join(".nomedia")).is_ok_and(|file| file.is_file());
-    let baloo = baloo_exclusions().map(|(_, output)| has_baloo_exclusion(&directory, &output));
-    (marker, baloo)
+
+    #[cfg(target_os = "linux")]
+    {
+        let marker =
+            fs::symlink_metadata(directory.join(".nomedia")).is_ok_and(|file| file.is_file());
+        let baloo = baloo_exclusions().map(|(_, output)| has_baloo_exclusion(&directory, &output));
+        (marker, baloo)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let marker = fs::symlink_metadata(directory.join(".metadata_never_index"))
+            .is_ok_and(|file| file.is_file());
+        (marker, None)
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_NOT_CONTENT_INDEXED: u32 = 0x2000;
+        let excluded = fs::metadata(&directory)
+            .is_ok_and(|meta| (meta.file_attributes() & FILE_ATTRIBUTE_NOT_CONTENT_INDEXED) != 0);
+        (excluded, None)
+    }
 }
 
+#[cfg(target_os = "linux")]
 fn exclude_from_baloo(directory: &Path) {
     if let Some((program, output)) = baloo_exclusions() {
         if !has_baloo_exclusion(directory, &output) {
@@ -143,6 +243,7 @@ fn exclude_from_baloo(directory: &Path) {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn baloo_exclusions() -> Option<(&'static str, String)> {
     ["balooctl6", "balooctl"].into_iter().find_map(|program| {
         let output = Command::new(program)
@@ -156,6 +257,7 @@ fn baloo_exclusions() -> Option<(&'static str, String)> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn has_baloo_exclusion(directory: &Path, output: &str) -> bool {
     output
         .lines()
@@ -164,4 +266,17 @@ fn has_baloo_exclusion(directory: &Path, output: &str) -> bool {
             let excluded = Path::new(line);
             excluded.is_absolute() && directory.starts_with(excluded)
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_known_cloud_sync_roots_across_platforms() {
+        assert!(known_sync_component(Path::new("/Users/alex/Library/Mobile Documents/com~apple~CloudDocs/record.db")));
+        assert!(known_sync_component(Path::new("/Users/alex/Library/CloudStorage/Dropbox/record.db")));
+        assert!(known_sync_component(Path::new("/home/alex/OneDrive/corpusbrain/record.db")));
+        assert!(!known_sync_component(Path::new("/Users/alex/Library/Application Support/corpusbrain/record.db")));
+    }
 }

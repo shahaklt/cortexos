@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+macos_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+# Run yesterday's local calendar day boundary (same contract as Linux systemd timer).
+today_start=$(python3 -c 'import datetime, time; d = datetime.date.today(); print(int(time.mktime(d.timetuple())))')
+prev_start=$(python3 -c 'import datetime, time; d = datetime.date.today() - datetime.timedelta(days=1); print(int(time.mktime(d.timetuple())))')
+now=$(date +%s)
+exec "$macos_dir/corpusbrain" --default-record --daily-maintenance "$prev_start" "$today_start" "$now"

@@ -110,6 +110,58 @@ bool DailyHotkey::start(std::function<void()> activate)
     session = std::move(candidate);
     return true;
 }
+#elif defined(Q_OS_WIN)
+#include <QAbstractNativeEventFilter>
+#include <QCoreApplication>
+#include <windows.h>
+
+struct DailyHotkey::Session : public QAbstractNativeEventFilter
+{
+    int id = 0xCB01;
+    bool registered = false;
+    std::function<void()> callback;
+
+    bool nativeEventFilter(const QByteArray &eventType, void *message, qintptr *) override
+    {
+        if (eventType != "windows_generic_MSG" && eventType != "windows_dispatcher_MSG")
+            return false;
+        auto *msg = static_cast<MSG *>(message);
+        if (msg->message == WM_HOTKEY && static_cast<int>(msg->wParam) == id) {
+            if (callback)
+                callback();
+            return true;
+        }
+        return false;
+    }
+
+    ~Session() override
+    {
+        if (auto *app = QCoreApplication::instance())
+            app->removeNativeEventFilter(this);
+        if (registered)
+            UnregisterHotKey(nullptr, id);
+    }
+};
+
+DailyHotkey::DailyHotkey() = default;
+DailyHotkey::~DailyHotkey() = default;
+
+bool DailyHotkey::start(std::function<void()> activate)
+{
+    if (session)
+        return true;
+    auto *app = QCoreApplication::instance();
+    if (!app)
+        return false;
+    auto candidate = std::make_unique<Session>();
+    candidate->callback = std::move(activate);
+    if (!RegisterHotKey(nullptr, candidate->id, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'D'))
+        return false;
+    candidate->registered = true;
+    app->installNativeEventFilter(candidate.get());
+    session = std::move(candidate);
+    return true;
+}
 #else
 struct DailyHotkey::Session {};
 DailyHotkey::DailyHotkey() = default;
