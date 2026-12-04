@@ -72,6 +72,22 @@ ApplicationWindow {
     }
 
     Dialog {
+        id: licences
+        title: qsTr("Atlas licences")
+        anchors.centerIn: parent
+        width: 480
+        modal: true
+        standardButtons: Dialog.Close
+
+        contentItem: Label {
+            wrapMode: Text.Wrap
+            textFormat: Text.RichText
+            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>corpusbrain groups and triangulates selected structures and converts the coordinates to Y-up. The adapted mesh is distributed under CC BY-SA 4.0.</p>")
+            onLinkActivated: link => Qt.openUrlExternally(link)
+        }
+    }
+
+    Dialog {
         id: panic
         anchors.centerIn: parent
         title: qsTr("Discard recent capture")
@@ -196,6 +212,7 @@ ApplicationWindow {
                 font.weight: Font.DemiBold
             }
             Item { Layout.fillWidth: true }
+            Button { text: qsTr("Licences"); onClicked: licences.open() }
             Button { text: qsTr("Capture"); onClicked: capturePanel.open() }
             Button { text: qsTr("Previous day"); onClicked: window.moveDay(-1) }
             Label {
@@ -228,7 +245,16 @@ ApplicationWindow {
             Layout.fillWidth: true
         }
 
-        Item { Layout.fillHeight: true }
+        Loader {
+            Layout.fillHeight: true
+            Layout.fillWidth: true
+            source: typeof atlasInputPath !== "undefined" && atlasInputPath.length
+                ? "AtlasCanvas.qml" : ""
+            onLoaded: {
+                item.dayHours = Qt.binding(() => window.hours)
+                item.ribbonTime = Qt.binding(() => window.selected)
+            }
+        }
 
         Pane {
             Layout.fillWidth: true

@@ -374,7 +374,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&record.brain_points()?)?);
             return Ok(());
         }
-        if query == "--canvas-entry" {
+        if query == "--canvas-links" {
+            if arguments.next().is_some() {
+                return Err("Unexpected canvas link argument".into());
+            }
+            println!("{}", serde_json::to_string(&record.canvas_links()?)?);
+            return Ok(());
+        }
+        if query == "--canvas-entry" || query == "--canvas-preview" {
             let id = arguments
                 .next()
                 .and_then(|arg| arg.into_string().ok())
@@ -383,7 +390,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             if arguments.next().is_some() {
                 return Err("Unexpected entry query argument".into());
             }
-            println!("{}", serde_json::to_string(&record.canvas_entry(id)?)?);
+            let entry = if query == "--canvas-preview" {
+                record.canvas_preview(id)?
+            } else {
+                record.canvas_entry(id)?
+            };
+            println!("{}", serde_json::to_string(&entry)?);
             return Ok(());
         }
         for id in record.search(query.to_str().ok_or("Query must be UTF-8")?, 100)? {

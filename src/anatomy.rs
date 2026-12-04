@@ -21,6 +21,12 @@ pub struct CanvasEntry {
     pub content: String,
 }
 
+#[derive(Debug, Serialize)]
+pub struct CanvasLink {
+    pub from: i64,
+    pub to: i64,
+}
+
 impl Record {
     pub fn brain_points(&self) -> Result<Vec<BrainPoint>> {
         self.read(|db| {
@@ -66,18 +72,66 @@ impl Record {
         })
     }
 
+    pub fn canvas_links(&self) -> Result<Vec<CanvasLink>> {
+        self.read(|db| {
+            let mut statement = db.prepare_cached(
+                "SELECT DISTINCT from_entry, to_entry FROM links
+                 JOIN entries src ON src.id = from_entry
+                 JOIN entries dst ON dst.id = to_entry
+                 WHERE src.tier = 1 AND dst.tier = 1
+                   AND src.tombstoned = 0 AND dst.tombstoned = 0 AND src.id <> dst.id
+                 ORDER BY from_entry, to_entry",
+            )?;
+            statement
+                .query_map([], |row| {
+                    Ok(CanvasLink {
+                        from: row.get(0)?,
+                        to: row.get(1)?,
+                    })
+                })?
+                .collect()
+        })
+    }
+
     pub fn canvas_entry(&self, id: i64) -> Result<Option<CanvasEntry>> {
+        self.canvas_entry_with_limit(id, -1)
+    }
+
+    pub fn canvas_preview(&self, id: i64) -> Result<Option<CanvasEntry>> {
+        self.canvas_entry_with_limit(id, 800)
+    }
+
+    fn canvas_entry_with_limit(&self, id: i64, limit: i64) -> Result<Option<CanvasEntry>> {
         self.read(|db| {
             db.query_row(
                 "SELECT id, kind, source, occurred_at,
-                    coalesce((SELECT content FROM entry_versions WHERE entry_id = entries.id ORDER BY id DESC LIMIT 1), content)
-                 FROM entries WHERE id = ?1 AND tombstoned = 0",
-                [id],
-                |row| Ok(CanvasEntry {
-                    id: row.get(0)?, kind: row.get(1)?, source: row.get(2)?, occurred_at: row.get(3)?,
-                    content: String::from_utf8_lossy(&row.get::<_, Vec<u8>>(4)?).into_owned(),
-                }),
-            ).optional()
+                    CASE WHEN ?2 < 0 THEN body ELSE substr(body, 1, ?2) END
+                 FROM (SELECT entries.*,
+                    coalesce((SELECT content FROM entry_versions WHERE entry_id = entries.id
+                        ORDER BY id DESC LIMIT 1), content) AS body
+                    FROM entries WHERE id = ?1 AND tombstoned = 0)",
+                rusqlite::params![id, limit],
+                |row| {
+                    Ok(CanvasEntry {
+                        id: row.get(0)?,
+                        kind: row.get(1)?,
+                        source: row.get(2)?,
+                        occurred_at: row.get(3)?,
+                        content: {
+                            let mut bytes: Vec<u8> = row.get(4)?;
+                            if limit >= 0 && bytes.len() == limit as usize {
+                                if let Err(error) = std::str::from_utf8(&bytes) {
+                                    if error.error_len().is_none() {
+                                        bytes.truncate(error.valid_up_to());
+                                    }
+                                }
+                            }
+                            String::from_utf8_lossy(&bytes).into_owned()
+                        },
+                    })
+                },
+            )
+            .optional()
         })
     }
 }

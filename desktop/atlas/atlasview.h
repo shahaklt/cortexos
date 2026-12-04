@@ -1,0 +1,126 @@
+#pragma once
+
+#include "mesh.h"
+#include <QQuickPaintedItem>
+#include <QVariantList>
+#include <QMatrix4x4>
+#include <QElapsedTimer>
+#include <QTimer>
+#include <QVariantAnimation>
+
+class AtlasView : public QQuickPaintedItem
+{
+    Q_OBJECT
+    Q_PROPERTY(QString atlasPath WRITE setAtlasPath)
+    Q_PROPERTY(QVariantList records WRITE setRecords)
+    Q_PROPERTY(qint64 selected READ selected WRITE setSelected NOTIFY selectedChanged)
+    Q_PROPERTY(QVariantList rungs WRITE setRungs)
+    Q_PROPERTY(qint64 ribbonTime WRITE setRibbonTime)
+    Q_PROPERTY(qint64 dayStart WRITE setDayStart)
+    Q_PROPERTY(qint64 dayEnd WRITE setDayEnd)
+    Q_PROPERTY(bool brainFocused READ brainFocused WRITE setBrainFocused NOTIFY brainFocusedChanged)
+    Q_PROPERTY(QVariantList links WRITE setLinks)
+    Q_PROPERTY(bool neurons READ neurons WRITE setNeurons NOTIFY neuronsChanged)
+    Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+
+public:
+    explicit AtlasView(QQuickItem *parent = nullptr);
+    bool brainFocused() const { return focused; }
+    void setBrainFocused(bool enabled);
+    void setAtlasPath(const QString &path);
+    QString error() const { return loadError; }
+    void paint(QPainter *painter) override;
+    void setLinks(const QVariantList &incoming);
+    bool neurons() const { return neuronMode; }
+    void setNeurons(bool enabled);
+    void setRungs(const QVariantList &incoming);
+    void setRibbonTime(qint64 time);
+    void setDayStart(qint64 time);
+    void setDayEnd(qint64 time);
+    void setRecords(const QVariantList &records);
+    qint64 selected() const { return selectedId; }
+    void setSelected(qint64 id);
+    Q_INVOKABLE qint64 pointAt(qreal x, qreal y) const;
+    Q_INVOKABLE void selectAt(qreal x, qreal y);
+    Q_INVOKABLE void stopOrbit();
+    Q_INVOKABLE void coast(qreal vx, qreal vy);
+    Q_INVOKABLE void orbit(qreal horizontal, qreal vertical);
+    Q_INVOKABLE void dolly(qreal steps);
+    Q_INVOKABLE void fit();
+    Q_INVOKABLE void pan(qreal horizontal, qreal vertical);
+
+signals:
+    void errorChanged();
+    void brainFocusedChanged();
+    void selectedChanged();
+    void neuronsChanged();
+
+private:
+    struct RecordPoint {
+        qint64 id;
+        QVector3D position;
+        QColor colour;
+        qreal radius;
+        bool reviewPending;
+        bool unfiled;
+        qint64 folder;
+    };
+
+    bool pointVisible(const RecordPoint &point) const;
+    bool neuronMode = false;
+    qint64 neuronFolder = 0;
+    QVector<QPair<qint64, qint64>> links;
+    QTimer impulseTimer;
+    QElapsedTimer impulseClock;
+    QVector3D neuronTarget;
+    QMatrix4x4 orientation() const;
+    QPointF project(const QVector3D &vertex, const QMatrix4x4 &matrix) const;
+    void placeRecords();
+    QVector3D animatedPosition(const RecordPoint &point) const;
+    QHash<qint64, QVector3D> filingOrigins;
+    QVariantAnimation filingAnimation;
+    qreal filingProgress = 1;
+    const QVector<qsizetype> &folderPatch(qint64 folder, const QVector<QVector3D> &vertices);
+    QHash<qint64, QVector<qsizetype>> folderPatches;
+    void moveCamera(int duration);
+    qreal targetZoom = 1;
+    bool focused = false;
+    qreal spineOpacity = 1;
+    QVector3D cameraTarget;
+    QVariantAnimation cameraAnimation;
+    QVariantAnimation orbitAnimation;
+    QPointF orbitTravel;
+    qreal orbitProgress = 0;
+    struct Camera {
+        qreal zoom;
+        QVector3D target;
+        qreal spineOpacity;
+    };
+    Camera startCamera{};
+    Camera endCamera{};
+    struct Rung {
+        qint64 time;
+        qint64 project;
+        int events;
+        bool failed;
+        bool screenshot;
+    };
+
+    QVector<Rung> rungs;
+    qint64 ribbonTime = -1;
+    qint64 dayStart = 0;
+    qint64 dayEnd = 0;
+    QVector3D cordTop;
+    QVector3D cordBottom;
+    Atlas atlas;
+    QVariantList records;
+    QVector<RecordPoint> points;
+    qint64 selectedId = 0;
+    QString loadError;
+    QVector3D center;
+    float extent = 1;
+    qreal yaw = -27;
+    qreal pitch = 12;
+    qreal zoom = 1;
+    QPointF offset;
+};

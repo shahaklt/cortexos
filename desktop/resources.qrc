@@ -1,5 +1,7 @@
 <RCC>
   <qresource prefix="/">
     <file>DayRibbon.qml</file>
+    <file>AtlasCanvas.qml</file>
+    <file compress="9">atlas/corpusbrain.json</file>
   </qresource>
 </RCC>

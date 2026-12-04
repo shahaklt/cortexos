@@ -1,3 +1,4 @@
+#include "atlas/atlasview.h"
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QJsonDocument>
@@ -95,7 +96,45 @@ public:
         panicProcess.start(executable, {database, "--discard-capture-window", QString::number(minutes)});
     }
 
+    Q_INVOKABLE void loadBrainPoints() {
+        canvasQuery(pointsProcess, {"--brain-points"}, [this](const QJsonDocument &document) {
+            emit brainPointsReady(document.toVariant().toList());
+        });
+    }
+
+    Q_INVOKABLE void loadSpineRungs(qint64 start, qint64 end) {
+        canvasQuery(rungsProcess, {"--spine-rungs", QString::number(start), QString::number(end)},
+                    [this, start](const QJsonDocument &document) {
+            emit spineRungsReady(start, document.toVariant().toList());
+        });
+    }
+
+    Q_INVOKABLE void loadCanvasLinks() {
+        canvasQuery(linksProcess, {"--canvas-links"}, [this](const QJsonDocument &document) {
+            emit canvasLinksReady(document.toVariant().toList());
+        });
+    }
+
+    Q_INVOKABLE void loadCanvasEntry(qint64 id) {
+        canvasQuery(entryProcess, {"--canvas-entry", QString::number(id)},
+                    [this, id](const QJsonDocument &document) {
+            emit canvasEntryReady(id, document.toVariant());
+        });
+    }
+
+    Q_INVOKABLE void loadCanvasPreview(qint64 id) {
+        canvasQuery(previewProcess, {"--canvas-preview", QString::number(id)},
+                    [this, id](const QJsonDocument &document) {
+            emit canvasPreviewReady(id, document.toVariant());
+        });
+    }
+
 signals:
+    void spineRungsReady(qint64 start, const QVariantList &rungs);
+    void canvasLinksReady(const QVariantList &links);
+    void brainPointsReady(const QVariantList &points);
+    void canvasPreviewReady(qint64 id, const QVariant &entry);
+    void canvasEntryReady(qint64 id, const QVariant &entry);
     void captureDiscarded(const QVariant &report);
     void captureReady(const QVariant &report);
     void ribbonReady(const QVariantList &hours);
@@ -104,6 +143,38 @@ signals:
     void queryFailed(const QString &message);
 
 private:
+    template<typename Handler>
+    void canvasQuery(QProcess &process, QStringList arguments, Handler handler) {
+        auto *request = &process;
+        request->disconnect(this);
+        if (request->state() != QProcess::NotRunning) {
+            request->kill();
+            if (!request->waitForFinished(50)) {
+                emit queryFailed(tr("Previous canvas query is still stopping."));
+                return;
+            }
+        }
+        connect(request, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this, request, handler](int code, QProcess::ExitStatus status) {
+            const auto output = request->readAllStandardOutput().trimmed();
+            if (code == 0 && status == QProcess::NormalExit) {
+                const auto document = QJsonDocument::fromJson(output);
+                if (!document.isNull() || output == "null") {
+                    handler(document);
+                    return;
+                }
+            }
+            const auto reason = QString::fromUtf8(request->readAllStandardError()).trimmed();
+            emit queryFailed(reason.isEmpty() ? tr("Could not read canvas data.") : reason);
+        });
+        connect(request, &QProcess::errorOccurred, this, [this, request](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit queryFailed(request->errorString());
+        });
+        arguments.prepend(database);
+        request->start(executable, arguments);
+    }
+
     void maintain() {
         const auto now = QDateTime::currentDateTime();
         const auto today = now.date();
@@ -187,6 +258,11 @@ private:
     QTimer maintenanceTimer;
     QProcess maintenanceProcess;
     QProcess pinProcess;
+    QProcess pointsProcess;
+    QProcess linksProcess;
+    QProcess rungsProcess;
+    QProcess entryProcess;
+    QProcess previewProcess;
     QProcess captureProcess;
     QProcess panicProcess;
     QDate completedMaintenance;
@@ -196,16 +272,29 @@ private:
 
 int main(int argc, char *argv[])
 {
+    if (argc == 3 && QByteArrayView(argv[1]) == "--check-atlas") {
+        Atlas atlas;
+        QString error;
+        if (!loadAtlas(QString::fromLocal8Bit(argv[2]), atlas, error)) {
+            qCritical().noquote() << error;
+            return 1;
+        }
+        qInfo() << "Atlas groups:" << atlas.size();
+        return 0;
+    }
+
     QGuiApplication app(argc, argv);
     app.setDesktopFileName("corpusbrain");
     const auto args = app.arguments();
-    if (args.size() != 3) {
-        qCritical("Usage: corpusbrain-desktop <record executable> <database>");
+    if (args.size() != 3 && args.size() != 4) {
+        qCritical("Usage: corpusbrain-desktop <record executable> <database> [atlas.json]");
         return 2;
     }
 
     RecordBackend backend(args.at(1), args.at(2));
+    qmlRegisterType<AtlasView>("Corpusbrain", 1, 0, "AtlasView");
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
     engine.load(QUrl(QStringLiteral("qrc:/DayRibbon.qml")));
     if (engine.rootObjects().isEmpty())
