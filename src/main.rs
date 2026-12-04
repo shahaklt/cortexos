@@ -78,6 +78,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"id": record.write_user_note(&text, "desktop-note")?}));
             return Ok(());
         }
+        if query == "--seed-demo" {
+            let start: i64 = arguments.next().and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected demo start time")?.parse()?;
+            if arguments.next().is_some() {
+                return Err("Unexpected demo argument".into());
+            }
+            println!("{}", serde_json::json!({"seeded": record.seed_demo(start)?}));
+            return Ok(());
+        }
         if query == "--promote-rung" {
             let parts = arguments.map(|arg| arg.into_string().ok()
                 .and_then(|value| value.parse::<i64>().ok()).ok_or("Expected rung start and project"))

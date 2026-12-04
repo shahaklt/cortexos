@@ -150,8 +150,7 @@ void AtlasView::paint(QPainter *painter)
             const auto screen = project(spinePosition(fraction), matrix);
             const qreal span = 3 + std::min(25.0, std::log1p(rung.events) * 4);
             const bool highlighted = ribbonTime < 0 || (rung.time >= ribbonTime && rung.time < ribbonTime + 300);
-            auto colour = rung.project ? QColor::fromHsv(int(quint64(rung.project) * 137 % 360), 100, 238)
-                                       : QColor(177, 152, 232);
+            auto colour = recordColour(QStringLiteral("project"), QString::number(rung.project), dataPalette);
             colour.setAlpha(highlighted ? 235 : 40);
             painter->setPen(QPen(opacity(colour), 1.3));
             const QPointF endpoint = screen + QPointF(span, 0);
@@ -432,7 +431,9 @@ void AtlasView::placeRecords()
             const auto &patch = folderPatch(folder, vertices);
             position = vertices[patch[stableMix(quint64(id)) % patch.size()]];
         }
-        auto colour = recordFolderColour(unfiled ? 0 : folder);
+        auto colour = recordColour(QStringLiteral("folder"), QString::number(folder), dataPalette);
+        if (dataPalette == QStringLiteral("Mono") && item.value(QStringLiteral("links")).toInt() >= 5)
+            colour = QColor(Qt::white);
         const auto ageDays = std::clamp((double(now) - double(time)) / 86400.0, 0.0, 90.0);
         colour.setAlphaF(float((unfiled ? 0.64 : 1.0) * (1.0 - 0.46 * ageDays / 90.0)));
         const auto words = item.value(QStringLiteral("words")).toDouble();
@@ -583,10 +584,40 @@ void AtlasView::setNeurons(bool enabled)
     emit neuronsChanged();
 }
 
-QColor recordFolderColour(qint64 id)
+QColor recordColour(const QString &property, const QString &key, const QString &palette)
 {
-    return id > 0 ? QColor::fromHsv(int(stableMix(quint64(id)) % 360), 117, 246)
-                  : QColor(171, 165, 191);
+    if (key.isEmpty() || ((property == QStringLiteral("folder") || property == QStringLiteral("project"))
+                          && key.toLongLong() <= 0))
+        return QColor(171, 165, 191);
+
+    // Hash UTF-8 explicitly so labels stay stable across Qt versions and processes.
+    quint64 seed = 14695981039346656037ULL;
+    for (unsigned char byte : key.toUtf8())
+        seed = (seed ^ byte) * 1099511628211ULL;
+    const auto index = stableMix(seed);
+    if (palette == QStringLiteral("Mono"))
+        return QColor::fromHsv(0, 0, 170 + int(index % 54));
+
+    static const QHash<QString, QList<int>> hues{
+        {QStringLiteral("Lava"), {0, 20, 43, 332}},
+        {QStringLiteral("Ocean"), {167, 192, 217, 245}},
+        {QStringLiteral("Forest"), {73, 112, 147, 177}},
+        {QStringLiteral("Aurora"), {146, 185, 254, 293}},
+        {QStringLiteral("Sunset"), {12, 41, 311, 347}},
+    };
+    const auto band = hues.constFind(palette);
+    if (band == hues.constEnd())
+        return QColor::fromHsv(int(index % 360), 117, 246);
+    return QColor::fromHsv(band.value().at(index % band.value().size()), 156, 240);
+}
+
+void AtlasView::setDataPalette(const QString &palette)
+{
+    if (dataPalette == palette)
+        return;
+    dataPalette = palette;
+    placeRecords();
+    update();
 }
 
 QVector3D AtlasView::spinePosition(qreal fraction) const

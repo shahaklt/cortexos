@@ -7,6 +7,11 @@ import QtQuick.Layouts
 Pane {
     id: panel
     required property var appearance
+    required property bool split
+    required property bool demoAvailable
+    signal walkthroughRequested()
+    signal demoRequested()
+    signal splitEdited(bool enabled)
     signal appearanceEdited(var patch)
     signal tableRequested()
     signal closeRequested()
@@ -25,6 +30,7 @@ Pane {
     Settings {
         id: settings
         category: "CanvasViewPanel"
+        property bool paletteOpen: true
         property bool formOpen: true
         property bool displayOpen: true
     }
@@ -50,6 +56,26 @@ Pane {
                     text: qsTr("×")
                     Accessible.name: qsTr("Close View panel")
                     onClicked: panel.closeRequested()
+                }
+            }
+            ToolButton {
+                Layout.fillWidth: true
+                text: (settings.paletteOpen ? "▾  " : "▸  ") + qsTr("Data colours")
+                onClicked: settings.paletteOpen = !settings.paletteOpen
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: settings.paletteOpen
+                spacing: 4
+                Repeater {
+                    model: ["Default", "Lava", "Ocean", "Forest", "Aurora", "Mono", "Sunset"]
+                    delegate: Button {
+                        required property string modelData
+                        text: modelData
+                        checkable: true
+                        checked: recordBackend.dataPalette === modelData
+                        onClicked: recordBackend.dataPalette = modelData
+                    }
                 }
             }
             ToolButton {
@@ -129,10 +155,26 @@ Pane {
                     onMoved: panel.appearanceEdited({quality: Math.round(value)})
                 }
             }
+            Switch {
+                text: qsTr("Split canvas")
+                checked: panel.split
+                onClicked: panel.splitEdited(checked)
+            }
             Button {
                 Layout.fillWidth: true
                 text: qsTr("Table builder")
                 onClicked: panel.tableRequested()
+            }
+            Button {
+                Layout.fillWidth: true
+                text: qsTr("Walkthrough")
+                onClicked: panel.walkthroughRequested()
+            }
+            Button {
+                Layout.fillWidth: true
+                visible: panel.demoAvailable
+                text: qsTr("Demo record")
+                onClicked: panel.demoRequested()
             }
             Button {
                 Layout.fillWidth: true

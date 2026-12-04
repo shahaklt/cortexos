@@ -27,7 +27,7 @@ Item {
             radius: width / 2
             x: (map.width - map.columns * map.cell) / 2 + (index % map.columns + 0.5) * map.cell - width / 2
             y: (map.height - map.rows * map.cell) / 2 + (Math.floor(index / map.columns) + 0.5) * map.cell - height / 2
-            color: recordBackend.tableColour("folder", String(group.id))
+            color: recordBackend.tableColour("folder", String(group.id), recordBackend.dataPalette)
             opacity: active || !map.miniature ? 1 : 0.55
             border.width: active ? 2 : 0
             border.color: "#ffffff"

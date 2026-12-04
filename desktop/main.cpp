@@ -13,6 +13,7 @@
 #include <QJsonParseError>
 #include <QJsonValue>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QVariant>
@@ -27,9 +28,12 @@
 class RecordBackend final : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(QString dataPalette READ dataPalette WRITE setDataPalette NOTIFY dataPaletteChanged)
     Q_PROPERTY(QString vaultPath READ vaultPath NOTIFY vaultChanged)
     Q_PROPERTY(QString vaultStatus READ vaultStatus NOTIFY vaultChanged)
     Q_PROPERTY(bool globalDailyShortcut READ globalDailyShortcut NOTIFY globalDailyShortcutChanged)
+    Q_PROPERTY(bool startWalkthrough READ startWalkthrough CONSTANT)
+    Q_PROPERTY(bool isDemo READ isDemo CONSTANT)
     Q_PROPERTY(bool hostedEnabled READ hostedEnabled CONSTANT)
 
 public:
@@ -81,11 +85,60 @@ public:
             vaultWatcher.kill();
             vaultWatcher.waitForFinished();
         }
+        for (auto *process : {&demoSeed, &demoWindow}) {
+            if (process->state() != QProcess::NotRunning) {
+                process->kill();
+                process->waitForFinished();
+            }
+        }
         viewReader = QSqlDatabase();
         QSqlDatabase::removeDatabase(QStringLiteral("canvas-view"));
     }
 
     QString vaultPath() const { return vaultRoot; }
+    bool startWalkthrough() const { return isDemo() && qEnvironmentVariableIntValue("CORPUSBRAIN_WALKTHROUGH") == 1; }
+
+    bool isDemo() const { return qEnvironmentVariableIntValue("CORPUSBRAIN_DEMO_WINDOW") == 1; }
+
+    Q_INVOKABLE void openDemo(bool walkthrough = false) {
+        if (isDemo() || demoWindow.state() != QProcess::NotRunning || demoSeed.state() != QProcess::NotRunning)
+            return;
+        if (!demoDirectory.isValid()) {
+            emit queryFailed(tr("Could not create the temporary demo record."));
+            return;
+        }
+        const auto demoDb = demoDirectory.filePath(QStringLiteral("demo.db"));
+        const auto launch = [this, demoDb, walkthrough] {
+            auto environment = QProcessEnvironment::systemEnvironment();
+            environment.insert(QStringLiteral("CORPUSBRAIN_DEMO_WINDOW"), QStringLiteral("1"));
+            environment.insert(QStringLiteral("XDG_CONFIG_HOME"), demoDirectory.path());
+            environment.insert(QStringLiteral("CORPUSBRAIN_WALKTHROUGH"), walkthrough ? QStringLiteral("1") : QStringLiteral("0"));
+            environment.remove(QStringLiteral("CORPUSBRAIN_HOSTED_ENABLED"));
+            environment.remove(QStringLiteral("CORPUSBRAIN_HOSTED_API_KEY"));
+            demoWindow.setProcessEnvironment(environment);
+            demoWindow.start(QCoreApplication::applicationFilePath(), {executable, demoDb});
+        };
+        demoSeed.disconnect(this);
+        connect(&demoSeed, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
+                [this, launch](int code, QProcess::ExitStatus status) {
+            if (code == 0 && status == QProcess::NormalExit)
+                launch();
+            else
+                emit queryFailed(tr("Could not seed the demo record."));
+        });
+        connect(&demoSeed, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit queryFailed(tr("Could not start demo setup."));
+        });
+        demoWindow.disconnect(this);
+        connect(&demoWindow, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                emit queryFailed(tr("Could not open the demo window."));
+        });
+        const auto start = QDate::currentDate().addDays(-2).startOfDay().toSecsSinceEpoch();
+        demoSeed.start(executable, {demoDb, QStringLiteral("--seed-demo"), QString::number(start)});
+    }
+
     bool hostedEnabled() const {
         return qgetenv("CORPUSBRAIN_HOSTED_ENABLED") == "1"
             && !qEnvironmentVariableIsEmpty("CORPUSBRAIN_HOSTED_API_KEY");
@@ -331,13 +384,19 @@ public:
         writeCanvasView();
     }
 
-    Q_INVOKABLE QColor tableColour(const QString &property, const QString &key) const {
-        if (property == QStringLiteral("folder"))
-            return recordFolderColour(key.toLongLong());
-        if (property == QStringLiteral("project") && key.toLongLong() > 0)
-            return QColor::fromHsv(int(quint64(key.toLongLong()) * 137 % 360), 100, 238);
-        return key.isEmpty() ? QColor(171, 165, 191)
-                             : QColor::fromHsv(int(qHash(key, 0) % 360), 132, 230);
+    QString dataPalette() const { return currentPalette; }
+
+    void setDataPalette(const QString &palette) {
+        if (palette == currentPalette)
+            return;
+        currentPalette = palette;
+        QSettings().setValue(QStringLiteral("CanvasShell/dataPalette"), palette);
+        emit dataPaletteChanged();
+    }
+
+    Q_INVOKABLE QColor tableColour(const QString &property, const QString &key,
+                                   const QString &palette = {}) const {
+        return recordColour(property, key, palette.isEmpty() ? currentPalette : palette);
     }
 
     Q_INVOKABLE void table(const QVariantMap &request) {
@@ -438,6 +497,7 @@ public:
     }
 
 signals:
+    void dataPaletteChanged();
     void addNoteReady();
     void addNoteFailed(const QString &reason);
     void rungPromoted(int count);
@@ -488,6 +548,8 @@ signals:
     void queryFailed(const QString &message);
 
 private:
+    QString currentPalette = QSettings().value(QStringLiteral("CanvasShell/dataPalette"),
+                                                QStringLiteral("Default")).toString();
     void refreshView() {
         if (!pendingView.isEmpty() || viewWriter.state() != QProcess::NotRunning)
             return;
@@ -714,6 +776,9 @@ private:
     QProcess daySummaryProcess;
     QProcess rungPromotionProcess;
     QProcess addNoteProcess;
+    QTemporaryDir demoDirectory;
+    QProcess demoSeed;
+    QProcess demoWindow;
     QProcess viewWriter;
     QSqlDatabase viewReader;
     QTimer viewTimer;

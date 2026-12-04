@@ -17,6 +17,8 @@ TestCase {
         property string vaultStatus: ""
         property bool globalDailyShortcut: false
         property bool hostedEnabled: false
+        property bool isDemo: false
+        property bool startWalkthrough: false
         signal vaultUpdated()
         signal canvasViewReady(var view)
         signal omniboxReady(int ticket, var result)

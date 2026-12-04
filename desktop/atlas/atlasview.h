@@ -9,11 +9,12 @@
 #include <QVariantAnimation>
 #include <QSet>
 
-QColor recordFolderColour(qint64 id);
+QColor recordColour(const QString &property, const QString &key, const QString &palette);
 
 class AtlasView : public QQuickPaintedItem
 {
     Q_OBJECT
+    Q_PROPERTY(QString dataPalette WRITE setDataPalette)
     Q_PROPERTY(QString atlasPath WRITE setAtlasPath)
     Q_PROPERTY(QVariantList records WRITE setRecords)
     Q_PROPERTY(qint64 selected READ selected WRITE setSelected NOTIFY selectedChanged)
@@ -36,6 +37,7 @@ public:
     explicit AtlasView(QQuickItem *parent = nullptr);
     bool brainFocused() const { return focused; }
     void setBrainFocused(bool enabled);
+    void setDataPalette(const QString &palette);
     void setAtlasPath(const QString &path);
     QString error() const { return loadError; }
     void paint(QPainter *painter) override;
@@ -85,6 +87,7 @@ private:
     };
 
     bool pointVisible(const RecordPoint &point) const;
+    QString dataPalette = QStringLiteral("Default");
     bool neuronMode = false;
     qint64 neuronFolder = 0;
     QVector<QPair<qint64, qint64>> links;

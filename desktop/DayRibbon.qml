@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 1024
     minimumHeight: 700
     visible: true
-    title: qsTr("corpusbrain")
+    title: recordBackend.isDemo ? qsTr("corpusbrain · Demo") : qsTr("corpusbrain")
     color: "#141822"
     Material.theme: Material.Dark
     Material.accent: "#a5e6d2"
@@ -35,6 +35,7 @@ ApplicationWindow {
         id: shellSettings
         category: "CanvasShell"
         property bool showViewPanel: false
+        property bool splitCanvas: false
     }
     Shortcut {
         sequence: "V"
@@ -230,7 +231,11 @@ ApplicationWindow {
         selectSlot(selected < 0 ? 0 : Math.floor((selected - hours[0].start) / 300) + delta)
     }
 
-    Component.onCompleted: recordBackend.day(0)
+    Component.onCompleted: {
+        recordBackend.day(0)
+        if (recordBackend.startWalkthrough)
+            walkthrough.start()
+    }
 
     Timer {
         interval: 15000
@@ -483,6 +488,16 @@ ApplicationWindow {
             recordBackend.patchCanvasView({appearance: patch})
         }
         onTableRequested: tableBuilder.open()
+        split: shellSettings.splitCanvas
+        onSplitEdited: enabled => shellSettings.splitCanvas = enabled
+        demoAvailable: !recordBackend.isDemo
+        onDemoRequested: recordBackend.openDemo(false)
+        onWalkthroughRequested: {
+            if (recordBackend.isDemo)
+                walkthrough.start()
+            else
+                recordBackend.openDemo(true)
+        }
         onCloseRequested: shellSettings.showViewPanel = false
     }
 
@@ -509,17 +524,75 @@ ApplicationWindow {
             Layout.fillWidth: true
         }
 
-        Loader {
-            id: brainCanvas
-            Layout.fillHeight: true
+        RowLayout {
             Layout.fillWidth: true
-            source: typeof atlasInputPath !== "undefined" && atlasInputPath.length
-                ? "AtlasCanvas.qml" : ""
-            onLoaded: {
-                item.appearance = Qt.binding(() => window.canvasAppearance)
-                item.activity = Qt.binding(() => window.activity)
-                item.dayHours = Qt.binding(() => window.hours)
-                item.ribbonTime = Qt.binding(() => window.selected)
+            Layout.fillHeight: true
+            spacing: 10
+            Loader {
+                id: brainCanvas
+                Layout.preferredWidth: 1
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                source: typeof atlasInputPath !== "undefined" && atlasInputPath.length
+                    ? "AtlasCanvas.qml" : ""
+                onLoaded: {
+                    item.appearance = Qt.binding(() => window.canvasAppearance)
+                    item.activity = Qt.binding(() => window.activity)
+                    item.dayHours = Qt.binding(() => window.hours)
+                    item.ribbonTime = Qt.binding(() => window.selected)
+                }
+            }
+            Rectangle {
+                visible: comparisonLoader.active
+                Layout.fillHeight: true
+                Layout.preferredWidth: 1
+                color: "#354051"
+            }
+            Loader {
+                id: comparisonLoader
+                active: shellSettings.splitCanvas && !!brainCanvas.item
+                visible: active
+                Layout.fillHeight: true
+                Layout.fillWidth: true
+                Layout.preferredWidth: 1
+                source: active ? "ComparisonCanvas.qml" : ""
+                onLoaded: {
+                    item.atlasPath = atlasInputPath
+                    item.entries = Qt.binding(() => brainCanvas.item?.entries || [])
+                    item.groups = Qt.binding(() => brainCanvas.item?.navigatorGroups || [])
+                }
+            }
+        }
+
+        Walkthrough {
+            id: walkthrough
+            Layout.fillWidth: true
+            onPreviewRequested: step => {
+                switch (step) {
+                case 0:
+                    recordBackend.patchCanvasView({focused: false, neurons: false, entry_id: 0,
+                                                  filter: null, appearance: {form: "anatomy"}})
+                    break
+                case 1:
+                    recordBackend.patchCanvasView({focused: true, neurons: false, entry_id: 0,
+                                                  filter: null, appearance: {form: "anatomy"}})
+                    break
+                case 2:
+                    recordBackend.patchCanvasView({focused: false, neurons: true, entry_id: 1,
+                                                  filter: null, appearance: {form: "anatomy"}})
+                    break
+                case 3:
+                    recordBackend.patchCanvasView({focused: false, neurons: false, entry_id: 0,
+                                                  appearance: {form: "layout", layout: "spheres"}})
+                    break
+                case 4:
+                    recordBackend.patchCanvasView({neurons: false, appearance: {form: "layout", layout: "tree"}})
+                    break
+                case 5: tableBuilder.open(); break
+                case 6: waves.open(); break
+                case 7: review.open(); break
+                case 8: spaces.open(); break
+                }
             }
         }
 

@@ -37,6 +37,7 @@ mod tables;
 mod view_state;
 mod waves;
 mod today;
+mod demo;
 mod searches;
 mod project_view;
 

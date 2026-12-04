@@ -119,3 +119,7 @@ A local-first desktop personal record. Authored work is central. Activity provid
 ## Final UI sweep preference
 
 Once the product work is complete, apply the user-requested [Unslop skill](https://github.com/heydamir/unslop) to the general desktop UI. Keep the existing graphs and their functionality. Use black as the main colour, white for supporting surfaces or accents, simple Ubuntu-style typography, and no gradients. Focus the pass on cohesion across the shell, controls, panels and dialogs.
+
+## Latest desktop checkpoint
+
+Split comparison, isolated seeded demo, nine-step walkthrough and seven shared data palettes are implemented. Desktop build, Rust, Vitest and QML tests passed. Offscreen startup loaded the generated fixture without QML errors. Visually verify every walkthrough step and palette, then finish theme thumbnails, neighbouring point contrast, shell coverage and the remaining stage gaps above. Apply the reference-informed monochrome shell sweep after feature completion as requested.

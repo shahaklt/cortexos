@@ -95,7 +95,7 @@ ListView {
                 Layout.preferredHeight: 6
                 radius: 2
                 color: branch.modelData.note ? "#b6c4d7"
-                    : recordBackend.tableColour("folder", String(branch.modelData.id))
+                    : recordBackend.tableColour("folder", String(branch.modelData.id), recordBackend.dataPalette)
             }
             Label {
                 Layout.fillWidth: true

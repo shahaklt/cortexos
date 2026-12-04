@@ -74,6 +74,10 @@ Dialog {
                     onRadiusChanged: requestPaint()
                     onWidthChanged: requestPaint()
                     Connections {
+                        target: recordBackend
+                        function onDataPaletteChanged() { line.requestPaint() }
+                    }
+                    Connections {
                         target: row
                         function onModelDataChanged() { line.requestPaint() }
                     }

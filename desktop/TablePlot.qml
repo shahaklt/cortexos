@@ -68,6 +68,10 @@ Item {
             width: viewport.width
             height: viewport.height
             onWidthChanged: requestPaint()
+            Connections {
+                target: recordBackend
+                function onDataPaletteChanged() { drawing.requestPaint() }
+            }
             onHeightChanged: requestPaint()
             Connections {
                 target: plot

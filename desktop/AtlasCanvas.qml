@@ -204,6 +204,7 @@ Item {
     AtlasView {
         visible: !surface.treeVisible
         id: canvas
+        dataPalette: recordBackend.dataPalette
         activeFocusOnTab: true
         onActiveFocusChanged: {
             if (!activeFocus)
