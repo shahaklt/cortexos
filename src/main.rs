@@ -142,6 +142,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--learn" {
+            // JSON request on stdin: {action: sets} | {action: cards, set} | {action: grade, entry_id, grade}
+            if arguments.next().is_some() {
+                return Err("Expected the learn request as JSON on stdin".into());
+            }
+            let request = serde_json::from_reader(std::io::stdin().lock())?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", record.learn_action(request, now).map_err(std::io::Error::other)?);
+            return Ok(());
+        }
         if query == "--lab" {
             // JSON request on stdin: {action: list|save|open|delete, space_id, ...}
             if arguments.next().is_some() {

@@ -4,6 +4,7 @@ pub mod region_blur;
 pub mod opentimestamps;
 pub mod you;
 pub mod lab;
+pub mod learn;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;

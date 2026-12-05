@@ -353,6 +353,17 @@ public:
                     [this](const QString &reason) { emit reviewFailed(reason); });
     }
 
+    // Learn: study sets, due cards and grading, as JSON on stdin.
+    Q_INVOKABLE void learn(const QVariantMap &request) {
+        if (learnProcess.state() != QProcess::NotRunning)
+            return;
+        const auto action = request.value(QStringLiteral("action")).toString();
+        canvasQuery(learnProcess, {QStringLiteral("--learn")},
+                    [this, action](const QJsonDocument &document) { emit learnReady(action, document.toVariant()); },
+                    [this](const QString &reason) { emit learnFailed(reason); },
+                    QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
     // Lab items per space: list, save, open and delete, as JSON on stdin.
     Q_INVOKABLE void lab(const QVariantMap &request) {
         if (labProcess.state() != QProcess::NotRunning)
@@ -559,6 +570,8 @@ signals:
     void youFailed(const QString &reason);
     void labReady(const QString &action, const QVariant &response);
     void labFailed(const QString &reason);
+    void learnReady(const QString &action, const QVariant &response);
+    void learnFailed(const QString &reason);
     void recordProtectionReady(const QVariantMap &report);
     void addNoteReady();
     void addNoteFailed(const QString &reason);
@@ -828,6 +841,7 @@ private:
     QProcess otsProcess;
     QProcess youProcess;
     QProcess labProcess;
+    QProcess learnProcess;
     QProcess retentionProcess;
     QProcess tableProcess;
     QProcess hostedProcess;

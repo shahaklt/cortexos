@@ -247,3 +247,12 @@ CREATE TABLE IF NOT EXISTS lab_items (
     updated_at INTEGER NOT NULL,
     UNIQUE(space_id, kind, name)
 );
+-- Learn: spaced-repetition state for promoted entries (never edits the entries themselves).
+CREATE TABLE IF NOT EXISTS learn_reviews (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+    due_at INTEGER NOT NULL,
+    interval_days INTEGER NOT NULL CHECK(interval_days BETWEEN 1 AND 365),
+    reviews INTEGER NOT NULL,
+    last_grade TEXT NOT NULL CHECK(last_grade IN ('again', 'hard', 'good', 'easy')),
+    reviewed_at INTEGER NOT NULL
+);
