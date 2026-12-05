@@ -88,6 +88,7 @@ ApplicationWindow {
         {key: "lab", label: qsTr("Lab"), icon: "◈"},
         {key: "review", label: qsTr("Review"), icon: "✓"},
         {key: "files", label: qsTr("Files"), icon: "▱"},
+        {key: "learn", label: qsTr("Learn"), icon: "◇"},
         {key: "add", label: qsTr("Add"), icon: "+"},
         {key: "capture", label: qsTr("Capture"), icon: "◌"},
         {key: "more", label: qsTr("More"), icon: "⋯"}
@@ -120,6 +121,7 @@ ApplicationWindow {
         case "review": review.open(); break
         case "you": youView.open(); break
         case "lab": labView.open(); break
+        case "learn": learnView.open(); break
         case "files": vault.open(); break
         case "add": addNote.open(); break
         case "capture": capturePanel.open(); break
@@ -169,6 +171,7 @@ ApplicationWindow {
     NumbersDialog { id: numbers }
     YouDialog { id: youView }
     LabDialog { id: labView }
+    LearnDialog { id: learnView }
     WavesDialog { id: waves }
     SearchesDialog { id: searches }
     ProjectsDialog { id: projects }
