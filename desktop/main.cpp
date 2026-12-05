@@ -353,6 +353,23 @@ public:
                     [this](const QString &reason) { emit reviewFailed(reason); });
     }
 
+    Q_INVOKABLE void files(const QString &query) {
+        canvasQuery(filesProcess, {QStringLiteral("--files"), query},
+                    [this](const QJsonDocument &document) { emit filesReady(document.toVariant()); },
+                    [this](const QString &reason) { emit filesFailed(reason); });
+    }
+
+    Q_INVOKABLE void importDocuments(const QList<QUrl> &urls) {
+        if (importProcess.state() != QProcess::NotRunning || urls.isEmpty())
+            return;
+        QStringList arguments{QStringLiteral("--import-documents")};
+        for (const auto &url : urls)
+            arguments.append(url.toLocalFile());
+        canvasQuery(importProcess, arguments,
+                    [this](const QJsonDocument &document) { emit filesImported(document.toVariant()); loadBrainPoints(); },
+                    [this](const QString &reason) { emit filesFailed(reason); });
+    }
+
     // Learn: study sets, due cards and grading, as JSON on stdin.
     Q_INVOKABLE void learn(const QVariantMap &request) {
         if (learnProcess.state() != QProcess::NotRunning)
@@ -572,6 +589,9 @@ signals:
     void labFailed(const QString &reason);
     void learnReady(const QString &action, const QVariant &response);
     void learnFailed(const QString &reason);
+    void filesReady(const QVariant &documents);
+    void filesImported(const QVariant &report);
+    void filesFailed(const QString &reason);
     void recordProtectionReady(const QVariantMap &report);
     void addNoteReady();
     void addNoteFailed(const QString &reason);
@@ -842,6 +862,8 @@ private:
     QProcess youProcess;
     QProcess labProcess;
     QProcess learnProcess;
+    QProcess filesProcess;
+    QProcess importProcess;
     QProcess retentionProcess;
     QProcess tableProcess;
     QProcess hostedProcess;
