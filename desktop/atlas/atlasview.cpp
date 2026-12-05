@@ -1,4 +1,5 @@
 #include "atlasview.h"
+#include "../viz/palettestore.h"
 
 #include <QMatrix4x4>
 #include <QPainter>
@@ -586,29 +587,8 @@ void AtlasView::setNeurons(bool enabled)
 
 QColor recordColour(const QString &property, const QString &key, const QString &palette)
 {
-    if (key.isEmpty() || ((property == QStringLiteral("folder") || property == QStringLiteral("project"))
-                          && key.toLongLong() <= 0))
-        return QColor(171, 165, 191);
-
-    // Hash UTF-8 explicitly so labels stay stable across Qt versions and processes.
-    quint64 seed = 14695981039346656037ULL;
-    for (unsigned char byte : key.toUtf8())
-        seed = (seed ^ byte) * 1099511628211ULL;
-    const auto index = stableMix(seed);
-    if (palette == QStringLiteral("Mono"))
-        return QColor::fromHsv(0, 0, 170 + int(index % 54));
-
-    static const QHash<QString, QList<int>> hues{
-        {QStringLiteral("Lava"), {0, 20, 43, 332}},
-        {QStringLiteral("Ocean"), {167, 192, 217, 245}},
-        {QStringLiteral("Forest"), {73, 112, 147, 177}},
-        {QStringLiteral("Aurora"), {146, 185, 254, 293}},
-        {QStringLiteral("Sunset"), {12, 41, 311, 347}},
-    };
-    const auto band = hues.constFind(palette);
-    if (band == hues.constEnd())
-        return QColor::fromHsv(int(index % 360), 117, 246);
-    return QColor::fromHsv(band.value().at(index % band.value().size()), 156, 240);
+    // Folders, projects, tags and sources keep their hue role across palettes; see PaletteStore.
+    return PaletteStore::instance()->colour(property, key, palette);
 }
 
 void AtlasView::setDataPalette(const QString &palette)

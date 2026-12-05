@@ -1,5 +1,9 @@
 #include "atlas/atlasview.h"
 #include "platform/dailyhotkey.h"
+#include "viz/barsviz.h"
+#include "viz/palettestore.h"
+#include "viz/vizcanvas.h"
+#include "viz/vizstate.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QFont>
@@ -41,6 +45,7 @@ class RecordBackend final : public QObject
 public:
     RecordBackend(QString executable, QString database)
         : executable(std::move(executable)), database(std::move(database)) {
+        connect(PaletteStore::instance(), &PaletteStore::activeChanged, this, &RecordBackend::dataPaletteChanged);
         connect(&maintenanceTimer, &QTimer::timeout, this, &RecordBackend::maintain);
         maintenanceTimer.start(60000);
         QTimer::singleShot(0, this, &RecordBackend::maintain);
@@ -386,14 +391,11 @@ public:
         writeCanvasView();
     }
 
-    QString dataPalette() const { return currentPalette; }
+    // The active data palette lives in PaletteStore, which persists it and hot-reloads palettes/*.json.
+    QString dataPalette() const { return PaletteStore::instance()->effective(); }
 
     void setDataPalette(const QString &palette) {
-        if (palette == currentPalette)
-            return;
-        currentPalette = palette;
-        QSettings().setValue(QStringLiteral("CanvasShell/dataPalette"), palette);
-        emit dataPaletteChanged();
+        PaletteStore::instance()->setActive(palette);
     }
 
     Q_INVOKABLE void checkRecordEncryption() {
@@ -409,7 +411,7 @@ public:
 
     Q_INVOKABLE QColor tableColour(const QString &property, const QString &key,
                                    const QString &palette = {}) const {
-        return recordColour(property, key, palette.isEmpty() ? currentPalette : palette);
+        return recordColour(property, key, palette.isEmpty() ? dataPalette() : palette);
     }
 
     Q_INVOKABLE void table(const QVariantMap &request) {
@@ -562,8 +564,6 @@ signals:
     void queryFailed(const QString &message);
 
 private:
-    QString currentPalette = QSettings().value(QStringLiteral("CanvasShell/dataPalette"),
-                                                QStringLiteral("Default")).toString();
     void refreshView() {
         if (!pendingView.isEmpty() || viewWriter.state() != QProcess::NotRunning)
             return;
@@ -882,10 +882,19 @@ int main(int argc, char *argv[])
 
     RecordBackend backend(args.at(1), database);
     qmlRegisterType<AtlasView>("Corpusbrain", 1, 0, "AtlasView");
+    qmlRegisterUncreatableType<VizCanvas>("Corpusbrain", 1, 0, "VizCanvas", QStringLiteral("VizCanvas is a base class"));
+    qmlRegisterType<BarsViz>("Corpusbrain", 1, 0, "BarsViz");
+    qmlRegisterSingletonInstance("Corpusbrain", 1, 0, "Palettes", PaletteStore::instance());
+    qmlRegisterSingletonInstance("Corpusbrain", 1, 0, "VizState", VizState::instance());
+    qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), "Corpusbrain", 1, 0, "Tokens");
+    qmlRegisterType(QUrl(QStringLiteral("qrc:/viz/VizFrame.qml")), "Corpusbrain", 1, 0, "VizFrame");
+    qmlRegisterType(QUrl(QStringLiteral("qrc:/viz/MonoLabel.qml")), "Corpusbrain", 1, 0, "MonoLabel");
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
-    engine.load(QUrl(QStringLiteral("qrc:/DayRibbon.qml")));
+    engine.load(QUrl(qEnvironmentVariableIntValue("CORPUSBRAIN_VIZ_GALLERY") == 1
+                         ? QStringLiteral("qrc:/viz/VizGallery.qml")
+                         : QStringLiteral("qrc:/DayRibbon.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
     DailyHotkey hotkey;

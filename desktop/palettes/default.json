@@ -1,0 +1,31 @@
+{
+  "name": "Default",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#e9494f",
+    "#f2905f",
+    "#f4b434",
+    "#f7f13b",
+    "#88ddb8",
+    "#59cf6d",
+    "#31c4ba",
+    "#5199ec",
+    "#475ad1",
+    "#aa74e7",
+    "#f17eb8",
+    "#e25ae2"
+  ]
+}

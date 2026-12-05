@@ -1,0 +1,107 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import QtQuick.Window
+import Corpusbrain
+
+// Developer gallery: every viz with generated data, for checking states, palettes, keyboard and
+// export without a record. Launch with CORPUSBRAIN_VIZ_GALLERY=1.
+ApplicationWindow {
+    id: gallery
+    width: 1440
+    height: 900
+    visible: true
+    color: Tokens.ground
+    title: "corpusbrain viz gallery"
+
+    property var folders: [
+        { key: "folder:1", label: "Thesis", value: 412 },
+        { key: "folder:2", label: "Harbour sensor", value: 288 },
+        { key: "folder:3", label: "Tide logger", value: 166 },
+        { key: "folder:4", label: "Violin", value: 92, highlight: true },
+        { key: "folder:5", label: "Sourdough", value: 61 },
+        { key: "folder:6", label: "Running", value: 0 },
+    ]
+    property string state: "full"
+
+    header: Rectangle {
+        height: 48
+        color: Tokens.ground
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Tokens.hairline }
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 16
+            spacing: 16
+            MonoLabel { text: "Palette"; }
+            Repeater {
+                model: Palettes.names
+                delegate: MonoLabel {
+                    required property string modelData
+                    text: modelData
+                    color: Palettes.active === modelData ? Tokens.ink : Tokens.muted
+                    strong: Palettes.active === modelData
+                    MouseArea {
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: Palettes.preview = parent.modelData
+                        onExited: Palettes.preview = ""
+                        onClicked: Palettes.active = parent.modelData
+                    }
+                }
+            }
+            Item { Layout.fillWidth: true }
+            MonoLabel { text: VizState.filterSummary; color: Tokens.ink }
+            Repeater {
+                model: ["full", "empty", "loading", "error"]
+                delegate: MonoLabel {
+                    required property string modelData
+                    text: modelData
+                    color: gallery.state === modelData ? Tokens.ink : Tokens.muted
+                    MouseArea { anchors.fill: parent; onClicked: gallery.state = parent.modelData }
+                }
+            }
+            MonoLabel {
+                text: VizState.reducedMotion ? "Motion parked" : "Motion on"
+                color: Tokens.ink
+                MouseArea { anchors.fill: parent; onClicked: VizState.reducedMotion = !VizState.reducedMotion }
+            }
+        }
+    }
+
+    GridLayout {
+        anchors.fill: parent
+        anchors.margins: 24
+        columns: 3
+        columnSpacing: 24
+        rowSpacing: 24
+
+        GalleryCell {
+            title: "Bars"
+            VizFrame {
+                anchors.fill: parent
+                canvas: bars
+                railLabel: qsTr("Open Numbers")
+                BarsViz {
+                    id: bars
+                    objectName: "bars"
+                    anchors.fill: parent
+                    hueRole: "folder"
+                    rows: gallery.state === "full" ? gallery.folders : []
+                    emptyText: gallery.state === "error" ? qsTr("Could not read the record") : qsTr("No folders in this period")
+                }
+            }
+        }
+    }
+
+    component GalleryCell: Item {
+        property string title
+        default property alias content: body.data
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: 200
+        MonoLabel { id: heading; text: parent.title; color: Tokens.ink }
+        Rectangle { anchors.top: heading.bottom; anchors.topMargin: 6; width: parent.width; height: 1; color: Tokens.hairline }
+        Item { id: body; anchors.fill: parent; anchors.topMargin: 28 }
+    }
+}
