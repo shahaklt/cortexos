@@ -85,6 +85,25 @@ struct Cell {
     count: i64,
 }
 
+/// The global period, end exclusive, in unix seconds. Not part of a saved definition: the desktop
+/// sends whatever period is current, so a saved table always follows the period.
+fn period(arguments: &Value) -> SourceResult<(i64, i64)> {
+    match &arguments["period"] {
+        Value::Null => Ok((i64::MIN, i64::MAX)),
+        value => {
+            let from = value["from"].as_i64().ok_or("Expected period.from in unix seconds")?;
+            let to = value["to"].as_i64().ok_or("Expected period.to in unix seconds")?;
+            if to <= from {
+                return Err("The period is empty".into());
+            }
+            Ok((from, to))
+        }
+    }
+}
+
+const VISIBLE: &str = "visible AS (SELECT id, occurred_at, project_id, source, kind, tier FROM entries
+    WHERE tombstoned = 0 AND occurred_at >= ?2 AND occurred_at < ?3)";
+
 impl Record {
     pub fn table_action(&self, arguments: Value) -> SourceResult<Value> {
         match arguments["action"].as_str() {
@@ -131,11 +150,17 @@ impl Record {
                 })?;
                 let definition: Definition =
                     serde_json::from_str(&saved.ok_or("Saved table unavailable")?)?;
-                self.evaluate_table(&definition)
+                self.evaluate_table(&definition, period(&arguments)?)
             }
             Some("preview") | None => {
                 let definition = serde_json::from_value(arguments["definition"].clone())?;
-                self.evaluate_table(&definition)
+                self.evaluate_table(&definition, period(&arguments)?)
+            }
+            Some("entries") => {
+                let definition: Definition = serde_json::from_value(arguments["definition"].clone())?;
+                let x_key = arguments["x_key"].as_str().ok_or("Expected x_key")?;
+                let y_key = arguments["y_key"].as_str().ok_or("Expected y_key")?;
+                self.table_cell_entries(&definition, x_key, y_key, period(&arguments)?)
             }
             Some("save") => {
                 let definition: Definition =
@@ -164,7 +189,44 @@ impl Record {
         }
     }
 
-    fn evaluate_table(&self, definition: &Definition) -> SourceResult<Value> {
+    /// Entry ids behind one cell, newest first, capped at 500, for the detail drawer.
+    fn table_cell_entries(
+        &self,
+        definition: &Definition,
+        x_key: &str,
+        y_key: &str,
+        (from, to): (i64, i64),
+    ) -> SourceResult<Value> {
+        let x = definition.x.group_sql();
+        let y = definition.y.group_sql();
+        let filter = definition.filter.as_ref();
+        let (filter_groups, filter_clause) = match filter {
+            Some(filter) => (
+                format!(", f AS ({})", filter.property.group_sql()),
+                "AND (EXISTS (SELECT 1 FROM f WHERE f.id = e.id AND f.key = ?1)
+                 OR (?1 = '' AND NOT EXISTS (SELECT 1 FROM f WHERE f.id = e.id)))",
+            ),
+            None => (String::new(), "AND ?1 IS NULL"),
+        };
+        // An empty key is the "Unassigned" group, matching evaluate_table's coalesce.
+        let sql = format!(
+            "WITH {VISIBLE}, x AS ({x}), y AS ({y}) {filter_groups}
+             SELECT DISTINCT e.id FROM visible e LEFT JOIN x USING(id) LEFT JOIN y USING(id)
+             WHERE coalesce(x.key, '') = ?4 AND coalesce(y.key, '') = ?5 {filter_clause}
+             ORDER BY e.occurred_at DESC, e.id DESC LIMIT 501"
+        );
+        let mut ids = self.read(|db| {
+            let mut statement = db.prepare_cached(&sql)?;
+            statement
+                .query_map(params![filter.map(|f| &f.key), from, to, x_key, y_key], |row| row.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()
+        })?;
+        let truncated = ids.len() > 500;
+        ids.truncate(500);
+        Ok(json!({"ids": ids, "truncated": truncated}))
+    }
+
+    fn evaluate_table(&self, definition: &Definition, (from, to): (i64, i64)) -> SourceResult<Value> {
         let x = definition.x.group_sql();
         let y = definition.y.group_sql();
         let filter = definition.filter.as_ref();
@@ -177,7 +239,7 @@ impl Record {
             None => (String::new(), "WHERE ?1 IS NULL"),
         };
         let sql = format!(
-            "WITH visible AS (SELECT id, occurred_at, project_id, source, kind, tier FROM entries WHERE tombstoned = 0),
+            "WITH {VISIBLE},
                   x AS ({x}), y AS ({y}) {filter_groups}
              SELECT coalesce(x.key, ''), coalesce(x.label, 'Unassigned'),
                     coalesce(y.key, ''), coalesce(y.label, 'Unassigned'), count(DISTINCT e.id)
@@ -189,7 +251,7 @@ impl Record {
         let mut cells = self.read(|db| {
             let mut statement = db.prepare_cached(&sql)?;
             statement
-                .query_map([filter.map(|f| &f.key)], |row| {
+                .query_map(params![filter.map(|f| &f.key), from, to], |row| {
                     Ok(Cell {
                         x_key: row.get(0)?,
                         x_label: row.get(1)?,
@@ -203,5 +265,56 @@ impl Record {
         let truncated = cells.len() > 5000;
         cells.truncate(5000);
         Ok(json!({"definition": definition, "cells": cells, "truncated": truncated}))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::Connection;
+    use sha2::Digest;
+
+    fn insert(connection: &Connection, source: &str, time: i64, body: &str) {
+        connection
+            .execute(
+                "INSERT INTO entries(source, source_ref, kind, tier, occurred_at, content, content_hash)
+                 VALUES (?1, ?2, 'note', 1, ?3, ?4, ?5)",
+                params![source, body, time, body.as_bytes(), sha2::Sha256::digest(body).to_vec()],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn tables_follow_the_period_and_open_cells() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("record.db");
+        let record = Record::open(&path).unwrap();
+        let connection = Connection::open(&path).unwrap();
+        insert(&connection, "notes", 1_000, "early");
+        insert(&connection, "notes", 2_000, "inside one");
+        insert(&connection, "shell", 2_100, "inside two");
+        insert(&connection, "notes", 9_000, "late");
+        let definition = json!({"x": "source", "y": "tier", "chart": "grid"});
+
+        let all = record.table_action(json!({"action": "preview", "definition": definition})).unwrap();
+        let total: i64 = all["cells"].as_array().unwrap().iter().map(|c| c["count"].as_i64().unwrap()).sum();
+        assert_eq!(total, 4);
+
+        let period = json!({"from": 1_500, "to": 3_000});
+        let inside = record
+            .table_action(json!({"action": "preview", "definition": definition, "period": period}))
+            .unwrap();
+        let notes = inside["cells"].as_array().unwrap().iter().find(|c| c["x_key"] == "notes").unwrap();
+        assert_eq!(notes["count"], 1);
+
+        let cell = record
+            .table_action(json!({"action": "entries", "definition": definition, "period": period,
+                                 "x_key": "notes", "y_key": "1"}))
+            .unwrap();
+        assert_eq!(cell["ids"].as_array().unwrap().len(), 1);
+
+        assert!(record
+            .table_action(json!({"action": "preview", "definition": definition, "period": {"from": 5, "to": 5}}))
+            .is_err());
     }
 }

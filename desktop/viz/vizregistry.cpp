@@ -10,6 +10,8 @@
 #include "sparklineviz.h"
 #include "dayribbonviz.h"
 #include "spinerungsviz.h"
+#include "tableviz.h"
+#include "foldertreeviz.h"
 #include "vizcanvas.h"
 #include "vizstate.h"
 
@@ -29,6 +31,8 @@ void registerVizTypes()
     qmlRegisterType<SparklineViz>(module, 1, 0, "SparklineViz");
     qmlRegisterType<DayRibbonViz>(module, 1, 0, "DayRibbonViz");
     qmlRegisterType<SpineRungsViz>(module, 1, 0, "SpineRungsViz");
+    qmlRegisterType<TableViz>(module, 1, 0, "TableViz");
+    qmlRegisterType<FolderTreeViz>(module, 1, 0, "FolderTreeViz");
     qmlRegisterSingletonInstance(module, 1, 0, "Palettes", PaletteStore::instance());
     qmlRegisterSingletonInstance(module, 1, 0, "VizState", VizState::instance());
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), module, 1, 0, "Tokens");
