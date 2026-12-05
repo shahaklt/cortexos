@@ -230,3 +230,10 @@ BEGIN
     INSERT INTO entry_promotions(entry_id) VALUES(NEW.id)
     ON CONFLICT(entry_id) DO UPDATE SET promoted_at = excluded.promoted_at;
 END;
+-- OpenTimestamps checkpoints: the record's 32-byte digest and its .ots proof (pending, then upgraded).
+CREATE TABLE IF NOT EXISTS checkpoints (
+    id INTEGER PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    digest BLOB NOT NULL CHECK(length(digest) = 32),
+    proof BLOB NOT NULL
+);

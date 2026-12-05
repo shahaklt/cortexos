@@ -1,6 +1,7 @@
 mod agent_actions;
 pub mod ai_chats;
 pub mod region_blur;
+pub mod opentimestamps;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;
