@@ -269,9 +269,78 @@ pub(crate) fn parse_codex(contents: &str) -> Option<Session> {
     (!session.id.is_empty() && (!session.turns.is_empty() || !session.tools.is_empty())).then_some(session)
 }
 
+/// Readable text from a protobuf message without its schema: walk the wire format, descend into
+/// length-delimited fields that themselves parse as messages, and keep the rest that are valid,
+/// mostly printable UTF-8 with at least three words or twenty characters (identifiers and enum
+/// names are dropped). None when the bytes are not protobuf at all, for example encrypted.
+pub(crate) fn protobuf_text(bytes: &[u8]) -> Option<Vec<String>> {
+    fn varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
+        let mut value = 0u64;
+        for shift in (0..64).step_by(7) {
+            let byte = *bytes.get(*at)?;
+            *at += 1;
+            value |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+    fn message(bytes: &[u8], depth: usize, out: &mut Vec<String>) -> bool {
+        if depth > 32 || bytes.is_empty() {
+            return false;
+        }
+        let mut found = Vec::new();
+        let mut at = 0;
+        while at < bytes.len() {
+            let Some(key) = varint(bytes, &mut at) else { return false };
+            let (field, wire) = (key >> 3, key & 7);
+            if field == 0 {
+                return false;
+            }
+            match wire {
+                0 => {
+                    if varint(bytes, &mut at).is_none() {
+                        return false;
+                    }
+                }
+                1 => at += 8,
+                5 => at += 4,
+                2 => {
+                    let Some(length) = varint(bytes, &mut at) else { return false };
+                    let Some(end) = at.checked_add(length as usize).filter(|end| *end <= bytes.len()) else { return false };
+                    let slice = &bytes[at..end];
+                    let mut nested = Vec::new();
+                    if !message(slice, depth + 1, &mut nested) {
+                        if let Ok(text) = std::str::from_utf8(slice) {
+                            let printable = text.chars().filter(|c| !c.is_control() || c.is_whitespace()).count();
+                            let readable = printable * 10 >= text.chars().count() * 9;
+                            if readable && (text.split_whitespace().count() >= 3 || text.chars().count() >= 20)
+                                && !text.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+                            {
+                                nested.push(text.trim().to_owned());
+                            }
+                        }
+                    }
+                    found.extend(nested);
+                    at = end;
+                }
+                _ => return false,
+            }
+            if at > bytes.len() {
+                return false;
+            }
+        }
+        out.extend(found);
+        true
+    }
+    let mut out = Vec::new();
+    message(bytes, 0, &mut out).then_some(out)
+}
+
 /// Antigravity keeps each conversation's artifacts as Markdown in brain/<conversation id>/
-/// (task.md, implementation_plan.md, walkthrough.md, ...). Its conversation transcripts are
-/// binary protobuf and are not read.
+/// (task.md, implementation_plan.md, walkthrough.md, ...); its transcripts are protobuf in
+/// conversations/<id>.pb, read schema-free by protobuf_text and joined to the same session.
 pub(crate) fn parse_antigravity(directory: &Path) -> SourceResult<Option<Session>> {
     let id = directory.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let mut artifacts: Vec<(String, String, i64)> = Vec::new();
@@ -287,6 +356,19 @@ pub(crate) fn parse_antigravity(directory: &Path) -> SourceResult<Option<Session
             .unwrap_or(0);
         let name = path.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
         artifacts.push((name, std::fs::read_to_string(&path)?, modified));
+    }
+    // The conversation itself, when its transcript sits beside the brain folder and is readable.
+    let transcript = directory
+        .parent()
+        .and_then(Path::parent)
+        .map(|root| root.join("conversations").join(format!("{id}.pb")))
+        .and_then(|file| std::fs::read(file).ok())
+        .and_then(|bytes| protobuf_text(&bytes));
+    if let Some(texts) = &transcript {
+        let at = artifacts.first().map_or(0, |(_, _, at)| *at);
+        for text in texts {
+            artifacts.push((String::from("conversation"), text.clone(), at));
+        }
     }
     if id.is_empty() || artifacts.is_empty() {
         return Ok(None);
@@ -351,6 +433,39 @@ impl Record {
         let mut report = ImportReport::default();
         if self.source_paused("ai-chat")? {
             return Ok(report);
+        }
+        // Antigravity transcripts without a brain folder of their own.
+        if agent == Agent::Antigravity {
+            let conversations = root.parent().map(|parent| parent.join("conversations"));
+            if let Some(Ok(items)) = conversations.as_ref().map(std::fs::read_dir) {
+                for item in items.flatten() {
+                    let file = item.path();
+                    let Some(id) = file.file_stem().map(|stem| stem.to_string_lossy().into_owned()) else { continue };
+                    if file.extension().and_then(|ext| ext.to_str()) != Some("pb") || root.join(&id).is_dir() {
+                        continue;
+                    }
+                    report.files += 1;
+                    let texts = std::fs::read(&file).ok().and_then(|bytes| protobuf_text(&bytes)).unwrap_or_default();
+                    if texts.is_empty() {
+                        // Encrypted or not protobuf: nothing readable to keep.
+                        report.skipped += 1;
+                        continue;
+                    }
+                    let at = std::fs::metadata(&file)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                        .map_or(0, |age| age.as_secs() as i64);
+                    let session = Session {
+                        title: texts.first().map(|text| clip(text.lines().next().unwrap_or_default(), 80)).unwrap_or_default(),
+                        turns: texts.into_iter().map(|text| (Agent::Antigravity.speaker().to_owned(), text, at)).collect(),
+                        started_at: at,
+                        id,
+                        ..Session::default()
+                    };
+                    self.import_session(agent, &session, &mut report)?;
+                }
+            }
         }
         for path in session_files(agent, &root)? {
             report.files += 1;
@@ -493,6 +608,61 @@ mod tests {
 {"timestamp":"2026-12-05T11:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"f1","output":{"content":"housing.step"}}}
 {"timestamp":"2026-12-05T11:00:05Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The O-ring is undersized."}]}}
 "#;
+
+    fn field(number: u64, payload: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut key = (number << 3) | 2;
+        loop {
+            let byte = (key & 0x7f) as u8;
+            key >>= 7;
+            if key == 0 { out.push(byte); break; }
+            out.push(byte | 0x80);
+        }
+        let mut length = payload.len() as u64;
+        loop {
+            let byte = (length & 0x7f) as u8;
+            length >>= 7;
+            if length == 0 { out.push(byte); break; }
+            out.push(byte | 0x80);
+        }
+        out.extend_from_slice(payload);
+        out
+    }
+
+    #[test]
+    fn antigravity_protobuf_transcripts_are_read_without_a_schema() {
+        let turn = |text: &str| field(2, &[field(1, b"0f8fad5b-d9cb-469f-a165-70867728950e"), field(3, text.as_bytes())].concat());
+        let conversation = [
+            field(1, b"0f8fad5b-d9cb-469f-a165-70867728950e"),
+            turn("Plan the harbour sensor dashboard layout"),
+            turn("I will add a tide chart and a calibration panel."),
+            vec![0x18, 0x05], // a plain varint field
+        ]
+        .concat();
+        let texts = protobuf_text(&conversation).unwrap();
+        assert_eq!(texts, vec!["Plan the harbour sensor dashboard layout", "I will add a tide chart and a calibration panel."]);
+        assert!(protobuf_text(&[0xff, 0xff, 0xff, 0x01, 0x02]).is_none(), "random bytes are not protobuf");
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("antigravity");
+        std::fs::create_dir_all(root.join("brain").join("c1")).unwrap();
+        std::fs::create_dir_all(root.join("conversations")).unwrap();
+        std::fs::write(root.join("brain").join("c1").join("task.md"), "# Dashboard\n\n- tide chart").unwrap();
+        std::fs::write(root.join("conversations").join("c1.pb"), &conversation).unwrap();
+        std::fs::write(root.join("conversations").join("c2.pb"), &conversation).unwrap();
+        std::fs::write(root.join("conversations").join("c3.pb"), [0xffu8, 0xfe, 0x00, 0x99]).unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let report = record.import_ai_chats(Agent::Antigravity, Some(&root.join("brain"))).unwrap();
+        assert_eq!((report.sessions_new, report.skipped), (2, 1));
+        let contents: Vec<String> = record
+            .read(|db| {
+                let mut query = db.prepare("SELECT CAST(content AS TEXT) FROM entries WHERE source = 'ai-chat' ORDER BY source_ref")?;
+                query.query_map([], |row| row.get(0))?.collect()
+            })
+            .unwrap();
+        assert!(contents[0].contains("tide chart") && contents[0].contains("calibration panel"), "{}", contents[0]);
+        assert!(contents[1].contains("Plan the harbour sensor dashboard layout"));
+    }
 
     #[test]
     fn timestamps_parse_with_fraction_and_offset() {
