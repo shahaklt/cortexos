@@ -19,6 +19,8 @@
 #include <QProcess>
 #include <QTemporaryDir>
 #include <QQmlApplicationEngine>
+#include <QQuickStyle>
+#include <QQuickWindow>
 #include <QQmlContext>
 #include <QVariant>
 #include <QTimer>
@@ -397,14 +399,11 @@ public:
     }
 
     Q_INVOKABLE void checkRecordEncryption() {
-#ifdef Q_OS_LINUX
+        // The backend probes LUKS, BitLocker or FileVault and the OS indexer for this platform.
         canvasQuery(encryptionProcess, {"--record-encryption"},
                     [this](const QJsonDocument &document) {
                         emit recordProtectionReady(document.object().toVariantMap());
                     }, [this](const QString &) { emit recordProtectionReady({{QStringLiteral("status"), QStringLiteral("unknown")}}); });
-#else
-        emit recordProtectionReady({{QStringLiteral("status"), QStringLiteral("unknown")}});
-#endif
     }
 
     Q_INVOKABLE QColor tableColour(const QString &property, const QString &key,
@@ -828,6 +827,10 @@ int main(int argc, char *argv[])
     }
 
     QtWebEngineQuick::initialize();
+    // The shell customises control backgrounds, which the native Windows and macOS styles
+    // refuse. Use Basic everywhere unless the user picked a style explicitly.
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
+        QQuickStyle::setStyle(QStringLiteral("Basic"));
     QGuiApplication app(argc, argv);
     app.setDesktopFileName("corpusbrain");
     app.setOrganizationName("corpusbrain");
@@ -894,6 +897,25 @@ int main(int argc, char *argv[])
                          : QStringLiteral("qrc:/DayRibbon.qml")));
     if (engine.rootObjects().isEmpty())
         return 1;
+    // Developer benchmark: orbit the brain continuously and log frames per second.
+    QTimer benchOrbit;
+    QTimer benchReport;
+    int benchFrames = 0;
+    if (qEnvironmentVariableIntValue("CORPUSBRAIN_BENCH") == 1) {
+        if (auto *root = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
+            QObject::connect(root, &QQuickWindow::frameSwapped, &app, [&benchFrames] { ++benchFrames; });
+            QObject::connect(&benchOrbit, &QTimer::timeout, &app, [root] {
+                if (auto *atlas = root->findChild<AtlasView *>())
+                    atlas->orbit(1.5, 0);
+            });
+            QObject::connect(&benchReport, &QTimer::timeout, &app, [&benchFrames] {
+                qWarning().noquote() << "BENCH fps" << benchFrames;
+                benchFrames = 0;
+            });
+            benchOrbit.start(8);
+            benchReport.start(1000);
+        }
+    }
     DailyHotkey hotkey;
 #ifdef Q_OS_LINUX
     PortalHotkey portalHotkey;

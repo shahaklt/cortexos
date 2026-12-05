@@ -205,7 +205,6 @@ Item {
         visible: !surface.treeVisible
         id: canvas
         dataPalette: recordBackend.dataPalette
-        activeFocusOnTab: true
         onActiveFocusChanged: {
             if (!activeFocus)
                 surface.orbitHeld = false
@@ -217,6 +216,7 @@ Item {
         }
         Keys.onEscapePressed: event => {
             canvas.selected = 0
+            VizState.clearSelection()
             recordBackend.patchCanvasView({ filter: null })
             event.accepted = true
         }
@@ -333,13 +333,29 @@ Item {
             }
         }
 
+        // Anatomy and record points on the GPU, under the atlas's own pointer handlers.
+        BrainMeshViz {
+            anchors.fill: parent
+            atlas: canvas
+        }
+        BrainPointsViz {
+            id: brainPoints
+            anchors.fill: parent
+            atlas: canvas
+            matches: canvas.filterActive && surface.recordFilter ? surface.recordFilter.entry_ids : []
+        }
+
         HoverHandler {
             id: pointer
             onHoveredChanged: {
-                if (!hovered)
+                if (!hovered) {
                     surface.clearPreview()
+                    brainPoints.hoverAt(-1, -1)
+                }
             }
             onPointChanged: {
+                if (hovered)
+                    brainPoints.hoverAt(point.position.x, point.position.y)
                 if (!hovered || canvas.selected)
                     return
                 const id = canvas.pointAt(point.position.x, point.position.y)

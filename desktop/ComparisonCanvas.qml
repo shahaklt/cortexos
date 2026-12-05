@@ -47,6 +47,17 @@ Item {
             filterActive: comparison.activeGroup !== null
             filterIds: comparison.activeGroup?.ids || []
 
+            // Both sides share the global period and selection; anatomy and points draw on the GPU.
+            BrainMeshViz {
+                anchors.fill: parent
+                atlas: canvas
+            }
+            BrainPointsViz {
+                anchors.fill: parent
+                atlas: canvas
+                matches: comparison.activeGroup?.ids || []
+            }
+
             DragHandler {
                 target: null
                 acceptedButtons: Qt.LeftButton

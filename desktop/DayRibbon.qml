@@ -32,6 +32,7 @@ ApplicationWindow {
     property string captureNotice: ""
     property string encryptionStatus: ""
     property bool gnomeIndexerMarker: false
+    property string recordPlatform: ""
     property var balooExcluded: null
     readonly property string encryptionLabel: {
         switch (encryptionStatus) {
@@ -434,12 +435,24 @@ ApplicationWindow {
             }
             Label {
                 Layout.fillWidth: true
+                visible: window.recordPlatform === "windows" || window.recordPlatform === "macos"
+                text: window.recordPlatform === "windows"
+                      ? (window.gnomeIndexerMarker ? qsTr("Excluded from Windows Search")
+                                                   : qsTr("Not yet excluded from Windows Search"))
+                      : (window.gnomeIndexerMarker ? qsTr("Excluded from Spotlight")
+                                                   : qsTr("Spotlight exclusion marker missing"))
+                wrapMode: Text.WordWrap
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: window.recordPlatform === "linux"
                 text: window.gnomeIndexerMarker ? qsTr("GNOME search exclusion marker present")
                                                  : qsTr("GNOME search exclusion marker missing")
                 wrapMode: Text.WordWrap
             }
             Label {
                 Layout.fillWidth: true
+                visible: window.recordPlatform === "linux"
                 text: window.balooExcluded === true ? qsTr("KDE file search exclusion configured")
                      : window.balooExcluded === false ? qsTr("KDE file search exclusion missing")
                      : qsTr("KDE file search configuration unavailable")
@@ -453,6 +466,7 @@ ApplicationWindow {
         function onRecordProtectionReady(report) {
             const status = report.status
             window.encryptionStatus = status
+            window.recordPlatform = report.platform || ""
             window.gnomeIndexerMarker = report.gnome_marker === true
             window.balooExcluded = report.baloo_excluded
             if (!recordBackend.isDemo && status !== "encrypted"

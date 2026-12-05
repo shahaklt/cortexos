@@ -32,9 +32,44 @@ class AtlasView : public QQuickPaintedItem
     Q_PROPERTY(int quality WRITE setQuality)
     Q_PROPERTY(QString labels WRITE setLabels)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
+    // False when a BrainPointsViz draws the record points on the GPU; the atlas keeps the mesh.
+    Q_PROPERTY(bool drawPoints READ drawPoints WRITE setDrawPoints NOTIFY viewChanged)
+    // False when a BrainMeshViz draws the anatomy vertices on the GPU.
+    Q_PROPERTY(bool drawMesh READ drawMesh WRITE setDrawMesh NOTIFY viewChanged)
 
 public:
+    struct GpuPoint {
+        qint64 id;
+        QVector3D position;
+        QColor colour;
+        float radius;
+        bool reviewPending;
+        bool visible;
+        qint64 folder;
+        bool unfiled;
+        qint64 time;
+    };
+
     explicit AtlasView(QQuickItem *parent = nullptr);
+    struct MeshState {
+        bool visible = false;
+        int lod = 3;
+        float bodyOpacity = 0;
+        float spineOpacity = 1;
+        bool neuronMode = false;
+        float brightness = 1;
+    };
+    bool drawMesh() const { return meshDrawn; }
+    void setDrawMesh(bool enabled);
+    QVector<QVector3D> meshVertices(const QString &group) const;
+    MeshState meshState() const;
+    bool drawPoints() const { return pointsDrawn; }
+    void setDrawPoints(bool enabled);
+    // World -> item pixels, for the GPU point layer.
+    QMatrix4x4 pointMatrix() const;
+    QVector<GpuPoint> gpuPoints() const;
+    bool filingInProgress() const;
+    bool inNeuronMode() const { return neuronMode; }
     bool brainFocused() const { return focused; }
     void setBrainFocused(bool enabled);
     void setDataPalette(const QString &palette);
@@ -69,12 +104,18 @@ public:
     Q_INVOKABLE void pan(qreal horizontal, qreal vertical);
 
 signals:
+    void viewChanged();
+    void atlasLoaded();
+    void pointsChanged();
     void errorChanged();
     void brainFocusedChanged();
     void selectedChanged();
     void neuronsChanged();
 
 private:
+    void refresh();
+    bool pointsDrawn = true;
+    bool meshDrawn = true;
     struct RecordPoint {
         qint64 id;
         QVector3D position;
@@ -84,6 +125,7 @@ private:
         bool unfiled;
         qint64 folder;
         QString folderName;
+        qint64 time = 0;
     };
 
     bool pointVisible(const RecordPoint &point) const;

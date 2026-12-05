@@ -15,6 +15,9 @@
 #include "navigatorviz.h"
 #include "reviewlistviz.h"
 #include "versionstripviz.h"
+#include "sphereviz.h"
+#include "brainpointsviz.h"
+#include "brainmeshviz.h"
 #include "vizcanvas.h"
 #include "vizstate.h"
 
@@ -39,6 +42,9 @@ void registerVizTypes()
     qmlRegisterType<NavigatorViz>(module, 1, 0, "NavigatorViz");
     qmlRegisterType<ReviewListViz>(module, 1, 0, "ReviewListViz");
     qmlRegisterType<VersionStripViz>(module, 1, 0, "VersionStripViz");
+    qmlRegisterType<SphereViz>(module, 1, 0, "SphereViz");
+    qmlRegisterType<BrainPointsViz>(module, 1, 0, "BrainPointsViz");
+    qmlRegisterType<BrainMeshViz>(module, 1, 0, "BrainMeshViz");
     qmlRegisterSingletonInstance(module, 1, 0, "Palettes", PaletteStore::instance());
     qmlRegisterSingletonInstance(module, 1, 0, "VizState", VizState::instance());
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), module, 1, 0, "Tokens");

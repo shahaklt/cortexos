@@ -16,7 +16,7 @@ VizState::VizState(QObject *parent)
 {
     QSettings settings;
     motionReduced = settings.value(QStringLiteral("Viz/reducedMotion"), false).toBool();
-    setPeriodPreset(settings.value(QStringLiteral("Viz/periodPreset"), QStringLiteral("week")).toString());
+    setPeriodPreset(settings.value(QStringLiteral("Viz/periodPreset"), QStringLiteral("all")).toString());
 }
 
 QString VizState::periodLabel() const
