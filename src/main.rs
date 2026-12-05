@@ -142,6 +142,59 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--imap-config" || query == "--imap-consent" || query == "--imap-sync" {
+            // --imap-config HOST[:PORT] USER [FOLDER]  |  --imap-consent on|off  |  --imap-sync
+            // The password comes from CORPUSBRAIN_IMAP_PASSWORD and is never stored.
+            let values: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let output = match (query.to_str().unwrap_or_default(), values.as_slice()) {
+                ("--imap-config", [host, user]) | ("--imap-config", [host, user, _]) => {
+                    record.configure_imap(host, user, values.get(2).map_or("Sent", String::as_str), None).map_err(std::io::Error::other)?;
+                    serde_json::json!({"configured": host})
+                }
+                ("--imap-consent", [state]) if state == "on" || state == "off" => {
+                    record.configure_imap("", "", "", Some(state == "on")).map_err(std::io::Error::other)?;
+                    serde_json::json!({"consent": state == "on"})
+                }
+                ("--imap-sync", []) => {
+                    let password = std::env::var("CORPUSBRAIN_IMAP_PASSWORD").map_err(|_| "Set CORPUSBRAIN_IMAP_PASSWORD for this run")?;
+                    serde_json::to_value(record.imap_sync(&password).map_err(std::io::Error::other)?)?
+                }
+                _ => return Err("Expected --imap-config HOST USER [FOLDER], --imap-consent on|off or --imap-sync".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
+        if query == "--import-notifications" {
+            // --import-notifications [DATABASE]: Windows toasts (app and title only, T2).
+            let database = arguments.next().map(PathBuf::from);
+            let report = record.import_notifications(database.as_deref()).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&report)?);
+            return Ok(());
+        }
+        if query == "--import-email" || query == "--import-calendar" || query == "--import-voice-memos" {
+            // --import-email [--me ADDRESS]... PATH...   --import-calendar PATH...   --import-voice-memos PATH...
+            let mut me = Vec::new();
+            let mut paths = Vec::new();
+            let mut rest = arguments.map(|arg| arg.to_string_lossy().into_owned());
+            while let Some(argument) = rest.next() {
+                if argument == "--me" {
+                    me.push(rest.next().ok_or("Expected an address after --me")?);
+                } else {
+                    paths.push(PathBuf::from(argument));
+                }
+            }
+            if paths.is_empty() {
+                return Err("Expected one or more files or folders".into());
+            }
+            let report = match query.to_str() {
+                Some("--import-email") => record.import_email(&paths, &me),
+                Some("--import-calendar") => record.import_calendar(&paths),
+                _ => record.import_voice_memos(&paths),
+            }
+            .map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&report)?);
+            return Ok(());
+        }
         if query == "--import-documents" {
             let paths: Vec<PathBuf> = arguments.map(PathBuf::from).collect();
             if paths.is_empty() {

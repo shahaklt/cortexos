@@ -20,6 +20,7 @@
 #include <QTemporaryDir>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
+#include <QRegularExpression>
 #include <QQuickWindow>
 #include <QQmlContext>
 #include <QVariant>
@@ -356,6 +357,34 @@ public:
     Q_INVOKABLE void files(const QString &query) {
         canvasQuery(filesProcess, {QStringLiteral("--files"), query},
                     [this](const QJsonDocument &document) { emit filesReady(document.toVariant()); },
+                    [this](const QString &reason) { emit filesFailed(reason); });
+    }
+
+    // Mail (.eml/.mbox, with the user's own addresses), calendars (.ics) or voice memos.
+    Q_INVOKABLE void importSource(const QString &kind, const QList<QUrl> &urls, const QString &addresses) {
+        if (importProcess.state() != QProcess::NotRunning || urls.isEmpty())
+            return;
+        const QHash<QString, QString> commands{{QStringLiteral("email"), QStringLiteral("--import-email")},
+                                               {QStringLiteral("calendar"), QStringLiteral("--import-calendar")},
+                                               {QStringLiteral("voice"), QStringLiteral("--import-voice-memos")}};
+        if (!commands.contains(kind))
+            return;
+        QStringList arguments{commands.value(kind)};
+        if (kind == QStringLiteral("email")) {
+            for (const auto &address : addresses.split(QRegularExpression(QStringLiteral("[,\\s]+")), Qt::SkipEmptyParts))
+                arguments << QStringLiteral("--me") << address;
+        }
+        for (const auto &url : urls)
+            arguments.append(url.toLocalFile());
+        canvasQuery(importProcess, arguments,
+                    [this](const QJsonDocument &document) {
+                        const auto report = document.object();
+                        emit filesImported(QVariantMap{{QStringLiteral("imported"), report.value(QStringLiteral("authored")).toInt()
+                                                            + report.value(QStringLiteral("context")).toInt()},
+                                                       {QStringLiteral("updated"), 0}, {QStringLiteral("unchanged"), 0},
+                                                       {QStringLiteral("skipped"), QVariantList()}});
+                        loadBrainPoints();
+                    },
                     [this](const QString &reason) { emit filesFailed(reason); });
     }
 

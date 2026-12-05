@@ -15,6 +15,8 @@ url = "2"
 getrandom = "0.4"
 png = "0.17"
 ureq = { version = "2", default-features = false, features = ["tls"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 
 arboard = { version = "3", default-features = false }
 
