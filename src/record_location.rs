@@ -15,7 +15,7 @@ pub fn default_record_path() -> io::Result<PathBuf> {
     let base = platform_data_root()?;
     check_sync_location(&base)?;
     fs::create_dir_all(&base)?;
-    let base = base.canonicalize()?;
+    let base = strip_verbatim(base.canonicalize()?);
     check_sync_location(&base)?;
     let directory = base.join("corpusbrain");
 
@@ -37,7 +37,7 @@ pub fn default_record_path() -> io::Result<PathBuf> {
     }
 
     check_record_member(&directory, true)?;
-    let handle = fs::File::open(&directory)?;
+    let handle = open_directory(&directory)?;
     if !handle.metadata()?.is_dir() {
         return Err(io::Error::other("Managed record path is not a directory"));
     }
@@ -55,6 +55,40 @@ pub fn default_record_path() -> io::Result<PathBuf> {
 
     apply_os_indexer_exclusions(&directory)?;
     Ok(directory.join("record.db"))
+}
+
+/// `canonicalize` on Windows returns `\\?\C:\...`; Qt, SQLite URIs and shell tools expect the
+/// plain drive form, so drop the verbatim prefix for ordinary drive paths (UNC paths keep it).
+fn strip_verbatim(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(text) = path.to_str() {
+            if let Some(rest) = text.strip_prefix(r"\\?\") {
+                if rest.as_bytes().get(1) == Some(&b':') {
+                    return PathBuf::from(rest);
+                }
+            }
+        }
+    }
+    path
+}
+
+/// Open a directory handle. Windows refuses `File::open` on a directory unless the handle is
+/// requested with backup semantics, so without this the managed record could never be opened.
+fn open_directory(directory: &Path) -> io::Result<fs::File> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+        fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+            .open(directory)
+    }
+    #[cfg(not(windows))]
+    {
+        fs::File::open(directory)
+    }
 }
 
 fn platform_data_root() -> io::Result<PathBuf> {
