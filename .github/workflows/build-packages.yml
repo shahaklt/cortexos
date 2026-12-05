@@ -2,12 +2,17 @@ name: Build and package
 
 on:
   workflow_dispatch:
+    inputs:
+      windows_only:
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
 
 jobs:
   linux:
+    if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +46,7 @@ jobs:
           path: dist/linux/corpusbrain.deb
 
   macos:
+    if: ${{ !inputs.windows_only }}
     runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
@@ -71,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
       - uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.1'
