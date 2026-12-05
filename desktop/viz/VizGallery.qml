@@ -88,10 +88,41 @@ ApplicationWindow {
                     anchors.fill: parent
                     hueRole: "folder"
                     rows: gallery.state === "full" ? gallery.folders : []
-                    emptyText: gallery.state === "error" ? qsTr("Could not read the record") : qsTr("No folders in this period")
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("Could not read the record") : ""
+                    emptyText: qsTr("No folders in this period")
                 }
             }
         }
+
+        GalleryCell {
+            title: "Run grid"
+            VizFrame {
+                anchors.fill: parent
+                canvas: runGrid
+                railLabel: qsTr("Open Review")
+                RunGridViz {
+                    id: runGrid
+                    width: parent.width
+                    height: implicitGridHeight
+                    hueRole: "mint"
+                    cells: gallery.state === "full" ? gallery.runCells : []
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("Could not read the run") : ""
+                }
+                plotArea: Qt.rect(0, 0, width, Math.max(40, runGrid.height))
+            }
+        }
+    }
+
+    // Run grid: 120 rows of a tagging batch, a third accepted, a few highlighted.
+    property var runCells: {
+        const cells = []
+        for (let i = 0; i < 120; ++i) {
+            const state = i % 17 === 3 ? "highlight" : i % 3 === 0 ? "normal" : "idle"
+            cells.push({ key: "entry:" + (1000 + i), state: state, label: "Entry " + (1000 + i) + " · " + state })
+        }
+        return cells
     }
 
     component GalleryCell: Item {

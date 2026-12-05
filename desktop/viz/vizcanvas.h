@@ -23,8 +23,12 @@ class VizCanvas : public QQuickRhiItem
 {
     Q_OBJECT
     Q_PROPERTY(QString hueRole READ hueRole WRITE setHueRole NOTIFY hueRoleChanged)
+    // status: "loading", "error", "empty" or "ready". The data owner sets busy and error; the
+    // viz itself decides between empty and ready from its data.
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(QString message READ message NOTIFY statusChanged)
+    Q_PROPERTY(bool busy READ busy WRITE setBusy NOTIFY statusChanged)
+    Q_PROPERTY(QString error READ error WRITE setError NOTIFY statusChanged)
     Q_PROPERTY(QVariantList labels READ labels NOTIFY labelsChanged)
     Q_PROPERTY(int hoveredMark READ hoveredMark NOTIFY hoverChanged)
     Q_PROPERTY(QString hoveredKey READ hoveredKey NOTIFY hoverChanged)
@@ -73,8 +77,12 @@ public:
 
     QString hueRole() const { return role; }
     void setHueRole(const QString &value);
-    QString status() const { return currentStatus; }
-    QString message() const { return currentMessage; }
+    QString status() const;
+    QString message() const;
+    bool busy() const { return loading; }
+    void setBusy(bool value);
+    QString error() const { return failure; }
+    void setError(const QString &value);
     QVariantList labels() const { return currentLabels; }
     int hoveredMark() const { return hovered; }
     QString hoveredKey() const;
@@ -167,6 +175,8 @@ private:
     QString rail;
     QString currentStatus = QStringLiteral("loading");
     QString currentMessage;
+    QString failure;
+    bool loading = false;
     QPointF hoverAt;
     QPointF pressAt;
     int hovered = -1;

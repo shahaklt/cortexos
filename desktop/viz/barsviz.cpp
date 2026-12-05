@@ -7,7 +7,6 @@
 void BarsViz::setRows(const QVariantList &rows)
 {
     data = rows;
-    setStatus(QStringLiteral("loading"));
     emit rowsChanged();
     invalidate();
 }

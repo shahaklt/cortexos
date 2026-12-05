@@ -384,6 +384,36 @@ bool VizCanvas::motionReduced() const
     return VizState::instance()->reducedMotion();
 }
 
+QString VizCanvas::status() const
+{
+    if (!failure.isEmpty())
+        return QStringLiteral("error");
+    return loading ? QStringLiteral("loading") : currentStatus;
+}
+
+QString VizCanvas::message() const
+{
+    if (!failure.isEmpty())
+        return failure;
+    return loading ? tr("Loading") : currentMessage;
+}
+
+void VizCanvas::setBusy(bool value)
+{
+    if (value == loading)
+        return;
+    loading = value;
+    emit statusChanged();
+}
+
+void VizCanvas::setError(const QString &value)
+{
+    if (value == failure)
+        return;
+    failure = value;
+    emit statusChanged();
+}
+
 void VizCanvas::setStatus(const QString &status, const QString &text)
 {
     if (status == currentStatus && text == currentMessage)

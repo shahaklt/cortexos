@@ -44,9 +44,7 @@ Item {
         width: Math.max(0, frame.plotArea.width - 24)
         horizontalAlignment: Text.AlignHCenter
         color: frame.canvas && frame.canvas.status === "error" ? Tokens.ink : Tokens.muted
-        text: !frame.canvas ? ""
-            : frame.canvas.status === "loading" ? qsTr("Loading")
-            : frame.canvas.message
+        text: frame.canvas ? frame.canvas.message : ""
         Accessible.role: Accessible.StaticText
     }
 

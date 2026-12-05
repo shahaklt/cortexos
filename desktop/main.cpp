@@ -1,9 +1,7 @@
 #include "atlas/atlasview.h"
 #include "platform/dailyhotkey.h"
-#include "viz/barsviz.h"
 #include "viz/palettestore.h"
-#include "viz/vizcanvas.h"
-#include "viz/vizstate.h"
+#include "viz/vizregistry.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QFont>
@@ -882,13 +880,7 @@ int main(int argc, char *argv[])
 
     RecordBackend backend(args.at(1), database);
     qmlRegisterType<AtlasView>("Corpusbrain", 1, 0, "AtlasView");
-    qmlRegisterUncreatableType<VizCanvas>("Corpusbrain", 1, 0, "VizCanvas", QStringLiteral("VizCanvas is a base class"));
-    qmlRegisterType<BarsViz>("Corpusbrain", 1, 0, "BarsViz");
-    qmlRegisterSingletonInstance("Corpusbrain", 1, 0, "Palettes", PaletteStore::instance());
-    qmlRegisterSingletonInstance("Corpusbrain", 1, 0, "VizState", VizState::instance());
-    qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), "Corpusbrain", 1, 0, "Tokens");
-    qmlRegisterType(QUrl(QStringLiteral("qrc:/viz/VizFrame.qml")), "Corpusbrain", 1, 0, "VizFrame");
-    qmlRegisterType(QUrl(QStringLiteral("qrc:/viz/MonoLabel.qml")), "Corpusbrain", 1, 0, "MonoLabel");
+    registerVizTypes();
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
