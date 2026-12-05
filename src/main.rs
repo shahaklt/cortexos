@@ -133,6 +133,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"seeded": record.seed_demo(start)?}));
             return Ok(());
         }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if query == "--ocr-backfill" {
+            if arguments.next().is_some() {
+                return Err("Unexpected OCR backfill argument".into());
+            }
+            let created = record.ocr_backfill().map_err(std::io::Error::other)?;
+            println!("{}", serde_json::json!({"indexed": created}));
+            return Ok(());
+        }
         if query == "--import-ai-chats" {
             // --import-ai-chats claude-code|codex|antigravity [ROOT]: sessions as T1, tool calls as T2.
             let agent = arguments

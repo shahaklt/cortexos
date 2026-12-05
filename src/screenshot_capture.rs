@@ -63,9 +63,18 @@ fn recognise(image: &[u8]) -> SourceResult<Option<String>> {
     Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
 }
 
-/// Elsewhere: Tesseract from PATH with the same 12 second limit (Windows has no `timeout`).
-#[cfg(not(target_os = "linux"))]
+/// Windows: the built-in Windows.Media.Ocr engine first, Tesseract from PATH as a fallback.
+#[cfg(target_os = "windows")]
 fn recognise(image: &[u8]) -> SourceResult<Option<String>> {
+    if let Some(text) = crate::windows_ocr::recognise_png(image) {
+        return Ok(Some(text));
+    }
+    recognise_with_tesseract(image)
+}
+
+/// Tesseract from PATH with the same 12 second limit as Linux (Windows has no `timeout`).
+#[cfg(not(target_os = "linux"))]
+fn recognise_with_tesseract(image: &[u8]) -> SourceResult<Option<String>> {
     use std::time::{Duration, Instant};
     let Ok(mut ocr) = Command::new("tesseract")
         .args(["stdin", "stdout"])
@@ -95,6 +104,10 @@ fn recognise(image: &[u8]) -> SourceResult<Option<String>> {
 /// Whether an OCR engine is available, so capture can refuse to start rather than drop every frame.
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn ocr_available() -> bool {
+    #[cfg(target_os = "windows")]
+    if crate::windows_ocr::available() {
+        return true;
+    }
     Command::new("tesseract")
         .arg("--version")
         .stdout(Stdio::null())
@@ -139,7 +152,55 @@ pub(crate) fn store_screened_png(
         params![start, id],
     )?;
     transaction.commit()?;
+    // Release the writer before indexing: import() takes the same (non-reentrant) lock.
+    drop(writer);
+    index_screen_text(record, id, occurred_at, &text)?;
     Ok(Some(id))
+}
+
+/// The OCR pipeline: screen text becomes a T2 entry (capped at 2 KB by its tier) so it can be
+/// searched and attributed. Only text that already passed secret screening reaches here, and it
+/// is masked once more on the way in. Very short text (stray UI labels) is not worth an entry.
+pub(crate) fn index_screen_text(record: &Record, screenshot: i64, occurred_at: i64, text: &str) -> SourceResult<bool> {
+    let text = crate::secret_screen::mask(text.trim());
+    let words = text.split_whitespace().count();
+    if words < 4 || record.source_paused("ocr")? {
+        return Ok(false);
+    }
+    let reference = format!("screenshot:{screenshot}");
+    record.import(&[crate::Entry {
+        source: "ocr",
+        source_ref: &reference,
+        kind: "screen-text",
+        default_tier: crate::Tier::Activity,
+        attribution: crate::Attribution::default(),
+        occurred_at,
+        content: &text,
+    }])?;
+    Ok(true)
+}
+
+impl Record {
+    /// Index screenshots captured before the OCR pipeline existed. Returns entries created.
+    pub fn ocr_backfill(&self) -> SourceResult<u64> {
+        let pending: Vec<(i64, i64, String)> = self.read(|db| {
+            let mut query = db.prepare(
+                "SELECT s.id, s.occurred_at, s.ocr_text FROM screenshots s
+                 WHERE s.ocr_text IS NOT NULL AND NOT EXISTS (
+                     SELECT 1 FROM entries e WHERE e.source = 'ocr' AND e.source_ref = 'screenshot:' || s.id)",
+            )?;
+            query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect()
+        })?;
+        let mut created = 0;
+        for (id, at, text) in pending {
+            // Re-screen: older rows predate some of today's rules.
+            if looks_sensitive(&text) || crate::secret_screen::mask(&text) != text {
+                continue;
+            }
+            created += u64::from(index_screen_text(self, id, at, &text)?);
+        }
+        Ok(created)
+    }
 }
 
 fn looks_sensitive(text: &str) -> bool {

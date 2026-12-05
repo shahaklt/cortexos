@@ -458,6 +458,9 @@ pub mod terminal_capture;
 #[cfg(target_os = "windows")]
 pub mod windows_capture;
 
+#[cfg(target_os = "windows")]
+mod windows_ocr;
+
 #[cfg(target_os = "linux")]
 pub mod x11_capture;
 

@@ -18,6 +18,13 @@ arboard = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 png = "0.17"
+windows = { version = "0.58", features = [
+    "Foundation",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Security_Cryptography",
+    "Storage_Streams",
+] }
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
