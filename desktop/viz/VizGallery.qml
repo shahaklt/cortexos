@@ -298,7 +298,8 @@ ApplicationWindow {
             spacing: 24
             GalleryCell {
                 title: "Folder tree"
-                Layout.maximumWidth: 360
+                Layout.preferredWidth: 360
+                Layout.fillWidth: false
                 VizFrame {
                     anchors.fill: parent
                     canvas: tree
@@ -330,7 +331,18 @@ ApplicationWindow {
                 id: structureRight
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                Layout.minimumWidth: 480
                 MonoLabel { id: structureStatus; text: "Drag an entry onto a folder"; color: Tokens.ink }
+                Navigator {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clusters: gallery.state === "full" ? gallery.treeFolders.map(f => ({ id: f.id, name: f.name, count: 3 + (f.id * 37) % 40 })) : []
+                    orphans: gallery.state === "full" ? gallery.treeEntries.filter(e => e.folder_id === 0) : []
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("Could not read clusters") : ""
+                    onJump: (id, name) => structureStatus.text = "Jump to " + name
+                    onOrphanChosen: (id) => structureStatus.text = "Open entry " + id
+                }
             }
         }
     }
