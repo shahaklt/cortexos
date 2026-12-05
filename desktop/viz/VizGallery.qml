@@ -490,7 +490,7 @@ The harbour gauge lags the open-sea prediction by about 34 minutes at springs. U
             start: time, end: time + 300, dominant_app: "code", dominant_title: "thesis/chapter-3.md — corpusbrain",
             titles: ["thesis/chapter-3.md", "Harbour sensor dashboard", "Pull request #12"],
             had_clipboard_change: true, screenshot_ids: [41, 42], keystrokes: 612, idle_seconds: 48,
-            project_id: 1, promoted_entry_id: null,
+            project_id: 1, promoted_entry_id: null, system_events: ["Resumed from sleep", "VPN Work connected"],
             commands: [
                 { entry_id: 7, occurred_at: time + 30, command: "cargo test --locked", exit_code: 101 },
                 { entry_id: 8, occurred_at: time + 140, command: "git commit -m \"Fix tide offsets\"", exit_code: 0 },

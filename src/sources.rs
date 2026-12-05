@@ -321,6 +321,9 @@ fn extension(path: &Path) -> String {
 impl Record {
     /// Store raw RFC 822 messages that the user sent (an IMAP Sent folder): T1, body kept.
     pub(crate) fn import_sent_messages(&self, raws: &[(String, String)]) -> SourceResult<u64> {
+        if self.source_paused("email")? {
+            return Ok(0);
+        }
         let mut stored = 0;
         for (reference, raw) in raws {
             let message = parse_message(raw);
@@ -351,6 +354,9 @@ impl Record {
     /// body kept); everything else is received mail, kept as masked sender and subject only (T2).
     /// Message-ID identifies a message, so re-import never duplicates.
     pub fn import_email(&self, paths: &[PathBuf], me: &[String]) -> SourceResult<SourceImport> {
+        if self.source_paused("email")? {
+            return Ok(SourceImport::default());
+        }
         let me: Vec<String> = me.iter().map(|address| address.trim().to_ascii_lowercase()).collect();
         let mut report = SourceImport::default();
         for file in walk(paths, &|path| matches!(extension(path).as_str(), "eml" | "mbox" | "mbx")) {
@@ -403,6 +409,9 @@ impl Record {
 
     /// Events from `.ics` calendars as read-only T2 context, one per UID and start.
     pub fn import_calendar(&self, paths: &[PathBuf]) -> SourceResult<SourceImport> {
+        if self.source_paused("calendar")? {
+            return Ok(SourceImport::default());
+        }
         let mut report = SourceImport::default();
         for file in walk(paths, &|path| extension(path) == "ics") {
             report.files += 1;
@@ -439,6 +448,9 @@ impl Record {
     /// .srt next to the audio) or, if installed, a local Whisper (`whisper-cli`); otherwise the
     /// memo is recorded by name and length only. Audio stays where it is; nothing is uploaded.
     pub fn import_voice_memos(&self, paths: &[PathBuf]) -> SourceResult<SourceImport> {
+        if self.source_paused("voice-memo")? {
+            return Ok(SourceImport::default());
+        }
         let mut report = SourceImport::default();
         let audio = |path: &Path| matches!(extension(path).as_str(), "m4a" | "wav" | "mp3" | "ogg" | "opus" | "flac" | "aac" | "wma");
         for file in walk(paths, &audio) {
@@ -679,5 +691,9 @@ mod tests {
         let memo = rows.iter().find(|row| row.0 == "voice-memo").unwrap();
         assert_eq!(memo.1, 1);
         assert!(memo.2.contains("Check the tide offsets tomorrow"));
+        // A paused source imports nothing.
+        record.set_source_paused("calendar", true).unwrap();
+        std::fs::write(root.join("more.ics"), ics.replace("UID:e1", "UID:e2")).unwrap();
+        assert_eq!(record.import_calendar(&[root.join("more.ics")]).unwrap().context, 0);
     }
 }

@@ -26,7 +26,7 @@ pub(crate) fn capture_paused(db: &rusqlite::Connection) -> rusqlite::Result<bool
     )
 }
 
-const SOURCES: [&str; 8] = [
+const SOURCES: [&str; 16] = [
     "shell-history",
     "shell-live",
     "terminal-session",
@@ -35,6 +35,14 @@ const SOURCES: [&str; 8] = [
     "browser-history",
     "ambient",
     "screenshots",
+    "ai-chat",
+    "ocr",
+    "email",
+    "calendar",
+    "notifications",
+    "voice-memo",
+    "system-events",
+    "import",
 ];
 
 pub(crate) fn source_paused(db: &rusqlite::Connection, id: &str) -> rusqlite::Result<bool> {
@@ -114,6 +122,7 @@ impl crate::Record {
                 ("calendar", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'calendar'"),
                 ("notifications", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'notifications'"),
                 ("voice-memo", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'voice-memo'"),
+                ("system-events", "SELECT coalesce(sum(json_array_length(system_events)), 0), max(CASE WHEN system_events <> '[]' THEN end END) FROM moments"),
             ] {
                 sources.push(db.query_row(sql, [], |row| Ok(CaptureCount {
                     id, paused: source_paused(db, id)?, count: row.get(0)?, last_capture: row.get(1)?,

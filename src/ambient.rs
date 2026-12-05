@@ -183,6 +183,8 @@ pub struct MomentCard {
     pub promoted_entry_id: Option<i64>,
     /// Shell commands run in this five-minute window, as stored (already secret-screened at capture).
     pub commands: Vec<MomentCommand>,
+    /// System events in the window: boot, sleep, wake, VPN, Docker.
+    pub system_events: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -203,7 +205,7 @@ impl Record {
         self.read(|connection| {
             connection.query_row(
                 "SELECT start, end, dominant_app, dominant_title, titles_json, clipboard_digest IS NOT NULL,
-                        screenshot_ids, keystrokes, idle_seconds, project_id, moment_promotions.entry_id
+                        screenshot_ids, keystrokes, idle_seconds, project_id, moment_promotions.entry_id, system_events
                  FROM moments LEFT JOIN moment_promotions ON moment_promotions.moment_start = moments.start
                  WHERE start = ?1",
                 [start],
@@ -222,6 +224,7 @@ impl Record {
                     project_id: row.get(9)?,
                     promoted_entry_id: row.get(10)?,
                     commands: Vec::new(),
+                    system_events: serde_json::from_str(&row.get::<_, String>(11)?).unwrap_or_default(),
                 }),
             ).optional()?
             .map(|mut card| {

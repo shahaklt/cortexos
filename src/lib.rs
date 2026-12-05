@@ -8,6 +8,7 @@ pub mod learn;
 pub mod documents;
 pub mod sources;
 pub mod imap;
+pub mod system_events;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;
@@ -113,6 +114,17 @@ impl Record {
         )?;
         if !has_session_ref {
             writer.execute_batch("ALTER TABLE shell_commands ADD COLUMN session_ref TEXT")?;
+        }
+        // System events roll into moments as labels (T3 never keeps raw events).
+        let has_system_events: bool = writer.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('moments') WHERE name = 'system_events')",
+            [], |row| row.get(0),
+        )?;
+        if !has_system_events {
+            writer.execute_batch(
+                "ALTER TABLE moments ADD COLUMN system_events TEXT NOT NULL DEFAULT '[]'
+                 CHECK(json_type(system_events) = 'array' AND json_array_length(system_events) <= 8)",
+            )?;
         }
         Ok(Self {
             writer: Mutex::new(writer),
