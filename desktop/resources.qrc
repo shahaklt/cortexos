@@ -4,7 +4,6 @@
     <file>ReviewDialog.qml</file>
     <file>RetentionDialog.qml</file>
     <file>TableDialog.qml</file>
-    <file>TablePlot.qml</file>
     <file>HostedDialog.qml</file>
     <file>Omnibox.qml</file>
     <file>SpaceDialog.qml</file>
@@ -12,7 +11,6 @@
     <file>ViewPanel.qml</file>
     <file>Walkthrough.qml</file>
     <file>ComparisonCanvas.qml</file>
-    <file>FolderTree.qml</file>
     <file>GroupMap.qml</file>
     <file>NavigatorDialog.qml</file>
     <file>WavesDialog.qml</file>

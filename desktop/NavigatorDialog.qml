@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Corpusbrain
 
 Dialog {
     id: navigator
@@ -27,34 +28,19 @@ Dialog {
         close()
     }
 
-    contentItem: ColumnLayout {
-        spacing: 12
-        GroupMap {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 168
-            groups: navigator.groups
-            currentId: navigator.currentId
-            onGroupChosen: group => navigator.jump(group)
+    // Cluster minimap with group jump, plus the orphans tray of unfiled entries.
+    contentItem: Navigator {
+        clusters: navigator.groups.filter(group => group.id !== 0)
+                                  .map(group => ({ id: group.id, name: group.name, count: group.ids.length }))
+        orphans: (navigator.groups.find(group => group.id === 0)?.ids || []).map(id => ({ id: id }))
+        onJump: (id, name) => {
+            const group = navigator.groups.find(candidate => candidate.id === id)
+            if (group)
+                navigator.jump(group)
         }
-        Label {
-            text: qsTr("%1 unfiled entries").arg(navigator.groups.find(group => group.id === 0)?.ids.length || 0)
-        }
-        ListView {
-            id: list
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            clip: true
-            model: navigator.groups
-            ScrollBar.vertical: ScrollBar {}
-            delegate: ItemDelegate {
-                id: item
-                required property var modelData
-                width: Math.max(0, list.width - 14)
-                highlighted: modelData.id === navigator.currentId
-                text: qsTr("%1 · %2 entries").arg(modelData.name).arg(modelData.ids.length)
-                contentItem: Label { text: item.text; textFormat: Text.PlainText; elide: Text.ElideRight }
-                onClicked: navigator.jump(modelData)
-            }
+        onOrphanChosen: (id) => {
+            VizState.select("entry:" + id, false)
+            navigator.jump(navigator.groups.find(group => group.id === 0))
         }
     }
 }

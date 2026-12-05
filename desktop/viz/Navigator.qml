@@ -6,6 +6,7 @@ import Corpusbrain
 // unattributed items (no folder and no project) so they are never lost off-screen.
 RowLayout {
     id: root
+    clip: true
     property alias clusters: minimap.clusters
     property alias viewport: minimap.viewport
     property alias canvas: minimap
@@ -46,11 +47,16 @@ RowLayout {
             visible: root.orphans.length === 0
             text: qsTr("Every item has a home")
         }
-        Repeater {
-            model: root.orphans.slice(0, 40)
+        ListView {
+            id: orphanList
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 4
+            model: root.orphans
             delegate: Text {
                 required property var modelData
-                Layout.fillWidth: true
+                width: orphanList.width
                 text: modelData.title || qsTr("Entry %1").arg(modelData.id)
                 color: area.containsMouse || activeFocus ? Tokens.ink : Tokens.muted
                 font.family: Tokens.prose
@@ -62,6 +68,5 @@ RowLayout {
                 Rectangle { visible: parent.activeFocus; anchors.fill: parent; anchors.margins: -3; color: "transparent"; border.color: Tokens.ink }
             }
         }
-        Item { Layout.fillHeight: true }
     }
 }

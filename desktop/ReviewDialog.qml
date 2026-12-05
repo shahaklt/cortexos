@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Corpusbrain
 
 Dialog {
     id: review
@@ -94,107 +95,22 @@ Dialog {
                 }
             }
             Item { Layout.fillWidth: true }
-            Button {
-                text: qsTr("Accept selected")
-                visible: !decided.checked
-                enabled: !review.busy && review.selectedIds.length > 0
-                onClicked: review.submit("accept", review.selectedIds)
-            }
-            Button {
-                text: qsTr("Reject selected")
-                visible: !decided.checked
-                enabled: !review.busy && review.selectedIds.length > 0
-                onClicked: review.submit("reject", review.selectedIds)
-            }
         }
 
-        Label {
-            Layout.fillWidth: true
-            visible: text.length > 0
-            text: review.error
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-        }
-
-        ListView {
-            id: list
+        // Every decision, bulk action and undo goes through decideReview, the same review API
+        // MCP review_decide uses, so there is one write path.
+        ReviewList {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            clip: true
-            spacing: 8
-            model: review.rows
-            ScrollBar.vertical: ScrollBar {}
-            Label {
-                anchors.centerIn: parent
-                visible: list.count === 0 && !review.busy
-                text: decided.checked ? qsTr("No decisions found") : qsTr("Nothing to review")
-            }
-            delegate: Pane {
-                required property var modelData
-                width: ListView.view.width - 16
-                padding: 12
-                background: Rectangle {
-                    color: "#000000"
-                    border.width: 1
-                    border.color: "#262626"
-                    radius: 6
-                }
-                RowLayout {
-                    width: parent.width
-                    spacing: 12
-                    CheckBox {
-                        visible: !decided.checked
-                        enabled: !review.busy
-                        Accessible.name: qsTr("Select review item %1").arg(modelData.id)
-                        checked: review.selectedIds.includes(modelData.id)
-                        onToggled: review.selectedIds = checked
-                            ? review.selectedIds.concat(modelData.id)
-                            : review.selectedIds.filter(id => id !== modelData.id)
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 4
-                        Label {
-                            Layout.fillWidth: true
-                            color: "#a3a3a3"
-                            font.family: "Ubuntu Mono"
-                            font.pixelSize: 12
-                            elide: Text.ElideRight
-                            textFormat: Text.PlainText
-                            text: qsTr("%1 · Entry %2 · Run %3 · %4")
-                                .arg(modelData.kind).arg(modelData.entry_id)
-                                .arg(modelData.run_id).arg(modelData.model)
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            color: "#ffffff"
-                            font.pixelSize: 14
-                            font.weight: Font.Medium
-                            textFormat: Text.PlainText
-                            wrapMode: Text.WrapAnywhere
-                            text: modelData.value
-                        }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: modelData.evidence.length > 0
-                            color: "#a3a3a3"
-                            font.pixelSize: 12
-                            textFormat: Text.PlainText
-                            wrapMode: Text.WrapAnywhere
-                            text: qsTr("Source excerpt: %1").arg(modelData.evidence)
-                        }
-                    }
-                    Button {
-                        visible: decided.checked
-                        enabled: !review.busy
-                        text: modelData.accepted ? qsTr("Undo accept") : qsTr("Undo reject")
-                        onClicked: review.submit("undo", [modelData.id])
-                    }
-                }
-            }
+            items: review.rows
+            busy: review.busy && review.rows.length === 0
+            error: review.error
+            onDecide: (action, ids) => review.submit(action, ids)
         }
 
         RowLayout {
+            Layout.fillWidth: true
+            Item { Layout.fillWidth: true }
             Button {
                 text: qsTr("Previous")
                 enabled: !review.busy && review.offset > 0
@@ -205,13 +121,12 @@ Dialog {
             }
             Button {
                 text: qsTr("Next")
-                enabled: !review.busy && review.rows.length === 100
+                enabled: !review.busy && review.rows.length >= 100
                 onClicked: {
                     review.offset += 100
                     review.reload()
                 }
             }
-            BusyIndicator { running: review.busy; visible: running }
         }
     }
 }

@@ -3,6 +3,7 @@ import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Corpusbrain
 
 Pane {
     id: panel
@@ -224,20 +225,11 @@ Pane {
                 heading: qsTr("Data colours")
                 onClicked: settings.paletteOpen = !settings.paletteOpen
             }
-            Flow {
+            // The palette wheel: hover previews across the app, leaving reverts, click applies.
+            PaletteWheel {
                 Layout.fillWidth: true
+                Layout.preferredHeight: 360
                 visible: settings.paletteOpen
-                spacing: 4
-                Repeater {
-                    model: ["Default", "Lava", "Ocean", "Forest", "Aurora", "Mono", "Sunset"]
-                    delegate: FlatButton {
-                        required property string modelData
-                        text: modelData
-                        checkable: true
-                        checked: recordBackend.dataPalette === modelData
-                        onClicked: recordBackend.dataPalette = modelData
-                    }
-                }
             }
 
             SectionToggle {

@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import Corpusbrain
 
 Dialog {
     id: table
@@ -36,9 +37,14 @@ Dialog {
     property var filterToRestore: null
     property string status: ""
 
+    property string cellLabel: ""
+
+    // Every evaluation follows the global period; saved definitions never store it.
     function send(request) {
         busy = true
         status = ""
+        if (request.action === "preview" || request.action === "open" || request.action === "entries")
+            request.period = { from: VizState.periodStart, to: VizState.periodEnd }
         recordBackend.table(request)
     }
 
@@ -62,6 +68,13 @@ Dialog {
 
     onOpened: send({action: "list"})
 
+    // A new period re-evaluates the table on screen.
+    Connections {
+        target: VizState
+        enabled: table.visible && table.queryResult !== null
+        function onPeriodChanged() { table.send({ action: "preview", definition: table.definition() }) }
+    }
+
     Connections {
         target: recordBackend
         function onTableReady(action, response) {
@@ -76,6 +89,10 @@ Dialog {
                 if (filterValue.currentIndex < 0 && table.filterOptions.length)
                     filterValue.currentIndex = 0
                 table.filterToRestore = null
+            } else if (action === "entries") {
+                VizState.selectMany(response.ids.map(id => "entry:" + id), false)
+                table.status = qsTr("%1: %2 entries selected%3").arg(table.cellLabel).arg(response.ids.length)
+                    .arg(response.truncated ? qsTr(" (first 500)") : "")
             } else if (action === "save") {
                 table.send({action: "list"})
                 table.status = qsTr("Saved %1").arg(response.name)
@@ -178,9 +195,27 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             active: table.queryResult !== null
-            sourceComponent: TablePlot {
-                result: table.queryResult
-                chart: chartSelector.currentValue || "grid"
+            sourceComponent: VizFrame {
+                canvas: plot
+                railLabel: qsTr("Open in the brain")
+                onRailTriggered: table.close()
+                TableViz {
+                    id: plot
+                    anchors.fill: parent
+                    cells: table.queryResult ? table.queryResult.cells : []
+                    mode: chartSelector.currentValue || "grid"
+                    xProperty: xAxis.currentValue || "time"
+                    yProperty: yAxis.currentValue || "folder"
+                    hueRole: yAxis.currentValue || "folder"
+                    busy: table.busy && !table.queryResult
+                    error: table.status.length && !table.queryResult ? table.status : ""
+                    // A cell opens its entries: they become the app-wide selection, so the brain
+                    // and every other view filter to them.
+                    onCellActivated: (xKey, yKey, label) => {
+                        table.cellLabel = label
+                        table.send({ action: "entries", definition: table.definition(), x_key: xKey, y_key: yKey })
+                    }
+                }
             }
         }
 

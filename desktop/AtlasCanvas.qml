@@ -189,15 +189,38 @@ Item {
     Shortcut { sequence: "N"; onActivated: canvas.neurons = !canvas.neurons }
     Shortcut { sequence: "F"; onActivated: canvas.fit() }
 
-    FolderTree {
+    VizFrame {
         anchors.fill: canvas
         visible: surface.treeVisible
-        folders: surface.folders
-        entries: surface.entries
-        filter: surface.recordFilter
-        onEntryChosen: id => canvas.selected = id
-        onFolderChosen: (label, ids) => {
-            recordBackend.patchCanvasView({filter: {kind: "search", query: label, entry_ids: ids.slice(0, 5000)}})
+        canvas: folderTree
+        FolderTreeViz {
+            id: folderTree
+            anchors.fill: parent
+            hueRole: "mint"
+            folders: surface.folders
+            entries: surface.entries
+            onEntryChosen: id => canvas.selected = id
+            onFolderChosen: (id, name) => {
+                const ids = surface.entries.filter(entry => (entry.folder_id || 0) === id).map(entry => entry.id)
+                recordBackend.patchCanvasView({filter: {kind: "search", query: name, entry_ids: ids.slice(0, 5000)}})
+            }
+            // Dropping an entry on a folder files it through the same write MCP file_entries uses.
+            onFileRequested: (entry, folder) => recordBackend.fileEntries(folder, [entry])
+        }
+        Rectangle {
+            visible: folderTree.dragging && folderTree.dropRowY >= 0
+            y: folderTree.dropRowY
+            width: parent.width
+            height: folderTree.rowHeight
+            color: "transparent"
+            border.color: Tokens.ink
+        }
+        MonoLabel {
+            visible: folderTree.dragging
+            x: folderTree.dragPoint.x + 12
+            y: folderTree.dragPoint.y - 6
+            text: folderTree.dragLabel
+            color: Tokens.ink
         }
     }
 

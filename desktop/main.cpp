@@ -353,6 +353,18 @@ public:
                     [this](const QString &reason) { emit reviewFailed(reason); });
     }
 
+    // Filing from the folder tree. One write at a time; the tree refreshes from brain points.
+    Q_INVOKABLE void fileEntries(qint64 folder, const QVariantList &ids) {
+        if (fileProcess.state() != QProcess::NotRunning || folder <= 0 || ids.isEmpty())
+            return;
+        QStringList arguments{QStringLiteral("--file-entries"), QString::number(folder)};
+        for (const auto &id : ids)
+            arguments.append(QString::number(id.toLongLong()));
+        canvasQuery(fileProcess, arguments,
+                    [this](const QJsonDocument &) { loadBrainPoints(); },
+                    [this](const QString &reason) { emit queryFailed(reason); });
+    }
+
     Q_INVOKABLE void decideReview(const QString &decision, const QVariantList &ids) {
         if (reviewWriteProcess.state() != QProcess::NotRunning)
             return;
@@ -779,6 +791,7 @@ private:
     QProcess historyProcess;
     QProcess reviewListProcess;
     QProcess reviewWriteProcess;
+    QProcess fileProcess;
     QProcess retentionProcess;
     QProcess tableProcess;
     QProcess hostedProcess;
@@ -828,9 +841,9 @@ int main(int argc, char *argv[])
 
     QtWebEngineQuick::initialize();
     // The shell customises control backgrounds, which the native Windows and macOS styles
-    // refuse. Use Basic everywhere unless the user picked a style explicitly.
+    // refuse. Fusion (the Linux default) allows it and follows the app's monochrome palette.
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
-        QQuickStyle::setStyle(QStringLiteral("Basic"));
+        QQuickStyle::setStyle(QStringLiteral("Fusion"));
     QGuiApplication app(argc, argv);
     app.setDesktopFileName("corpusbrain");
     app.setOrganizationName("corpusbrain");
@@ -892,6 +905,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
     engine.rootContext()->setContextProperty("galleryPage", qEnvironmentVariable("CORPUSBRAIN_VIZ_PAGE"));
+    engine.rootContext()->setContextProperty("startupView", qEnvironmentVariable("CORPUSBRAIN_OPEN_VIEW"));
     engine.load(QUrl(qEnvironmentVariableIntValue("CORPUSBRAIN_VIZ_GALLERY") == 1
                          ? QStringLiteral("qrc:/viz/VizGallery.qml")
                          : QStringLiteral("qrc:/DayRibbon.qml")));

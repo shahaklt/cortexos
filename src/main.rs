@@ -133,6 +133,22 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"seeded": record.seed_demo(start)?}));
             return Ok(());
         }
+        if query == "--file-entries" {
+            // User filing from the desktop (drag onto a folder): same write as MCP file_entries.
+            let mut ids = arguments.map(|arg| {
+                arg.into_string().map_err(|_| "Expected UTF-8").and_then(|text| {
+                    text.parse::<i64>().ok().filter(|id| *id > 0).ok_or("Expected positive IDs")
+                })
+            });
+            let folder = ids.next().ok_or("Expected a folder ID")??;
+            let entries = ids.collect::<Result<Vec<_>, _>>()?;
+            if !(1..=500).contains(&entries.len()) {
+                return Err("Expected 1 to 500 entry IDs".into());
+            }
+            let filed = record.file_entries(folder, &entries)?;
+            println!("{}", serde_json::json!({"filed": filed, "folder_id": folder}));
+            return Ok(());
+        }
         if query == "--promote-rung" {
             let parts = arguments.map(|arg| arg.into_string().ok()
                 .and_then(|value| value.parse::<i64>().ok()).ok_or("Expected rung start and project"))
