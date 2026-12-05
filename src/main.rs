@@ -142,6 +142,15 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--lab" {
+            // JSON request on stdin: {action: list|save|open|delete, space_id, ...}
+            if arguments.next().is_some() {
+                return Err("Expected the lab request as JSON on stdin".into());
+            }
+            let request = serde_json::from_reader(std::io::stdin().lock())?;
+            println!("{}", record.lab_action(request).map_err(std::io::Error::other)?);
+            return Ok(());
+        }
         if query == "--you" {
             // --you FROM TO: recurring themes, first-raised dates and idea connections, from the
             // author's own words. Deterministic; no model calls.

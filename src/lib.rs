@@ -3,6 +3,7 @@ pub mod ai_chats;
 pub mod region_blur;
 pub mod opentimestamps;
 pub mod you;
+pub mod lab;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;
