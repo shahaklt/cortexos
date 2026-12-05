@@ -1,4 +1,4 @@
-QT += quick webenginequick sql gui gui-private
+QT += quick quickcontrols2 webenginequick sql gui gui-private
 CONFIG += c++17
 TARGET = corpusbrain-desktop
 SOURCES = main.cpp atlas/mesh.cpp atlas/atlasview.cpp platform/dailyhotkey.cpp
@@ -24,7 +24,9 @@ VIZ = palettestore \
     navigatorviz \
     reviewlistviz \
     versionstripviz \
-    sphereviz
+    sphereviz \
+    brainpointsviz \
+    brainmeshviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h

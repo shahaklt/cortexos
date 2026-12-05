@@ -11,6 +11,8 @@ if (-not $NoBuild) {
 }
 $env:PATH = "C:\Qt\6.8.1\msvc2022_64\bin;$env:PATH"
 $env:CORPUSBRAIN_VIZ_GALLERY = "1"
+# GUI-subsystem apps send Qt messages to the debugger stream unless told otherwise.
+$env:QT_FORCE_STDERR_LOGGING = "1"
 $env:CORPUSBRAIN_VIZ_PAGE = $Page
 $env:CORPUSBRAIN_PALETTE_DIR = Join-Path $repo "desktop\palettes"
 $process = Start-Process -FilePath (Join-Path $repo "desktop\build\release\corpusbrain-desktop.exe") `

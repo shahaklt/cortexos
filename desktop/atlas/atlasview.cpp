@@ -11,19 +11,22 @@
 
 AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
+    // Set here rather than in QML: the "Corpusbrain 1.0" registration hides QQuickItem's
+    // revisioned activeFocusOnTab, which made AtlasCanvas.qml fail to load on Qt 6.8.
+    setActiveFocusOnTab(true);
     impulseTimer.setInterval(33);
-    connect(&impulseTimer, &QTimer::timeout, this, [this] { update(); });
+    connect(&impulseTimer, &QTimer::timeout, this, [this] { refresh(); });
     filingAnimation.setStartValue(0.0);
     filingAnimation.setEndValue(1.0);
     filingAnimation.setDuration(900);
     filingAnimation.setEasingCurve(QEasingCurve::OutBack);
     connect(&filingAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
         filingProgress = value.toReal();
-        update();
+        refresh();
     });
     connect(&filingAnimation, &QVariantAnimation::finished, this, [this] {
         filingOrigins.clear();
-        update();
+        refresh();
     });
     orbitAnimation.setStartValue(0.0);
     orbitAnimation.setEndValue(1.0);
@@ -43,7 +46,7 @@ AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
         zoom = startCamera.zoom + (endCamera.zoom - startCamera.zoom) * t;
         cameraTarget = startCamera.target + (endCamera.target - startCamera.target) * float(t);
         spineOpacity = startCamera.spineOpacity + (endCamera.spineOpacity - startCamera.spineOpacity) * t;
-        update();
+        refresh();
     });
 }
 
@@ -57,7 +60,7 @@ void AtlasView::setAtlasPath(const QString &path)
         atlas.clear();
         points.clear();
         emit errorChanged();
-        update();
+        refresh();
         return;
     }
 
@@ -82,6 +85,7 @@ void AtlasView::setAtlasPath(const QString &path)
         cordTop = *range.second;
     }
     emit errorChanged();
+    emit atlasLoaded();
     placeRecords();
     fit();
 }
@@ -115,7 +119,7 @@ void AtlasView::paint(QPainter *painter)
         painter->drawPoints(points);
     };
 
-    if (!clusterLayout) {
+    if (!clusterLayout && meshDrawn) {
         const auto bodyOpacity = std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
         if (bodyOpacity > 0)
             draw(QStringLiteral("bone"), QColor(180, 166, 154, int(34 * bodyOpacity)), 24000);
@@ -174,6 +178,8 @@ void AtlasView::paint(QPainter *painter)
         painter->setPen(Qt::NoPen);
         if (showLabels && (!filtering || matchingIds.contains(point.id)) && !labels.contains(point.folder))
             labels.insert(point.folder, {screen, point.unfiled ? tr("Inbox") : point.folderName});
+        if (!pointsDrawn)
+            continue;
         auto colour = opacity(point.colour);
         const bool match = filtering && matchingIds.contains(point.id);
         if (filtering && !match)
@@ -235,25 +241,25 @@ void AtlasView::setForm(const QString &form)
 void AtlasView::setBrightness(qreal value)
 {
     brightness = std::clamp(value, 0.25, 1.75);
-    update();
+    refresh();
 }
 
 void AtlasView::setQuality(int value)
 {
     quality = std::clamp(value, 1, 3);
-    update();
+    refresh();
 }
 
 void AtlasView::setLabels(const QString &mode)
 {
     showLabels = mode == QStringLiteral("always");
-    update();
+    refresh();
 }
 
 void AtlasView::setFilterActive(bool enabled)
 {
     filtering = enabled;
-    update();
+    refresh();
 }
 
 void AtlasView::setFilterIds(const QVariantList &ids)
@@ -261,7 +267,7 @@ void AtlasView::setFilterIds(const QVariantList &ids)
     matchingIds.clear();
     for (const auto &id : ids)
         matchingIds.insert(id.toLongLong());
-    update();
+    refresh();
 }
 
 void AtlasView::stopOrbit()
@@ -287,13 +293,13 @@ void AtlasView::orbit(qreal horizontal, qreal vertical)
 {
     yaw = std::remainder(yaw + horizontal * 0.35, 360.0);
     pitch = std::clamp(pitch + vertical * 0.35, -70.0, 70.0);
-    update();
+    refresh();
 }
 
 void AtlasView::pan(qreal horizontal, qreal vertical)
 {
     offset += QPointF(horizontal, vertical);
-    update();
+    refresh();
 }
 
 void AtlasView::dolly(qreal steps)
@@ -344,7 +350,7 @@ void AtlasView::setRecords(const QVariantList &incoming)
         return;
     records = incoming;
     placeRecords();
-    update();
+    refresh();
 }
 
 const QVector<qsizetype> &AtlasView::folderPatch(qint64 folder, const QVector<QVector3D> &vertices)
@@ -443,7 +449,7 @@ void AtlasView::placeRecords()
                                      + std::min(1.0, std::log1p(degree) / 4));
         points.append({id, position, colour, radius,
                        item.value(QStringLiteral("review_pending")).toBool(), unfiled, folder,
-                       item.value(QStringLiteral("folder_name")).toString()});
+                       item.value(QStringLiteral("folder_name")).toString(), qint64(time)});
     }
     filingAnimation.stop();
     filingOrigins.clear();
@@ -458,6 +464,7 @@ void AtlasView::placeRecords()
         filingProgress = 0;
         filingAnimation.start();
     }
+    emit pointsChanged();
 }
 
 void AtlasView::setSelected(qint64 id)
@@ -467,7 +474,7 @@ void AtlasView::setSelected(qint64 id)
     stopOrbit();
     selectedId = id;
     emit selectedChanged();
-    update();
+    refresh();
 }
 
 qint64 AtlasView::pointAt(qreal x, qreal y) const
@@ -506,7 +513,7 @@ void AtlasView::setRungs(const QVariantList &incoming)
                       row.value(QStringLiteral("failed")).toBool(),
                       row.value(QStringLiteral("screenshot")).toBool()});
     }
-    update();
+    refresh();
 }
 
 void AtlasView::moveCamera(int duration)
@@ -522,7 +529,7 @@ void AtlasView::moveCamera(int duration)
         zoom = endCamera.zoom;
         cameraTarget = endCamera.target;
         spineOpacity = endCamera.spineOpacity;
-        update();
+        refresh();
         return;
     }
     cameraAnimation.setDuration(duration);
@@ -554,7 +561,7 @@ void AtlasView::setLinks(const QVariantList &incoming)
         links.append({link.value(QStringLiteral("from")).toLongLong(),
                       link.value(QStringLiteral("to")).toLongLong()});
     }
-    update();
+    refresh();
 }
 
 bool AtlasView::pointVisible(const RecordPoint &point) const
@@ -597,7 +604,7 @@ void AtlasView::setDataPalette(const QString &palette)
         return;
     dataPalette = palette;
     placeRecords();
-    update();
+    refresh();
 }
 
 QVector3D AtlasView::spinePosition(qreal fraction) const
@@ -646,4 +653,80 @@ bool AtlasView::cortexAt(qreal x, qreal y) const
             return true;
     }
     return false;
+}
+
+void AtlasView::refresh()
+{
+    emit viewChanged();
+    update();
+}
+
+void AtlasView::setDrawPoints(bool enabled)
+{
+    if (enabled == pointsDrawn)
+        return;
+    pointsDrawn = enabled;
+    refresh();
+}
+
+QMatrix4x4 AtlasView::pointMatrix() const
+{
+    // The same projection as project(), as a homogeneous matrix: w carries the perspective
+    // depth 1 - z * zoom / (3 * extent), so the GPU divide matches the CPU path. The CPU path
+    // clamps depth at 0.4, which only matters for points behind the camera plane.
+    const auto scale = float(std::min(width(), height()) * zoom * 1.35 / extent);
+    const auto k = float(zoom / (extent * 3));
+    const auto cx = float(width() * 0.5 + offset.x());
+    const auto cy = float(height() * 0.46 + offset.y());
+    const QMatrix4x4 perspective(scale, 0, -cx * k, cx,
+                                 0, -scale, -cy * k, cy,
+                                 0, 0, 0, 0,
+                                 0, 0, -k, 1);
+    QMatrix4x4 relative = orientation();
+    relative.translate(-cameraTarget);
+    return perspective * relative;
+}
+
+QVector<AtlasView::GpuPoint> AtlasView::gpuPoints() const
+{
+    QVector<GpuPoint> out;
+    out.reserve(points.size());
+    for (const auto &point : points) {
+        out.append({point.id, animatedPosition(point), point.colour, float(point.radius), point.reviewPending,
+                    pointVisible(point), point.folder, point.unfiled, point.time});
+    }
+    return out;
+}
+
+bool AtlasView::filingInProgress() const
+{
+    return filingProgress < 1;
+}
+
+void AtlasView::setDrawMesh(bool enabled)
+{
+    if (enabled == meshDrawn)
+        return;
+    meshDrawn = enabled;
+    refresh();
+}
+
+QVector<QVector3D> AtlasView::meshVertices(const QString &group) const
+{
+    const auto it = atlas.constFind(group);
+    return it == atlas.constEnd() ? QVector<QVector3D>() : it->vertices;
+}
+
+AtlasView::MeshState AtlasView::meshState() const
+{
+    // Same rules as paint(): level of detail from zoom and the quality cap, body fades in below
+    // zoom 0.68, the cord follows the spine opacity, the cortex dims in neuron mode.
+    MeshState state;
+    state.visible = !clusterLayout && !atlas.isEmpty();
+    state.lod = std::min(quality, zoom < 0.52 ? 1 : zoom < 0.82 ? 2 : 3);
+    state.bodyOpacity = float(std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0));
+    state.spineOpacity = float(spineOpacity);
+    state.neuronMode = neuronMode;
+    state.brightness = float(brightness);
+    return state;
 }

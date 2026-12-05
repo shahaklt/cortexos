@@ -46,9 +46,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         corpusbrain::record_location::check_sync_location(&path)?;
         let (gnome_marker, baloo_excluded) = corpusbrain::record_location::index_exclusions(&path);
+        // On Windows the first flag is FILE_ATTRIBUTE_NOT_CONTENT_INDEXED and on macOS the
+        // Spotlight marker; "platform" tells the desktop which checks to show.
         println!("{}", serde_json::json!({
+            "platform": std::env::consts::OS,
             "status": corpusbrain::record_encryption::status(&path),
             "gnome_marker": gnome_marker,
+            "indexer_excluded": gnome_marker,
             "baloo_excluded": baloo_excluded,
         }));
         return Ok(());
