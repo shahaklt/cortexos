@@ -492,8 +492,12 @@ public:
                     [this](const QString &reason) { emit wavesFailed(reason); });
     }
 
-    Q_INVOKABLE void loadNumbers() {
-        canvasQuery(numbersProcess, {"--numbers"}, [this](const QJsonDocument &document) {
+    // With a period (unix seconds, end exclusive) Numbers counts only that range; without, all time.
+    Q_INVOKABLE void loadNumbers(qint64 from = 0, qint64 to = 0) {
+        QStringList arguments{QStringLiteral("--numbers")};
+        if (to > from)
+            arguments << QString::number(from) << QString::number(to);
+        canvasQuery(numbersProcess, arguments, [this](const QJsonDocument &document) {
             emit numbersReady(document.toVariant());
         }, [this](const QString &reason) { emit numbersFailed(reason); });
     }
@@ -884,6 +888,7 @@ int main(int argc, char *argv[])
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
+    engine.rootContext()->setContextProperty("galleryPage", qEnvironmentVariable("CORPUSBRAIN_VIZ_PAGE"));
     engine.load(QUrl(qEnvironmentVariableIntValue("CORPUSBRAIN_VIZ_GALLERY") == 1
                          ? QStringLiteral("qrc:/viz/VizGallery.qml")
                          : QStringLiteral("qrc:/DayRibbon.qml")));

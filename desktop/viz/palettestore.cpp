@@ -166,7 +166,14 @@ QVariantList PaletteStore::stops(const QString &palette) const
 
 int PaletteStore::roleFor(const QString &, const QString &key) const
 {
-    // Hash UTF-8 explicitly so roles stay stable across Qt versions and processes.
+    // Numeric ids (folders, projects, tags) step five roles at a time: five is coprime with
+    // twelve, so the first twelve ids get twelve different roles and consecutive ids sit far
+    // apart on the wheel instead of colliding by chance.
+    bool numeric = false;
+    const auto id = key.toLongLong(&numeric);
+    if (numeric && id > 0)
+        return int(((id - 1) * 5) % roleNames.size());
+    // Other keys hash UTF-8 explicitly so roles stay stable across Qt versions and processes.
     quint64 seed = 14695981039346656037ULL;
     for (unsigned char byte : key.toUtf8())
         seed = (seed ^ byte) * 1099511628211ULL;

@@ -181,6 +181,16 @@ pub struct MomentCard {
     pub idle_seconds: u16,
     pub project_id: Option<i64>,
     pub promoted_entry_id: Option<i64>,
+    /// Shell commands run in this five-minute window, as stored (already secret-screened at capture).
+    pub commands: Vec<MomentCommand>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct MomentCommand {
+    pub entry_id: i64,
+    pub occurred_at: i64,
+    pub command: String,
+    pub exit_code: Option<i64>,
 }
 
 impl Record {
@@ -211,8 +221,27 @@ impl Record {
                     idle_seconds: row.get(8)?,
                     project_id: row.get(9)?,
                     promoted_entry_id: row.get(10)?,
+                    commands: Vec::new(),
                 }),
-            ).optional()
+            ).optional()?
+            .map(|mut card| {
+                let mut statement = connection.prepare_cached(
+                    "SELECT e.id, e.occurred_at, CAST(e.content AS TEXT), s.exit_code
+                     FROM entries e JOIN shell_commands s ON s.entry_id = e.id
+                     WHERE e.occurred_at >= ?1 AND e.occurred_at < ?2 AND e.tombstoned = 0
+                     ORDER BY e.occurred_at, e.id LIMIT 50",
+                )?;
+                card.commands = statement
+                    .query_map([card.start, card.end], |row| Ok(MomentCommand {
+                        entry_id: row.get(0)?,
+                        occurred_at: row.get(1)?,
+                        command: row.get(2)?,
+                        exit_code: row.get(3)?,
+                    }))?
+                    .collect::<Result<_>>()?;
+                Ok(card)
+            })
+            .transpose()
         })
     }
 }

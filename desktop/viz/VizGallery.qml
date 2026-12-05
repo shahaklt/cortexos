@@ -51,6 +51,16 @@ ApplicationWindow {
                 }
             }
             Item { Layout.fillWidth: true }
+            Repeater {
+                model: gallery.pages
+                delegate: MonoLabel {
+                    required property string modelData
+                    text: modelData
+                    color: gallery.page === modelData ? Tokens.ink : Tokens.muted
+                    MouseArea { anchors.fill: parent; onClicked: gallery.page = parent.modelData }
+                }
+            }
+            Item { Layout.preferredWidth: 24 }
             MonoLabel { text: VizState.filterSummary; color: Tokens.ink }
             Repeater {
                 model: ["full", "empty", "loading", "error"]
@@ -69,9 +79,15 @@ ApplicationWindow {
         }
     }
 
-    GridLayout {
+    property string page: galleryPage.length ? galleryPage : "parts"
+    readonly property var pages: ["parts", "numbers", "time"]
+
+    StackLayout {
         anchors.fill: parent
         anchors.margins: 24
+        currentIndex: Math.max(0, gallery.pages.indexOf(gallery.page))
+
+    GridLayout {
         columns: 3
         columnSpacing: 24
         rowSpacing: 24
@@ -175,6 +191,131 @@ ApplicationWindow {
                 busy: gallery.state === "loading"
                 error: gallery.state === "error" ? qsTr("Could not read tags") : ""
             }
+        }
+    }
+
+        Numbers {
+            report: gallery.state === "full" ? gallery.numbersReport : ({})
+            busy: gallery.state === "loading"
+            error: gallery.state === "error" ? qsTr("Could not read the record") : ""
+        }
+
+        // Time: ribbon across the top, spine on the left, moment card when an hour is clicked.
+        Item {
+            VizFrame {
+                id: ribbonFrame
+                x: 160
+                width: parent.width - 160 - 400
+                height: 96
+                canvas: ribbon
+                railLabel: qsTr("Open Today")
+                plotArea: ribbon.plot
+                DayRibbonViz {
+                    id: ribbon
+                    anchors.fill: parent
+                    hueRole: "mint"
+                    dayStart: gallery.todayStart
+                    hours: gallery.state === "full" ? gallery.ribbonHours : []
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("Could not read the day") : ""
+                    onMomentRequested: (time) => { gallery.momentShown = gallery.sampleMoment(time) }
+                }
+                Rectangle {
+                    visible: ribbon.dragging
+                    x: ribbon.dragFrom; width: ribbon.dragTo - ribbon.dragFrom
+                    y: ribbon.plot.y; height: ribbon.plot.height
+                    color: Tokens.faint; border.color: Tokens.ink
+                }
+            }
+            VizFrame {
+                width: 140
+                height: parent.height
+                canvas: spine
+                SpineRungsViz {
+                    id: spine
+                    anchors.fill: parent
+                    rangeStart: gallery.todayStart
+                    rangeEnd: gallery.todayStart + 86400
+                    rungs: gallery.state === "full" ? gallery.spineRungs : []
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("Could not read the spine") : ""
+                }
+                Rectangle {
+                    visible: spine.dragging
+                    y: spine.dragFrom; height: spine.dragTo - spine.dragFrom
+                    width: parent.width
+                    color: Tokens.faint; border.color: Tokens.ink
+                }
+            }
+            MomentCard {
+                anchors.right: parent.right
+                width: 380
+                moment: gallery.momentShown
+                onCloseRequested: gallery.momentShown = null
+                onPromoteRequested: (start) => gallery.momentShown = Object.assign({}, gallery.momentShown, { promoted_entry_id: 1 })
+            }
+            MonoLabel {
+                x: 160; y: 120
+                text: "Drag the ribbon or the spine to set the period. Click an hour for its moment. Period: " + VizState.periodLabel
+            }
+        }
+    }
+
+    readonly property real todayStart: { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000 }
+    property var momentShown: null
+    Component.onCompleted: if (page === "time") momentShown = sampleMoment(todayStart + 14 * 3600 + 600)
+    function sampleMoment(time) {
+        return {
+            start: time, end: time + 300, dominant_app: "code", dominant_title: "thesis/chapter-3.md — corpusbrain",
+            titles: ["thesis/chapter-3.md", "Harbour sensor dashboard", "Pull request #12"],
+            had_clipboard_change: true, screenshot_ids: [41, 42], keystrokes: 612, idle_seconds: 48,
+            project_id: 1, promoted_entry_id: null,
+            commands: [
+                { entry_id: 7, occurred_at: time + 30, command: "cargo test --locked", exit_code: 101 },
+                { entry_id: 8, occurred_at: time + 140, command: "git commit -m \"Fix tide offsets\"", exit_code: 0 },
+            ],
+        }
+    }
+    property var ribbonHours: {
+        const hours = []
+        for (let h = 0; h < 24; ++h) {
+            const busy = h >= 8 && h <= 22 ? Math.round(40 + 60 * Math.sin((h - 8) / 14 * Math.PI)) : (h === 1 ? 6 : 0)
+            hours.push({ start: todayStart + h * 3600, authored: Math.round(busy / 10), activity: busy, ambient: busy ? 12 : 0,
+                         failures: h === 11 || h === 16 ? 2 : 0, screenshots: busy ? 6 : 0 })
+        }
+        return hours
+    }
+    property var spineRungs: {
+        const rungs = []
+        for (let m = 8 * 60; m < 22 * 60; m += 3) {
+            if ((m * 7) % 11 < 4)
+                continue
+            rungs.push({ start: todayStart + m * 60, project_id: m < 13 * 60 ? 1 : m < 17 * 60 ? 2 : null,
+                         events: 1 + (m * 13) % 9, failed: m % 97 === 0, screenshot: m % 10 === 0 })
+        }
+        return rungs
+    }
+
+    property var numbersReport: {
+        const today = Math.floor(Date.now() / 86400000)
+        const growth = []
+        for (let day = 6; day >= 0; --day)
+            growth.push({ day: (today - day) * 86400, authored: 4 + (day * 5) % 7, activity: 60 + (day * 37) % 50 })
+        return {
+            totals: { authored: 38, activity: 512, words: 18240 },
+            moments: 1204,
+            growth: growth,
+            sources: [
+                { id: null, label: "shell", counts: { authored: 0, activity: 288, words: 0 } },
+                { id: null, label: "web", counts: { authored: 0, activity: 160, words: 0 } },
+                { id: null, label: "notes", counts: { authored: 31, activity: 0, words: 15100 } },
+                { id: null, label: "git", counts: { authored: 7, activity: 64, words: 3140 } },
+            ],
+            projects: [
+                { id: 1, label: "Thesis", counts: { authored: 20, activity: 210, words: 9800 } },
+                { id: 2, label: "Harbour sensor", counts: { authored: 9, activity: 180, words: 4100 } },
+                { id: null, label: "Unattributed", counts: { authored: 9, activity: 122, words: 4340 } },
+            ],
         }
     }
 

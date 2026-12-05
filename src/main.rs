@@ -177,11 +177,23 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if query == "--numbers" {
+            // `--numbers` alone: all time. `--numbers FROM TO`: entries in [FROM, TO), unix seconds.
+            let period = (arguments.next(), arguments.next());
             if arguments.next().is_some() {
                 return Err("Unexpected Numbers argument".into());
             }
-            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
-            println!("{}", serde_json::to_string(&record.numbers(now)?)?);
+            let report = match period {
+                (None, None) => {
+                    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+                    record.numbers(now)?
+                }
+                (Some(from), Some(to)) => record.numbers_between(
+                    from.to_string_lossy().parse()?,
+                    to.to_string_lossy().parse()?,
+                )?,
+                _ => return Err("Numbers takes no period or both FROM and TO".into()),
+            };
+            println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
         if query == "--omnibox" {
