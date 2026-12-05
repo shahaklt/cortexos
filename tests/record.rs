@@ -121,13 +121,15 @@ fn moments_coalesce_and_attribution_prefers_cwd() {
     let fixture = Fixture::new();
     let record = Record::open(&fixture.path()).unwrap();
     let connection = Connection::open(fixture.path()).unwrap();
+    // Project roots must be absolute for the platform; "/repo" is not absolute on Windows.
+    let root = if cfg!(windows) { "C:\\repo" } else { "/repo" };
+    let cwd = std::path::Path::new(root).join("notes");
     connection
-        .execute_batch(
-            r#"
-        INSERT INTO projects(id, name, root_paths, domains, status)
-        VALUES (1, 'repo', '["/repo"]', '[]', 'active'),
-               (2, 'web', '[]', '["example.org"]', 'active');
-    "#,
+        .execute(
+            "INSERT INTO projects(id, name, root_paths, domains, status)
+             VALUES (1, 'repo', json_array(?1), '[]', 'active'),
+                    (2, 'web', '[]', json_array('example.org'), 'active')",
+            [root],
         )
         .unwrap();
     let mut moment = Moment {
@@ -140,7 +142,7 @@ fn moments_coalesce_and_attribution_prefers_cwd() {
         keystrokes: 3,
         idle_seconds: 60,
         attribution: Attribution {
-            cwd: Some(std::path::Path::new("/repo/notes")),
+            cwd: Some(&cwd),
             domain: Some("example.org"),
             ..Attribution::default()
         },

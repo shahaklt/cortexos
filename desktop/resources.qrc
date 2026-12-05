@@ -34,6 +34,8 @@
     <file>viz/Waves.qml</file>
     <file>viz/Numbers.qml</file>
     <file>viz/SpectrumBar.qml</file>
+    <file>viz/Dossier.qml</file>
+    <file>viz/MomentCard.qml</file>
     <file>viz/shaders/marks.vert.qsb</file>
     <file>viz/shaders/marks.frag.qsb</file>
     <file>palettes/default.json</file>
