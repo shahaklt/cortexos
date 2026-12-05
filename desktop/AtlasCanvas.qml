@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtWebEngine
 import QtWebChannel
 import Corpusbrain 1.0
@@ -142,8 +143,13 @@ Item {
         function onNoteHistoryReady(id, rows) {
             if (history.visible && id === history.entryId)
                 history.rows = rows
+            if (id === canvas.selected)
+                surface.detailVersions = rows.map(row => ({ version: row.version, editor: row.editor,
+                                                           created_at: row.created_at, content: row.text }))
         }
         function onNoteSaved(id, success, reason) {
+            if (success && id === canvas.selected)
+                recordBackend.loadNoteHistory(id)
             if (history.visible && history.saving && id === history.entryId) {
                 history.saving = false
                 if (success) {
@@ -713,82 +719,57 @@ Item {
         }
     }
 
-    Pane {
+    // Entry detail: title, meta, body with changes against the previous version, and history
+    // with restore (as a new version). Edit and the daily note stay as shell actions above it.
+    property var detailVersions: []
+    // Developer aid for screenshots: CORPUSBRAIN_OPEN_VIEW=entry:ID selects that entry.
+    Timer {
+        running: typeof startupView !== "undefined" && startupView.startsWith("entry:")
+        interval: 2500
+        onTriggered: canvas.selected = Number(startupView.slice(6))
+    }
+    Connections {
+        target: canvas
+        function onSelectedChanged() {
+            surface.detailVersions = []
+            if (canvas.selected !== 0)
+                recordBackend.loadNoteHistory(canvas.selected)
+        }
+    }
+
+    ColumnLayout {
         id: detail
         visible: canvas.selected !== 0
-        width: 320
-        padding: 16
+        width: 380
+        spacing: 8
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom
-        background: Rectangle {
-            color: "#0a0a0a"
-            border.width: 1
-            border.color: "#262626"
-            radius: 8
-        }
 
-        Button {
-            id: close
-            anchors.right: parent.right
-            text: qsTr("Close")
-            onClicked: canvas.selected = 0
-        }
-
-        Button {
-            id: editButton
-            visible: !!surface.entry && surface.entry.editable
-            text: qsTr("Edit")
-            onClicked: noteEditor.edit(surface.entry)
-        }
-
-        Button {
-            anchors.left: editButton.right
-            anchors.leftMargin: 8
-            visible: editButton.visible
-            text: qsTr("History")
-            onClicked: history.showEntry(surface.entry.id)
-        }
-
-        Button {
-            anchors.right: close.left
-            anchors.rightMargin: 8
-            visible: !!surface.entry && surface.entry.source === "markdown-vault"
-            text: qsTr("Today")
-            onClicked: recordBackend.openDailyNote(surface.entry.id)
-        }
-
-        Label {
-            id: entryTags
-            anchors.top: close.bottom
-            anchors.topMargin: visible ? 12 : 0
-            anchors.left: parent.left
-            anchors.right: parent.right
-            visible: !!surface.entry && !!surface.entry.tags && surface.entry.tags.length > 0
-            color: "#a3a3a3"
-            font.pixelSize: 12
-            textFormat: Text.PlainText
-            wrapMode: Text.WrapAnywhere
-            text: visible ? surface.entry.tags.join(" · ") : ""
-        }
-
-        ScrollView {
-            anchors.top: entryTags.bottom
-            anchors.topMargin: 12
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            anchors.right: parent.right
-            contentWidth: availableWidth
-
-            TextArea {
-                readOnly: true
-                color: "#ffffff"
-                font.pixelSize: 13
-                textFormat: TextEdit.PlainText
-                selectByMouse: true
-                wrapMode: TextEdit.Wrap
-                text: surface.entry ? surface.entry.content : qsTr("Loading entry…")
+        RowLayout {
+            Layout.fillWidth: true
+            visible: !!surface.entry && (surface.entry.editable || surface.entry.source === "markdown-vault")
+            Button {
+                visible: !!surface.entry && surface.entry.editable
+                text: qsTr("Edit")
+                onClicked: noteEditor.edit(surface.entry)
             }
+            Button {
+                visible: !!surface.entry && surface.entry.source === "markdown-vault"
+                text: qsTr("Today")
+                onClicked: recordBackend.openDailyNote(surface.entry.id)
+            }
+            Item { Layout.fillWidth: true }
+        }
+
+        DetailPanel {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            entry: surface.entry
+            versions: surface.detailVersions
+            busy: canvas.selected !== 0 && !surface.entry
+            onCloseRequested: canvas.selected = 0
+            onRestoreRequested: (entryId, base, version) => recordBackend.restoreNote(entryId, base, version)
         }
     }
 }
