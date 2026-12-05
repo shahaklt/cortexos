@@ -22,12 +22,4 @@ QtObject {
     // Spectrum: wordmark bar, active-figure underrules, job progress fills, one headline per screen.
     readonly property var spectrum: ["#e9494f", "#f2905f", "#f4b434", "#f7f13b", "#88ddb8", "#59cf6d",
                                      "#31c4ba", "#5199ec", "#475ad1", "#aa74e7", "#f17eb8", "#e25ae2"]
-
-    function spectrumGradient(orientation) {
-        const stops = spectrum.map((value, index) =>
-            "GradientStop { position: " + (index / (spectrum.length - 1)) + "; color: '" + value + "' }")
-        return Qt.createQmlObject("import QtQuick; Gradient { orientation: "
-            + (orientation === Gradient.Vertical ? "Gradient.Vertical" : "Gradient.Horizontal")
-            + "; " + stops.join("; ") + " }", this)
-    }
 }

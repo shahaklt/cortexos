@@ -51,6 +51,16 @@ ApplicationWindow {
                 }
             }
             Item { Layout.fillWidth: true }
+            Repeater {
+                model: gallery.pages
+                delegate: MonoLabel {
+                    required property string modelData
+                    text: modelData
+                    color: gallery.page === modelData ? Tokens.ink : Tokens.muted
+                    MouseArea { anchors.fill: parent; onClicked: gallery.page = parent.modelData }
+                }
+            }
+            Item { Layout.preferredWidth: 24 }
             MonoLabel { text: VizState.filterSummary; color: Tokens.ink }
             Repeater {
                 model: ["full", "empty", "loading", "error"]
@@ -69,9 +79,15 @@ ApplicationWindow {
         }
     }
 
-    GridLayout {
+    property string page: galleryPage.length ? galleryPage : "parts"
+    readonly property var pages: ["parts", "numbers"]
+
+    StackLayout {
         anchors.fill: parent
         anchors.margins: 24
+        currentIndex: Math.max(0, gallery.pages.indexOf(gallery.page))
+
+    GridLayout {
         columns: 3
         columnSpacing: 24
         rowSpacing: 24
@@ -175,6 +191,36 @@ ApplicationWindow {
                 busy: gallery.state === "loading"
                 error: gallery.state === "error" ? qsTr("Could not read tags") : ""
             }
+        }
+    }
+
+        Numbers {
+            report: gallery.state === "full" ? gallery.numbersReport : ({})
+            busy: gallery.state === "loading"
+            error: gallery.state === "error" ? qsTr("Could not read the record") : ""
+        }
+    }
+
+    property var numbersReport: {
+        const today = Math.floor(Date.now() / 86400000)
+        const growth = []
+        for (let day = 6; day >= 0; --day)
+            growth.push({ day: (today - day) * 86400, authored: 4 + (day * 5) % 7, activity: 60 + (day * 37) % 50 })
+        return {
+            totals: { authored: 38, activity: 512, words: 18240 },
+            moments: 1204,
+            growth: growth,
+            sources: [
+                { id: null, label: "shell", counts: { authored: 0, activity: 288, words: 0 } },
+                { id: null, label: "web", counts: { authored: 0, activity: 160, words: 0 } },
+                { id: null, label: "notes", counts: { authored: 31, activity: 0, words: 15100 } },
+                { id: null, label: "git", counts: { authored: 7, activity: 64, words: 3140 } },
+            ],
+            projects: [
+                { id: 1, label: "Thesis", counts: { authored: 20, activity: 210, words: 9800 } },
+                { id: 2, label: "Harbour sensor", counts: { authored: 9, activity: 180, words: 4100 } },
+                { id: null, label: "Unattributed", counts: { authored: 9, activity: 122, words: 4340 } },
+            ],
         }
     }
 

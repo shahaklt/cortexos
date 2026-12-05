@@ -1,6 +1,6 @@
 # Build the desktop, open the viz gallery, and save a screenshot. Usage:
 #   .\tools\run-gallery.ps1 -Shot $env:TEMP\gallery.png [-NoBuild] [-Keep]
-param([string]$Shot = "$env:TEMP\cb-gallery.png", [switch]$NoBuild, [switch]$Keep, [int]$Wait = 5)
+param([string]$Shot = "$env:TEMP\cb-gallery.png", [string]$Page = "parts", [switch]$NoBuild, [switch]$Keep, [int]$Wait = 5)
 $ErrorActionPreference = "Continue"
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 Get-Process corpusbrain-desktop -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -11,6 +11,7 @@ if (-not $NoBuild) {
 }
 $env:PATH = "C:\Qt\6.8.1\msvc2022_64\bin;$env:PATH"
 $env:CORPUSBRAIN_VIZ_GALLERY = "1"
+$env:CORPUSBRAIN_VIZ_PAGE = $Page
 $env:CORPUSBRAIN_PALETTE_DIR = Join-Path $repo "desktop\palettes"
 $process = Start-Process -FilePath (Join-Path $repo "desktop\build\release\corpusbrain-desktop.exe") `
     -ArgumentList (Join-Path $repo "target\debug\corpusbrain.exe"), "$env:TEMP\cb-gallery.db" `

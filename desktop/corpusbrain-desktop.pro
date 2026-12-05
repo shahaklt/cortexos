@@ -15,7 +15,8 @@ VIZ = palettestore \
     kindslistviz \
     healthdotsviz \
     palettewheelviz \
-    wavesviz
+    wavesviz \
+    sparklineviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h
