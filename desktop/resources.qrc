@@ -38,6 +38,8 @@
     <file>viz/MomentCard.qml</file>
     <file>viz/Navigator.qml</file>
     <file>viz/ReviewList.qml</file>
+    <file>viz/DetailPanel.qml</file>
+    <file>viz/JobDossier.qml</file>
     <file>viz/shaders/marks.vert.qsb</file>
     <file>viz/shaders/marks.frag.qsb</file>
     <file>palettes/default.json</file>

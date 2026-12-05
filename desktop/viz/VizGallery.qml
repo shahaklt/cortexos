@@ -81,7 +81,7 @@ ApplicationWindow {
     }
 
     property string page: galleryPage.length ? galleryPage : "parts"
-    readonly property var pages: ["parts", "numbers", "time", "table", "structure", "review"]
+    readonly property var pages: ["parts", "numbers", "time", "table", "structure", "review", "detail"]
 
     StackLayout {
         anchors.fill: parent
@@ -357,6 +357,41 @@ ApplicationWindow {
                     : Object.assign({}, item, { accepted: action === "undo" ? null : action === "accept" }))
             }
         }
+
+        // Detail: an entry with three versions; the newest shows its changes against the last.
+        RowLayout {
+            spacing: 24
+            DetailPanel {
+                Layout.preferredWidth: 520
+                Layout.fillHeight: true
+                entry: gallery.state === "full" ? gallery.detailEntry : null
+                versions: gallery.state === "full" ? gallery.detailVersions : []
+                busy: gallery.state === "loading"
+                error: gallery.state === "error" ? qsTr("Could not read the entry") : ""
+                onRestoreRequested: (id, base, version) => detailStatus.text = "Restore v" + version + " of entry " + id + " on top of v" + base
+            }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                MonoLabel { id: detailStatus; text: "History lists versions newest first"; color: Tokens.ink }
+                Item { height: 24 }
+                JobDossier {
+                    Layout.preferredWidth: 520
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("The run stopped") : ""
+                    job: gallery.state === "full" ? {
+                        title: "Tag run 3 · thesis themes", stage: 4, progress: 0.62, state: "running",
+                        rows: [
+                            { label: "Schema", value: "thesis-themes v2" }, { label: "Model", value: "ollama · llama3.2 · local" },
+                            { label: "Scope", value: "501 entries in Thesis, last 90 days" }, { label: "Sample", value: "20 approved, A/B against v1" },
+                            { label: "Batch", value: "12 of 21 · resumable by run id 3" }, { label: "Route key", value: "", revealed: false },
+                        ],
+                        cells: gallery.runCells,
+                    } : ({})
+                    onRevealRequested: (row) => detailStatus.text = "Reveal requested for row " + row
+                }
+            }
+        }
     }
 
     readonly property real todayStart: { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000 }
@@ -393,6 +428,27 @@ ApplicationWindow {
           evidence: "Bowing exercises, slow full bows on open strings, then the Kreutzer etude at 60." },
         { id: 4, entry_id: 107, run_id: 2, kind: "tag", value: "baking", model: "no-ai", confidence: 1, accepted: false,
           evidence: "Starter feeding log: 1:5:5 at 21 degrees, doubled in six hours." },
+    ]
+    property var detailEntry: ({
+        id: 104, kind: "note", source: "vault", occurred_at: Date.now() / 1000 - 7200, version: 2, editable: true,
+        tags: ["thesis", "tides"],
+        content: "# Tidal offsets derivation
+
+The harbour gauge lags the open-sea prediction by about 34 minutes at springs. Use the cosine fit from the March run, not the linear one.",
+    })
+    property var detailVersions: [
+        { version: 0, editor: "original", created_at: Date.now() / 1000 - 86400 * 3,
+          content: "# Tidal offsets
+
+The harbour gauge lags the open-sea prediction by about 20 minutes. Use the linear fit." },
+        { version: 1, editor: "you", created_at: Date.now() / 1000 - 86400,
+          content: "# Tidal offsets derivation
+
+The harbour gauge lags the open-sea prediction by about 34 minutes. Use the linear fit from the March run." },
+        { version: 2, editor: "claude", created_at: Date.now() / 1000 - 7200,
+          content: "# Tidal offsets derivation
+
+The harbour gauge lags the open-sea prediction by about 34 minutes at springs. Use the cosine fit from the March run, not the linear one." },
     ]
     property var momentShown: null
     Component.onCompleted: if (page === "time") momentShown = sampleMoment(todayStart + 14 * 3600 + 600)
