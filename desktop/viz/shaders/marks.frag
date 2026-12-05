@@ -4,6 +4,7 @@ layout(location = 0) in vec2 vLocal;
 layout(location = 1) in vec4 vColour;
 layout(location = 2) in vec4 vShape;
 layout(location = 3) in vec3 vRing;
+layout(location = 4) in float vParam;
 
 layout(location = 0) out vec4 fragColour;
 
@@ -29,6 +30,7 @@ const int HEXAGON = 6;
 const int CROSS = 7;
 const int ASTERISK = 8;
 const int SQUARE = 9;
+const int SECTOR = 10;   // annulus of thickness `stroke`, sweep `vParam` centred on +x
 
 float box(vec2 p, vec2 b)
 {
@@ -65,7 +67,7 @@ float hexagon(vec2 p, float r)
 }
 
 // Signed distance in pixels; negative inside.
-float shapeDistance(int shape, vec2 p, vec2 h, float stroke)
+float shapeDistance(int shape, vec2 p, vec2 h, float stroke, float param)
 {
     float r = min(h.x, h.y);
     float line = max(stroke, 1.0) * 0.5;
@@ -86,6 +88,13 @@ float shapeDistance(int shape, vec2 p, vec2 h, float stroke)
         float b = segment(p, vec2(0.0, r * 0.45), vec2(r, -r * 0.45));
         return min(a, b) - line;
     }
+    if (shape == SECTOR) {
+        float radius = length(p);
+        float band = abs(radius - (r - stroke * 0.5)) - stroke * 0.5;
+        // Angular edge as an arc-length distance so AA stays even along the cut.
+        float angle = abs(atan(p.y, p.x)) - param * 0.5;
+        return max(band, angle * radius);
+    }
     if (shape == HEXAGON)
         return hexagon(p, r * 0.9);
     if (shape == CROSS)
@@ -104,8 +113,8 @@ void main()
     int shape = int(vShape.x + 0.5);
     vec2 h = vShape.yz;
     float stroke = vShape.w;
-    float d = shapeDistance(shape, vLocal, h, stroke);
-    bool lineGlyph = shape == RING || shape == CHEVRON || shape == CROSS || shape == ASTERISK;
+    float d = shapeDistance(shape, vLocal, h, stroke, vParam);
+    bool lineGlyph = shape == SECTOR || shape == RING || shape == CHEVRON || shape == CROSS || shape == ASTERISK;
     // A stroke on a filled shape draws its outline instead.
     if (stroke > 0.0 && !lineGlyph)
         d = abs(d + stroke * 0.5) - stroke * 0.5;

@@ -51,12 +51,13 @@ public:
         Cross = 7,
         Asterisk = 8,
         Square = 9,
+        Sector = 10,   // annulus of thickness `stroke`, sweep in `w` (radians), centred on rotation
     };
     Q_ENUM(Shape)
 
     // One instance. Kept tightly packed; the GPU reads it as-is.
     struct Mark {
-        float x = 0, y = 0, z = 0, w = 0;      // position in mark space
+        float x = 0, y = 0, z = 0, w = 0;      // position in mark space; w is a shape parameter
         float width = 0, height = 0;           // size in logical px
         float rotation = 0;                    // radians
         float stroke = 0;                      // px; 0 = filled

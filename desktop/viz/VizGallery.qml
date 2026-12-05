@@ -160,6 +160,12 @@ ApplicationWindow {
                 MonoLabel { id: healthOpened; y: 24; text: "Click a dot" }
             }
         }
+
+        GalleryCell {
+            title: "Palette wheel"
+            Layout.rowSpan: 1
+            PaletteWheel { anchors.fill: parent }
+        }
     }
 
     // Run grid: 120 rows of a tagging batch, a third accepted, a few highlighted.

@@ -30,6 +30,7 @@
     <file>viz/VizFrame.qml</file>
     <file>viz/MonoLabel.qml</file>
     <file>viz/VizGallery.qml</file>
+    <file>viz/PaletteWheel.qml</file>
     <file>viz/shaders/marks.vert.qsb</file>
     <file>viz/shaders/marks.frag.qsb</file>
     <file>palettes/default.json</file>

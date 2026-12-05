@@ -28,10 +28,14 @@ Item {
                : modelData.valign === "center" ? modelData.y - implicitHeight / 2 : modelData.y
             text: modelData.text
             small: modelData.small === true
+            font.pixelSize: modelData.size !== undefined ? modelData.size : (small ? Tokens.monoSmall : Tokens.monoSize)
+            font.family: modelData.prose === true ? Tokens.prose : Tokens.mono
+            font.capitalization: modelData.prose === true ? Font.MixedCase : Font.AllUppercase
             strong: modelData.strong === true
             color: modelData.colour !== undefined ? modelData.colour : Tokens.muted
             rotation: modelData.rotation || 0
-            transformOrigin: Item.Left
+            transformOrigin: modelData.align === "right" ? Item.Right
+                             : modelData.align === "center" ? Item.Center : Item.Left
             opacity: modelData.opacity !== undefined ? modelData.opacity : 1
         }
     }
