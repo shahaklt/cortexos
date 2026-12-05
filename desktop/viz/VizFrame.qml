@@ -28,10 +28,10 @@ Item {
                : modelData.valign === "center" ? modelData.y - implicitHeight / 2 : modelData.y
             text: modelData.text
             small: modelData.small === true
-            font.pixelSize: modelData.size !== undefined ? modelData.size : (small ? Tokens.monoSmall : Tokens.monoSize)
+            size: modelData.size !== undefined ? modelData.size : (small ? Tokens.monoSmall : Tokens.monoSize)
             font.family: modelData.prose === true ? Tokens.prose : Tokens.mono
             font.capitalization: modelData.prose === true ? Font.MixedCase : Font.AllUppercase
-            font.letterSpacing: modelData.prose === true ? 0 : 0.08 * font.pixelSize
+            font.letterSpacing: modelData.prose === true ? 0 : 0.08 * size
             width: modelData.width !== undefined ? modelData.width : implicitWidth
             wrapMode: modelData.wrap === true ? Text.WordWrap : Text.NoWrap
             elide: modelData.wrap === true ? Text.ElideNone : Text.ElideRight

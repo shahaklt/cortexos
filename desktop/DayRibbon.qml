@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs as FileDialogs
 import QtQuick.Layouts
+import Corpusbrain
 
 ApplicationWindow {
     id: window
@@ -278,6 +279,14 @@ ApplicationWindow {
             recordBackend.checkRecordEncryption()
         if (recordBackend.startWalkthrough)
             walkthrough.start()
+        // Developer aid for screenshots: CORPUSBRAIN_OPEN_VIEW opens one view after load.
+        if (startupView.length)
+            startupTimer.start()
+    }
+    Timer {
+        id: startupTimer
+        interval: 1500
+        onTriggered: startupView === "waves" ? waves.open() : window.navigate(startupView)
     }
 
     Timer {
@@ -661,33 +670,31 @@ ApplicationWindow {
         onActivated: key => window.navigate(key)
     }
 
-    ToolButton {
+    // Health: encryption, backup and indexing as three 7 px dots. Filled is good, hollow needs
+    // attention, the red role is failing. Each opens record protection.
+    VizFrame {
         anchors.horizontalCenter: rail.horizontalCenter
         anchors.bottom: rail.bottom
-        anchors.bottomMargin: 4
-        width: 40
-        height: 20
-        padding: 0
+        anchors.bottomMargin: 10
+        width: 36
+        height: 8
         visible: rail.visible
-        Accessible.name: window.encryptionLabel
-        ToolTip.visible: hovered
-        ToolTip.text: window.encryptionLabel
-        onClicked: window.showRecordTrust()
-        background: Rectangle {
-            radius: 4
-            color: parent.hovered ? "#141414" : "transparent"
-        }
-        contentItem: Item {
-            Rectangle {
-                anchors.centerIn: parent
-                width: 6
-                height: 6
-                radius: 3
-                color: window.encryptionStatus === "encrypted" ? "#ffffff"
-                       : window.encryptionStatus === "unencrypted" ? "#000000" : "#737373"
-                border.width: window.encryptionStatus === "unencrypted" ? 1 : 0
-                border.color: "#ffffff"
-            }
+        canvas: healthDots
+        HealthDotsViz {
+            id: healthDots
+            anchors.fill: parent
+            Accessible.name: window.encryptionLabel
+            checks: [
+                { id: "encryption", detail: window.encryptionLabel,
+                  state: window.encryptionStatus === "encrypted" ? "good" : "attention" },
+                { id: "backup", state: "attention", detail: qsTr("No backup configured") },
+                { id: "indexing",
+                  state: window.recordPlatform === "linux"
+                         ? (window.gnomeIndexerMarker && window.balooExcluded !== false ? "good" : "attention")
+                         : (window.gnomeIndexerMarker ? "good" : "attention"),
+                  detail: window.gnomeIndexerMarker ? qsTr("Excluded from OS search") : qsTr("Not excluded from OS search") },
+            ]
+            onOpened: window.showRecordTrust()
         }
     }
 

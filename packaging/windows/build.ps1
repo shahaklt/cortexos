@@ -21,6 +21,7 @@ Copy-Item -Force $BackendBinary (Join-Path $stage "corpusbrain.exe")
 Copy-Item -Force $DesktopBinary (Join-Path $stage "corpusbrain-desktop.exe")
 Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-maintenance.ps1") (Join-Path $stage "corpusbrain-maintenance.ps1")
 Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-maintenance-task.xml") (Join-Path $stage "corpusbrain-maintenance-task.xml")
+Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-capture-task.xml") (Join-Path $stage "corpusbrain-capture-task.xml")
 Copy-Item -Force (Join-Path $repo "browser-extension\*") (Join-Path $stage "browser-extension\")
 Copy-Item -Force (Join-Path $repo "hooks\*") (Join-Path $stage "hooks\")
 # Palettes ship beside the executable so they can be edited and hot-reloaded.

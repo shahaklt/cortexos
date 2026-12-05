@@ -2,7 +2,7 @@ mod agent_actions;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 mod clipboard_capture;
 pub mod file_capture;
 pub mod git_capture;
@@ -14,7 +14,7 @@ pub mod notes;
 pub mod numbers;
 mod omnibox;
 pub mod review;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub mod screenshot_capture;
 mod secret_screen;
 use rusqlite::{Connection, OpenFlags, Result, params};
@@ -453,6 +453,9 @@ fn attribute(projects: &[Project], evidence: &Attribution<'_>) -> Option<i64> {
 
 #[cfg(target_os = "linux")]
 pub mod terminal_capture;
+
+#[cfg(target_os = "windows")]
+pub mod windows_capture;
 
 #[cfg(target_os = "linux")]
 pub mod x11_capture;

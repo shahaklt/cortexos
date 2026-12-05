@@ -42,6 +42,19 @@ Pop-Location
 - **Live PowerShell hook**: dot-source `hooks\powershell.ps1` from your `$PROFILE`.
 - **Browsers**: Chromium/Edge/Brave/Chrome/Firefox SQLite read-only snapshot backfill and optional browser extension.
 - **Platform diagnostics**: run `corpusbrain.exe --default-record --platform-status` to check PSReadLine, Windows Search exclusion, and BitLocker status.
+- **Ambient capture (opt-in)**: foreground window and title through a WinEvent hook, idle time,
+  clipboard (plain text under 4 KB, secret-screened, skipped when a password manager marks it
+  `ExcludeClipboardContentFromMonitorProcessing`) and, with `--screenshots`, a PrintWindow capture
+  every 60 s or on window change that is stored only after OCR secret screening:
+  ```powershell
+  corpusbrain.exe --default-record --watch-windows-focus --clipboard [--screenshots]
+  ```
+  To run it at logon, register the per-user task:
+  ```powershell
+  schtasks /Create /TN "\corpusbrain\AmbientCapture" `
+      /XML "$env:LOCALAPPDATA\Programs\corpusbrain\corpusbrain-capture-task.xml" /F
+  ```
+  Pause, resume and status use the same switches as Linux (`--capture-pause ambient`, Capture panel).
 - **Global daily-note shortcut**: `Ctrl+Alt+D` registers via Win32 `RegisterHotKey` while a vault is connected.
 
 ## Nightly maintenance Task Scheduler
