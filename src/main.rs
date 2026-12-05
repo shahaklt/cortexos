@@ -142,6 +142,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--you" {
+            // --you FROM TO: recurring themes, first-raised dates and idea connections, from the
+            // author's own words. Deterministic; no model calls.
+            let mut bounds = arguments.map(|arg| arg.to_string_lossy().parse::<i64>());
+            let (Some(Ok(from)), Some(Ok(to)), None) = (bounds.next(), bounds.next(), bounds.next()) else {
+                return Err("Expected --you FROM TO in unix seconds".into());
+            };
+            println!("{}", serde_json::to_string(&record.you(from, to).map_err(std::io::Error::other)?)?);
+            return Ok(());
+        }
         if query == "--ots-consent" || query == "--ots-stamp" || query == "--ots-upgrade"
             || query == "--ots-status" || query == "--ots-export"
         {
