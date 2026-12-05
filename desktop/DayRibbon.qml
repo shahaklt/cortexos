@@ -122,7 +122,7 @@ ApplicationWindow {
         case "you": youView.open(); break
         case "lab": labView.open(); break
         case "learn": learnView.open(); break
-        case "files": vault.open(); break
+        case "files": filesView.open(); break
         case "add": addNote.open(); break
         case "capture": capturePanel.open(); break
         case "more": navigationMenu.popup(); break
@@ -172,6 +172,7 @@ ApplicationWindow {
     YouDialog { id: youView }
     LabDialog { id: labView }
     LearnDialog { id: learnView }
+    FilesDialog { id: filesView; onVaultRequested: vault.open() }
     WavesDialog { id: waves }
     SearchesDialog { id: searches }
     ProjectsDialog { id: projects }

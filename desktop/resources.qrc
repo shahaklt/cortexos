@@ -11,6 +11,7 @@
     <file>YouDialog.qml</file>
     <file>LabDialog.qml</file>
     <file>LearnDialog.qml</file>
+    <file>FilesDialog.qml</file>
     <file>ViewPanel.qml</file>
     <file>Walkthrough.qml</file>
     <file>ComparisonCanvas.qml</file>

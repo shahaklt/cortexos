@@ -142,6 +142,21 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--import-documents" {
+            let paths: Vec<PathBuf> = arguments.map(PathBuf::from).collect();
+            if paths.is_empty() {
+                return Err("Expected one or more files or folders".into());
+            }
+            println!("{}", serde_json::to_string(&record.import_documents(&paths).map_err(std::io::Error::other)?)?);
+            return Ok(());
+        }
+        if query == "--files" {
+            // --files [QUERY [OFFSET]]: documents with previews and provenance, newest import first.
+            let search = arguments.next().map(|arg| arg.to_string_lossy().into_owned()).unwrap_or_default();
+            let offset = arguments.next().map(|arg| arg.to_string_lossy().parse::<i64>()).transpose()?.unwrap_or(0);
+            println!("{}", serde_json::to_string(&record.documents(&search, offset).map_err(std::io::Error::other)?)?);
+            return Ok(());
+        }
         if query == "--learn" {
             // JSON request on stdin: {action: sets} | {action: cards, set} | {action: grade, entry_id, grade}
             if arguments.next().is_some() {
