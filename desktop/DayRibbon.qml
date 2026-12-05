@@ -34,6 +34,8 @@ ApplicationWindow {
     property string encryptionStatus: ""
     property bool gnomeIndexerMarker: false
     property string recordPlatform: ""
+    property bool otsConsent: false
+    property string otsStatus: ""
     property var balooExcluded: null
     readonly property string encryptionLabel: {
         switch (encryptionStatus) {
@@ -433,6 +435,7 @@ ApplicationWindow {
             border.color: window.activeTheme.border
             radius: 8
         }
+        onOpened: recordBackend.timestamps(["--ots-consent"])
         onClosed: if (window.encryptionStatus)
             shellSettings.acknowledgedEncryptionStatus = window.encryptionStatus
         contentItem: ColumnLayout {
@@ -459,6 +462,40 @@ ApplicationWindow {
                                                  : qsTr("GNOME search exclusion marker missing")
                 wrapMode: Text.WordWrap
             }
+            // Consent sheet for the only outbound route this dialog offers.
+            Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: "#262626" }
+            Label {
+                Layout.fillWidth: true
+                font.weight: Font.Medium
+                text: qsTr("Timestamp proofs")
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                color: "#a3a3a3"
+                text: qsTr("When on, Stamp sends one 32-byte checkpoint hash of the record to four public OpenTimestamps calendars. No entry content leaves this computer. Proofs are kept in the record and can be checked offline or with the standard ots client.")
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Switch {
+                    id: otsConsent
+                    text: checked ? qsTr("On") : qsTr("Off")
+                    checked: window.otsConsent
+                    onToggled: recordBackend.timestamps(["--ots-consent", checked ? "on" : "off"])
+                }
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTr("Stamp now")
+                    enabled: otsConsent.checked
+                    onClicked: { window.otsStatus = qsTr("Sending checkpoint"); recordBackend.timestamps(["--ots-stamp"]) }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: window.otsStatus.length > 0
+                wrapMode: Text.WordWrap
+                text: window.otsStatus
+            }
             Label {
                 Layout.fillWidth: true
                 visible: window.recordPlatform === "linux"
@@ -482,6 +519,14 @@ ApplicationWindow {
                     && status !== shellSettings.acknowledgedEncryptionStatus)
                 recordTrust.open()
         }
+        function onTimestampsReady(action, report) {
+            if (action === "--ots-consent")
+                window.otsConsent = report.consent === true
+            else if (action === "--ots-stamp")
+                window.otsStatus = qsTr("Checkpoint %1 sent to %2 calendars; the proof completes once Bitcoin confirms it.")
+                    .arg(report.id).arg(report.pending.length)
+        }
+        function onTimestampsFailed(reason) { window.otsStatus = reason }
         function onCanvasViewReady(view) {
             window.canvasAppearance = Object.assign({}, window.defaultAppearance, view.appearance || {})
         }

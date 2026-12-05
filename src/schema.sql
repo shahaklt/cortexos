@@ -150,6 +150,15 @@ CREATE TABLE IF NOT EXISTS screenshots (
     ocr_text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS screenshots_time ON screenshots(occurred_at);
+-- Screenshot regions to pixelate before OCR, as fractions of the window, per window title.
+CREATE TABLE IF NOT EXISTS blur_regions (
+    id INTEGER PRIMARY KEY,
+    title TEXT NOT NULL,
+    x REAL NOT NULL CHECK(x BETWEEN 0 AND 1),
+    y REAL NOT NULL CHECK(y BETWEEN 0 AND 1),
+    width REAL NOT NULL CHECK(width > 0 AND width <= 1),
+    height REAL NOT NULL CHECK(height > 0 AND height <= 1)
+);
 
 CREATE TABLE IF NOT EXISTS moment_promotions (
     moment_start INTEGER PRIMARY KEY,
@@ -221,3 +230,10 @@ BEGIN
     INSERT INTO entry_promotions(entry_id) VALUES(NEW.id)
     ON CONFLICT(entry_id) DO UPDATE SET promoted_at = excluded.promoted_at;
 END;
+-- OpenTimestamps checkpoints: the record's 32-byte digest and its .ots proof (pending, then upgraded).
+CREATE TABLE IF NOT EXISTS checkpoints (
+    id INTEGER PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    digest BLOB NOT NULL CHECK(length(digest) = 32),
+    proof BLOB NOT NULL
+);

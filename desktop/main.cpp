@@ -353,6 +353,16 @@ public:
                     [this](const QString &reason) { emit reviewFailed(reason); });
     }
 
+    // OpenTimestamps: consent on/off, stamp, upgrade, status. Only stamp and upgrade go online,
+    // and the backend refuses both while consent is off.
+    Q_INVOKABLE void timestamps(const QStringList &arguments) {
+        if (otsProcess.state() != QProcess::NotRunning || arguments.isEmpty())
+            return;
+        canvasQuery(otsProcess, arguments,
+                    [this, arguments](const QJsonDocument &document) { emit timestampsReady(arguments.first(), document.toVariant()); },
+                    [this](const QString &reason) { emit timestampsFailed(reason); });
+    }
+
     // Filing from the folder tree. One write at a time; the tree refreshes from brain points.
     Q_INVOKABLE void fileEntries(qint64 folder, const QVariantList &ids) {
         if (fileProcess.state() != QProcess::NotRunning || folder <= 0 || ids.isEmpty())
@@ -526,6 +536,8 @@ public:
 
 signals:
     void dataPaletteChanged();
+    void timestampsReady(const QString &action, const QVariant &report);
+    void timestampsFailed(const QString &reason);
     void recordProtectionReady(const QVariantMap &report);
     void addNoteReady();
     void addNoteFailed(const QString &reason);
@@ -792,6 +804,7 @@ private:
     QProcess reviewListProcess;
     QProcess reviewWriteProcess;
     QProcess fileProcess;
+    QProcess otsProcess;
     QProcess retentionProcess;
     QProcess tableProcess;
     QProcess hostedProcess;

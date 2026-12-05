@@ -142,6 +142,46 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--ots-consent" || query == "--ots-stamp" || query == "--ots-upgrade"
+            || query == "--ots-status" || query == "--ots-export"
+        {
+            // OpenTimestamps. Only --ots-stamp and --ots-upgrade go online, and only with consent on.
+            let argument = arguments.next().map(|arg| arg.to_string_lossy().into_owned());
+            let extra = arguments.next().map(PathBuf::from);
+            let output = match (query.to_str().unwrap_or_default(), argument.as_deref()) {
+                ("--ots-consent", Some(state @ ("on" | "off"))) => {
+                    record.set_ots_consent(state == "on").map_err(std::io::Error::other)?;
+                    serde_json::json!({"consent": state == "on", "sends": "one 32-byte checkpoint hash per stamp",
+                                       "calendars": corpusbrain::opentimestamps::DEFAULT_CALENDARS})
+                }
+                ("--ots-consent", None) => serde_json::json!({"consent": record.ots_consent().map_err(std::io::Error::other)?}),
+                ("--ots-stamp", None) => serde_json::to_value(record.ots_stamp().map_err(std::io::Error::other)?)?,
+                ("--ots-upgrade", Some(id)) => serde_json::to_value(record.ots_upgrade(id.parse()?).map_err(std::io::Error::other)?)?,
+                ("--ots-status", Some(id)) => serde_json::to_value(record.ots_status(id.parse()?).map_err(std::io::Error::other)?)?,
+                ("--ots-export", Some(id)) => {
+                    let target = extra.ok_or("Expected an output .ots path")?;
+                    std::fs::write(&target, record.ots_proof(id.parse()?).map_err(std::io::Error::other)?)?;
+                    serde_json::json!({"written": target})
+                }
+                _ => return Err("Expected --ots-consent on|off, --ots-stamp, --ots-upgrade ID, --ots-status ID or --ots-export ID FILE".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
+        if query == "--blur-region" {
+            // --blur-region list | add TITLE X Y W H | remove ID   (X, Y, W, H as window fractions)
+            let parts: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let output = match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                ["list"] => serde_json::to_value(record.blur_regions().map_err(std::io::Error::other)?)?,
+                ["add", title, x, y, w, h] => serde_json::json!({"id": record
+                    .add_blur_region(title, x.parse()?, y.parse()?, w.parse()?, h.parse()?)
+                    .map_err(std::io::Error::other)?}),
+                ["remove", id] => serde_json::json!({"removed": record.remove_blur_region(id.parse()?).map_err(std::io::Error::other)?}),
+                _ => return Err("Expected list, add TITLE X Y W H, or remove ID".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
         if query == "--import-ai-chats" {
             // --import-ai-chats claude-code|codex|antigravity [ROOT]: sessions as T1, tool calls as T2.
             let agent = arguments

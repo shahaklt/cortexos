@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 pub(crate) fn capture_x11(
     record: &Record,
     window: u32,
+    title: &str,
     occurred_at: i64,
 ) -> SourceResult<Option<i64>> {
     let output = Command::new("timeout")
@@ -18,7 +19,7 @@ pub(crate) fn capture_x11(
     if !output.status.success() {
         return Ok(None);
     }
-    store_screened_png(record, output.stdout, occurred_at)
+    store_screened_png(record, output.stdout, occurred_at, title)
 }
 
 #[cfg(target_os = "linux")]
@@ -42,7 +43,7 @@ pub fn portal_capture(record: &Record) -> SourceResult<Option<i64>> {
         .take(12 * 1024 * 1024 + 1)
         .read_to_end(&mut image)?;
     let time = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-    store_screened_png(record, image, time)
+    store_screened_png(record, image, time, "")
 }
 
 /// OCR for secret screening. A screenshot whose text cannot be read is never stored: without the
@@ -120,10 +121,16 @@ pub(crate) fn store_screened_png(
     record: &Record,
     image: Vec<u8>,
     occurred_at: i64,
+    title: &str,
 ) -> SourceResult<Option<i64>> {
     if !image.starts_with(b"\x89PNG\r\n\x1a\n") || image.len() > 12 * 1024 * 1024 {
         return Ok(None);
     }
+    // Blur regions saved for this window title before OCR, so blurred content is never read.
+    let regions = record.blur_regions_for(title)?;
+    let Some(image) = crate::region_blur::apply(&image, &regions) else {
+        return Ok(None);
+    };
     let Some(text) = recognise(&image)? else {
         return Ok(None);
     };
