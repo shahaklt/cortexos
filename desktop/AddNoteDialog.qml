@@ -11,9 +11,9 @@ Dialog {
     modal: true
     closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
     background: Rectangle {
-        color: "#0a0a0a"
+        color: "#000000"
         border.width: 1
-        border.color: "#262626"
+        border.color: "#383838"
         radius: 8
     }
 

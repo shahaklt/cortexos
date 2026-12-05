@@ -8,12 +8,12 @@ Rectangle {
     required property bool compact
     required property string active
     required property var actions
-    property color surfaceColor: "#0a0a0a"
-    property color borderColor: "#262626"
-    property color hoverColor: "#141414"
+    property color surfaceColor: "#000000"
+    property color borderColor: "#383838"
+    property color hoverColor: "#1a1a1a"
     property color accentColor: "#ffffff"
     property color accentTextColor: "#000000"
-    property color secondaryTextColor: "#a3a3a3"
+    property color secondaryTextColor: "#8c8c8c"
     signal activated(string key)
 
     color: surfaceColor

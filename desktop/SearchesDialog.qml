@@ -12,9 +12,9 @@ Dialog {
     height: Math.min(632, parent.height - 48)
     standardButtons: Dialog.Close
     background: Rectangle {
-        color: "#0a0a0a"
+        color: "#000000"
         border.width: 1
-        border.color: "#262626"
+        border.color: "#383838"
         radius: 8
     }
 
@@ -89,14 +89,14 @@ Dialog {
                     text: Qt.formatDateTime(new Date(item.modelData.at * 1000), Locale.ShortFormat)
                     font.family: "Ubuntu Mono"
                     font.pixelSize: 12
-                    color: "#a3a3a3"
+                    color: "#8c8c8c"
                 }
                 Label {
                     Layout.leftMargin: 12
                     visible: item.modelData.clicked.length === 0
                     text: qsTr("No linked clicks recorded")
                     font.pixelSize: 12
-                    color: "#737373"
+                    color: "#8c8c8c"
                 }
                 Repeater {
                     model: item.modelData.clicked
@@ -110,7 +110,7 @@ Dialog {
                         contentItem: Label { text: click.text; color: "#ffffff"; font.pixelSize: 13; textFormat: Text.PlainText; elide: Text.ElideRight }
                     }
                 }
-                Rectangle { Layout.fillWidth: true; height: 1; color: "#262626" }
+                Rectangle { Layout.fillWidth: true; height: 1; color: "#383838" }
             }
         }
         RowLayout {

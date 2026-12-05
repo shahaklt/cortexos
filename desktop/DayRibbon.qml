@@ -10,8 +10,8 @@ ApplicationWindow {
     id: window
     width: 1440
     height: 900
-    minimumWidth: 1024
-    minimumHeight: 700
+    minimumWidth: 360
+    minimumHeight: 640
     visible: true
     title: recordBackend.isDemo ? qsTr("corpusbrain · Demo") : qsTr("corpusbrain")
     color: activeTheme.background
@@ -51,7 +51,7 @@ ApplicationWindow {
     readonly property var defaultAppearance: ({form: "anatomy", layout: "spheres", labels: "hover", brightness: 1, quality: 3})
     property var canvasAppearance: defaultAppearance
     readonly property var themes: [
-        {name: qsTr("Graphite"), background: "#000000", panel: "#0a0a0a", border: "#262626", accent: "#ffffff"},
+        {name: qsTr("Graphite"), background: "#000000", panel: "#000000", border: "#383838", accent: "#ffffff"},
         {name: qsTr("Midnight"), background: "#090b10", panel: "#10131b", border: "#232a36", accent: "#e5ecf7"},
         {name: qsTr("Ink"), background: "#080c12", panel: "#0f151f", border: "#222d3d", accent: "#dce8ff"},
         {name: qsTr("Pine"), background: "#080d0a", panel: "#0f1713", border: "#223028", accent: "#dceee0"},
@@ -74,6 +74,8 @@ ApplicationWindow {
     }
 
     readonly property bool compactShell: width < 1100
+    // Phone widths: top-bar actions move into More so the bar never overflows.
+    readonly property bool narrowShell: width < 600
     property string activeView: "brain"
     readonly property var railActions: [
         {key: "search", label: qsTr("Search"), icon: "⌕"},
@@ -137,6 +139,18 @@ ApplicationWindow {
         MenuItem { text: qsTr("Table"); visible: window.compactShell; onTriggered: window.navigate("table") }
         MenuItem { text: qsTr("Review"); visible: window.compactShell; onTriggered: window.navigate("review") }
         MenuItem { text: qsTr("Files"); visible: window.compactShell; onTriggered: window.navigate("files") }
+        MenuItem {
+            text: qsTr("Focus brain"); visible: window.narrowShell; height: visible ? implicitHeight : 0
+            onTriggered: if (brainCanvas.item) brainCanvas.item.brainFocused = !brainCanvas.item.brainFocused
+        }
+        MenuItem {
+            text: qsTr("Neurons"); visible: window.narrowShell; height: visible ? implicitHeight : 0
+            onTriggered: if (brainCanvas.item) brainCanvas.item.neuronMode = !brainCanvas.item.neuronMode
+        }
+        MenuItem {
+            text: qsTr("Record protection"); visible: window.narrowShell; height: visible ? implicitHeight : 0
+            onTriggered: window.showRecordTrust()
+        }
         MenuItem { text: qsTr("Capture"); visible: window.compactShell; onTriggered: window.navigate("capture") }
         MenuItem { text: qsTr("Waves"); onTriggered: waves.open() }
         MenuItem { text: qsTr("Searches"); onTriggered: searches.open() }
@@ -475,7 +489,7 @@ ApplicationWindow {
                 wrapMode: Text.WordWrap
             }
             // Consent sheet for the only outbound route this dialog offers.
-            Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: "#262626" }
+            Rectangle { Layout.fillWidth: true; Layout.topMargin: 8; height: 1; color: "#383838" }
             Label {
                 Layout.fillWidth: true
                 font.weight: Font.Medium
@@ -484,7 +498,7 @@ ApplicationWindow {
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                color: "#a3a3a3"
+                color: "#8c8c8c"
                 text: qsTr("When on, Stamp sends one 32-byte checkpoint hash of the record to four public OpenTimestamps calendars. No entry content leaves this computer. Proofs are kept in the record and can be checked offline or with the standard ots client.")
             }
             RowLayout {
@@ -591,7 +605,7 @@ ApplicationWindow {
         background: Rectangle {
             radius: 6
             color: topBtn.checked ? window.activeTheme.accent
-                : topBtn.hovered || topBtn.visualFocus ? "#141414" : "transparent"
+                : topBtn.hovered || topBtn.visualFocus ? "#1a1a1a" : "transparent"
             border.width: topBtn.checked || topBtn.visualFocus ? 1 : 0
             border.color: window.activeTheme.accent
         }
@@ -637,7 +651,7 @@ ApplicationWindow {
                 onClicked: spaces.showSpace("")
                 background: Rectangle {
                     radius: 6
-                    color: wordmarkBtn.hovered || wordmarkBtn.visualFocus ? "#141414" : "transparent"
+                    color: wordmarkBtn.hovered || wordmarkBtn.visualFocus ? "#1a1a1a" : "transparent"
                     border.width: wordmarkBtn.visualFocus ? 1 : 0
                     border.color: window.activeTheme.accent
                 }
@@ -651,19 +665,21 @@ ApplicationWindow {
             }
             Item { Layout.fillWidth: true }
             TopBarAction {
+                visible: !window.narrowShell
                 text: qsTr("Focus brain")
                 checkable: true
                 checked: Boolean(brainCanvas.item?.brainFocused)
                 onClicked: if (brainCanvas.item) brainCanvas.item.brainFocused = checked
             }
             TopBarAction {
+                visible: !window.narrowShell
                 text: qsTr("Neurons")
                 checkable: true
                 checked: Boolean(brainCanvas.item?.neuronMode)
                 onClicked: if (brainCanvas.item) brainCanvas.item.neuronMode = checked
             }
             TopBarAction {
-                visible: window.compactShell
+                visible: window.compactShell && !window.narrowShell
                 text: qsTr("Record protection")
                 onClicked: window.showRecordTrust()
             }
@@ -683,7 +699,7 @@ ApplicationWindow {
                 onClicked: shellSettings.showViewPanel = !shellSettings.showViewPanel
                 background: Rectangle {
                     radius: 6
-                    color: themeChip.hovered || themeChip.visualFocus ? "#141414" : "transparent"
+                    color: themeChip.hovered || themeChip.visualFocus ? "#1a1a1a" : "transparent"
                     border.width: themeChip.visualFocus ? 1 : 0
                     border.color: window.activeTheme.accent
                 }
@@ -770,7 +786,7 @@ ApplicationWindow {
         onClicked: navigator.open()
         background: Rectangle {
             radius: 6
-            color: parent.hovered ? "#141414" : "transparent"
+            color: parent.hovered ? "#1a1a1a" : "transparent"
             border.width: 1
             border.color: window.activeTheme.border
         }
@@ -848,7 +864,7 @@ ApplicationWindow {
         Label {
             visible: window.captureNotice.length > 0
             text: window.captureNotice
-            color: "#a3a3a3"
+            color: "#8c8c8c"
             font.pixelSize: 13
             wrapMode: Text.Wrap
             Layout.fillWidth: true

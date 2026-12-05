@@ -339,9 +339,9 @@ Item {
             color: orbitDrag.overCortex ? "#000000" : "#ffffff"
             font.pixelSize: 12
             background: Rectangle {
-                color: orbitDrag.overCortex ? "#ffffff" : "#0a0a0a"
+                color: orbitDrag.overCortex ? "#ffffff" : "#000000"
                 border.width: 1
-                border.color: orbitDrag.overCortex ? "#ffffff" : "#262626"
+                border.color: orbitDrag.overCortex ? "#ffffff" : "#383838"
                 radius: 6
             }
             text: orbitDrag.overCortex ? qsTr("Release to promote %1 entries").arg(orbitDrag.rung?.count || 0)
@@ -404,9 +404,9 @@ Item {
             x: Math.max(0, Math.min(canvas.width - width, pointer.point.position.x + 16))
             y: Math.max(0, Math.min(canvas.height - height, pointer.point.position.y + 16))
             background: Rectangle {
-                color: "#0a0a0a"
+                color: "#000000"
                 border.width: 1
-                border.color: "#262626"
+                border.color: "#383838"
                 radius: 8
             }
 
@@ -450,9 +450,9 @@ Item {
         height: Math.min(600, surface.height)
         closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
         background: Rectangle {
-            color: "#0a0a0a"
+            color: "#000000"
             border.width: 1
-            border.color: "#262626"
+            border.color: "#383838"
             radius: 8
         }
 
@@ -630,9 +630,9 @@ Item {
         height: Math.min(568, surface.height)
         closePolicy: saving ? Popup.NoAutoClose : Popup.CloseOnEscape
         background: Rectangle {
-            color: "#0a0a0a"
+            color: "#000000"
             border.width: 1
-            border.color: "#262626"
+            border.color: "#383838"
             radius: 8
         }
 
@@ -740,7 +740,7 @@ Item {
     ColumnLayout {
         id: detail
         visible: canvas.selected !== 0
-        width: 380
+        width: Math.min(380, surface.width)
         spacing: 8
         anchors.right: parent.right
         anchors.top: parent.top

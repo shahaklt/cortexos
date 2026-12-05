@@ -1,5 +1,6 @@
 #include "atlasview.h"
 #include "../viz/palettestore.h"
+#include "../viz/vizstate.h"
 
 #include <QMatrix4x4>
 #include <QPainter>
@@ -11,6 +12,18 @@
 
 AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
+    // Reduced motion parks everything that moves on its own: impulses stop at once.
+    connect(VizState::instance(), &VizState::reducedMotionChanged, this, [this] {
+        if (VizState::instance()->reducedMotion()) {
+            impulseTimer.stop();
+            orbitAnimation.stop();
+            filingAnimation.stop();
+            filingProgress = 1;
+            refresh();
+        } else if (neuronMode) {
+            impulseTimer.start();
+        }
+    });
     // Set here rather than in QML: the "Corpusbrain 1.0" registration hides QQuickItem's
     // revisioned activeFocusOnTab, which made AtlasCanvas.qml fail to load on Qt 6.8.
     setActiveFocusOnTab(true);
@@ -122,11 +135,11 @@ void AtlasView::paint(QPainter *painter)
     if (!clusterLayout && meshDrawn) {
         const auto bodyOpacity = std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
         if (bodyOpacity > 0)
-            draw(QStringLiteral("bone"), QColor(180, 166, 154, int(34 * bodyOpacity)), 24000);
-        draw(QStringLiteral("cord"), QColor(191, 165, 234, int(135 * spineOpacity)), 5000);
-        draw(QStringLiteral("brainstem"), QColor(191, 165, 234, 150), 4000);
-        draw(QStringLiteral("cerebellum"), QColor(119, 163, 203, 135), 7000);
-        draw(QStringLiteral("cortex"), QColor(160, 231, 218, neuronMode ? 18 : 82), 24000);
+            draw(QStringLiteral("bone"), QColor(255, 255, 255, int(26 * bodyOpacity)), 24000);
+        draw(QStringLiteral("cord"), QColor(255, 255, 255, int(140 * spineOpacity)), 5000);
+        draw(QStringLiteral("brainstem"), QColor(255, 255, 255, 140), 4000);
+        draw(QStringLiteral("cerebellum"), QColor(255, 255, 255, 56), 7000);
+        draw(QStringLiteral("cortex"), QColor(255, 255, 255, neuronMode ? 26 : 56), 24000);
     }
 
     if (neuronMode) {
@@ -140,11 +153,11 @@ void AtlasView::paint(QPainter *painter)
                 continue;
             const auto a = somas.value(from);
             const auto b = somas.value(to);
-            painter->setPen(QPen(QColor(160, 231, 218, 90), 1));
+            painter->setPen(QPen(QColor(255, 255, 255, 56), 1));
             painter->drawLine(a, b);
             const auto phase = std::fmod(impulseClock.elapsed() / 1900.0 + (from % 31) / 31.0, 1.0);
             painter->setPen(Qt::NoPen);
-            painter->setBrush(QColor(218, 255, 245, 210));
+            painter->setBrush(QColor(255, 255, 255, 230));
             painter->drawEllipse(a + (b - a) * phase, 2, 2);
         }
     }
@@ -214,7 +227,7 @@ void AtlasView::paint(QPainter *painter)
                 painter->drawEllipse(screen, point.radius + 6, point.radius + 6);
         }
     }
-    painter->setPen(QColor(222, 231, 242));
+    painter->setPen(QColor(255, 255, 255, 140));
     for (const auto &[position, name] : labels) {
         if (!name.isEmpty())
             painter->drawText(position + QPointF(9, -7), painter->fontMetrics().elidedText(name, Qt::ElideRight, 140));
@@ -283,7 +296,7 @@ void AtlasView::coast(qreal vx, qreal vy)
     // OutCubic starts at three times the average speed.
     orbitTravel = QPointF(std::clamp(vx, -2000.0, 2000.0),
                           std::clamp(vy, -2000.0, 2000.0)) * (0.4 / 3);
-    if (orbitTravel.manhattanLength() < 1)
+    if (orbitTravel.manhattanLength() < 1 || VizState::instance()->reducedMotion())
         return;
     orbitProgress = 0;
     orbitAnimation.start();
@@ -460,6 +473,8 @@ void AtlasView::placeRecords()
     }
     if (clusterLayout)
         filingOrigins.clear();
+    if (!filingOrigins.isEmpty() && VizState::instance()->reducedMotion())
+        filingOrigins.clear();
     if (!filingOrigins.isEmpty()) {
         filingProgress = 0;
         filingAnimation.start();
@@ -525,7 +540,7 @@ void AtlasView::moveCamera(int duration)
     cameraAnimation.stop();
     startCamera = { zoom, cameraTarget, spineOpacity };
     endCamera = { targetZoom, target, focused ? 0.08 : 1.0 };
-    if (duration == 0) {
+    if (duration == 0 || VizState::instance()->reducedMotion()) {
         zoom = endCamera.zoom;
         cameraTarget = endCamera.target;
         spineOpacity = endCamera.spineOpacity;
@@ -582,7 +597,8 @@ void AtlasView::setNeurons(bool enabled)
         neuronFolder = seed->folder;
         neuronTarget = seed->position;
         impulseClock.start();
-        impulseTimer.start();
+        if (!VizState::instance()->reducedMotion())
+            impulseTimer.start();
     } else {
         impulseTimer.stop();
     }

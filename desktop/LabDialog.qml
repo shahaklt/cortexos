@@ -14,7 +14,7 @@ Dialog {
     height: Math.min(720, parent.height - 48)
     modal: true
     standardButtons: Dialog.Close
-    background: Rectangle { color: "#0a0a0a"; border.width: 1; border.color: "#262626"; radius: 8 }
+    background: Rectangle { color: "#000000"; border.width: 1; border.color: "#383838"; radius: 8 }
 
     property var spaces: []
     property var items: []

@@ -6,13 +6,13 @@ struct Group {
     QColor colour;     // alpha at full strength; fades scale it
     int budget;
 };
-// Matches AtlasView::paint: anatomy tones are the atlas's own, not data palette roles.
+// Anatomy is chrome, not data: white at the chrome alphas (10%, 22%, 55%), matching AtlasView.
 const Group groups[] = {
-    {"bone", QColor(180, 166, 154, 34), 24000},
-    {"cord", QColor(191, 165, 234, 135), 5000},
-    {"brainstem", QColor(191, 165, 234, 150), 4000},
-    {"cerebellum", QColor(119, 163, 203, 135), 7000},
-    {"cortex", QColor(160, 231, 218, 82), 24000},
+    {"bone", QColor(255, 255, 255, 26), 24000},
+    {"cord", QColor(255, 255, 255, 140), 5000},
+    {"brainstem", QColor(255, 255, 255, 140), 4000},
+    {"cerebellum", QColor(255, 255, 255, 56), 7000},
+    {"cortex", QColor(255, 255, 255, 56), 24000},
 };
 }
 
@@ -23,6 +23,7 @@ BrainMeshViz::BrainMeshViz(QQuickItem *parent)
     setAcceptedMouseButtons(Qt::NoButton);
     setAcceptHoverEvents(false);
     setActiveFocusOnTab(false);
+    setAccessibleRole(0); // QAccessible::NoRole: the atlas itself is the tab stop
 }
 
 void BrainMeshViz::setAtlas(AtlasView *atlas)
@@ -69,7 +70,7 @@ VizCanvas::MarkState BrainMeshViz::emphasis(const QString &key) const
     else if (key == QStringLiteral("mesh:cord"))
         scale *= current.spineOpacity;
     else if (key == QStringLiteral("mesh:cortex") && current.neuronMode)
-        scale *= 18.0f / 82.0f;
+        scale *= 26.0f / 56.0f;
     return {scale, 0, -1, 0};
 }
 

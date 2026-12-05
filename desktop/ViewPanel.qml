@@ -54,7 +54,7 @@ Pane {
         Accessible.name: heading
         background: Rectangle {
             radius: 6
-            color: sectionToggle.hovered || sectionToggle.visualFocus ? "#141414" : "transparent"
+            color: sectionToggle.hovered || sectionToggle.visualFocus ? "#1a1a1a" : "transparent"
             border.width: sectionToggle.visualFocus ? 1 : 0
             border.color: panel.activeTheme.accent
         }
@@ -63,14 +63,14 @@ Pane {
             Label {
                 text: sectionToggle.open ? "▾" : "▸"
                 font.pixelSize: 12
-                color: "#737373"
+                color: "#8c8c8c"
             }
             Label {
                 Layout.fillWidth: true
                 text: sectionToggle.heading
                 font.pixelSize: 13
                 font.weight: Font.Medium
-                color: "#a3a3a3"
+                color: "#8c8c8c"
             }
         }
     }
@@ -86,8 +86,8 @@ Pane {
         background: Rectangle {
             radius: 6
             color: flatBtn.checked ? panel.activeTheme.accent
-                : flatBtn.down ? "#1f1f1f"
-                : flatBtn.hovered ? "#141414" : "#0a0a0a"
+                : flatBtn.down ? "#1a1a1a"
+                : flatBtn.hovered ? "#1a1a1a" : "#000000"
             border.width: 1
             border.color: flatBtn.checked || flatBtn.visualFocus
                 ? panel.activeTheme.accent : panel.activeTheme.border
@@ -132,14 +132,14 @@ Pane {
                     onClicked: panel.closeRequested()
                     background: Rectangle {
                         radius: 6
-                        color: closeBtn.hovered ? "#141414" : "transparent"
+                        color: closeBtn.hovered ? "#1a1a1a" : "transparent"
                         border.width: closeBtn.visualFocus ? 1 : 0
                         border.color: panel.activeTheme.accent
                     }
                     contentItem: Label {
                         text: qsTr("×")
                         font.pixelSize: 16
-                        color: "#a3a3a3"
+                        color: "#8c8c8c"
                         horizontalAlignment: Text.AlignHCenter
                         verticalAlignment: Text.AlignVCenter
                     }
@@ -225,6 +225,16 @@ Pane {
                 heading: qsTr("Data colours")
                 onClicked: settings.paletteOpen = !settings.paletteOpen
             }
+            // Reduced motion: parks every animation (camera, inertia, filing, impulses, pulses,
+            // staggers) on its resting state.
+            CheckBox {
+                objectName: "reducedMotion"
+                Layout.fillWidth: true
+                text: qsTr("Reduce motion")
+                checked: VizState.reducedMotion
+                onToggled: VizState.reducedMotion = checked
+            }
+
             // The palette wheel: hover previews across the app, leaving reverts, click applies.
             PaletteWheel {
                 Layout.fillWidth: true
@@ -278,7 +288,7 @@ Pane {
                 rowSpacing: 8
                 columnSpacing: 12
                 visible: settings.displayOpen
-                Label { text: qsTr("Labels"); color: "#a3a3a3"; font.pixelSize: 13 }
+                Label { text: qsTr("Labels"); color: "#8c8c8c"; font.pixelSize: 13 }
                 ComboBox {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Labels")
@@ -289,7 +299,7 @@ Pane {
                     currentIndex: indexOfValue(panel.appearance.labels)
                     onActivated: panel.appearanceEdited({labels: currentValue})
                 }
-                Label { text: qsTr("Brightness"); color: "#a3a3a3"; font.pixelSize: 13 }
+                Label { text: qsTr("Brightness"); color: "#8c8c8c"; font.pixelSize: 13 }
                 Slider {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Brightness")
@@ -299,7 +309,7 @@ Pane {
                     value: panel.appearance.brightness
                     onMoved: panel.appearanceEdited({brightness: Math.round(value * 100) / 100})
                 }
-                Label { text: qsTr("Quality"); color: "#a3a3a3"; font.pixelSize: 13 }
+                Label { text: qsTr("Quality"); color: "#8c8c8c"; font.pixelSize: 13 }
                 Slider {
                     Layout.fillWidth: true
                     Accessible.name: qsTr("Quality")

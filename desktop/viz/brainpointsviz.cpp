@@ -10,6 +10,7 @@ BrainPointsViz::BrainPointsViz(QQuickItem *parent)
     setAcceptedMouseButtons(Qt::NoButton);
     setAcceptHoverEvents(false);
     setActiveFocusOnTab(false);
+    setAccessibleRole(0); // QAccessible::NoRole: the atlas itself is the tab stop
 }
 
 void BrainPointsViz::setAtlas(AtlasView *atlas)

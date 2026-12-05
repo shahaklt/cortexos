@@ -90,6 +90,8 @@ impl Record {
             }
         }
         files.sort();
+        // New documents are written in batches of 500 (one transaction each), not one per file.
+        let mut fresh: Vec<(PathBuf, String, String, i64)> = Vec::new();
         for file in files {
             let display = file.display().to_string();
             // Same refusals as the rest of capture: no credential stores or key material.
@@ -138,18 +140,25 @@ impl Record {
                     report.updated += 1;
                 }
                 None => {
-                    self.import(&[Entry {
-                        source: "import",
-                        source_ref: &origin,
-                        kind: "document",
-                        default_tier: Tier::Authored,
-                        attribution: Attribution { file: Some(&file), ..Attribution::default() },
-                        occurred_at: occurred,
-                        content: &text,
-                    }])?;
+                    fresh.push((file.clone(), origin, text, occurred));
                     report.imported += 1;
                 }
             }
+        }
+        for chunk in fresh.chunks(500) {
+            let entries: Vec<Entry<'_>> = chunk
+                .iter()
+                .map(|(file, origin, text, occurred)| Entry {
+                    source: "import",
+                    source_ref: origin,
+                    kind: "document",
+                    default_tier: Tier::Authored,
+                    attribution: Attribution { file: Some(file), ..Attribution::default() },
+                    occurred_at: *occurred,
+                    content: text,
+                })
+                .collect();
+            self.import(&entries)?;
         }
         Ok(report)
     }
