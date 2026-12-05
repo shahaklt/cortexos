@@ -3,6 +3,7 @@ use rusqlite::params;
 use std::io::Write;
 use std::process::{Command, Stdio};
 
+#[cfg(target_os = "linux")]
 pub(crate) fn capture_x11(
     record: &Record,
     window: u32,
@@ -20,6 +21,7 @@ pub(crate) fn capture_x11(
     store_screened_png(record, output.stdout, occurred_at)
 }
 
+#[cfg(target_os = "linux")]
 pub fn portal_capture(record: &Record) -> SourceResult<Option<i64>> {
     use ashpd::desktop::screenshot::Screenshot;
     use std::io::Read;
@@ -43,7 +45,65 @@ pub fn portal_capture(record: &Record) -> SourceResult<Option<i64>> {
     store_screened_png(record, image, time)
 }
 
-fn store_screened_png(
+/// OCR for secret screening. A screenshot whose text cannot be read is never stored: without the
+/// text there is no way to screen it.
+#[cfg(target_os = "linux")]
+fn recognise(image: &[u8]) -> SourceResult<Option<String>> {
+    let mut ocr = Command::new("timeout")
+        .args(["12s", "tesseract", "stdin", "stdout"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let write = ocr.stdin.take().expect("piped stdin").write_all(image);
+    let output = ocr.wait_with_output()?;
+    if write.is_err() || !output.status.success() {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// Elsewhere: Tesseract from PATH with the same 12 second limit (Windows has no `timeout`).
+#[cfg(not(target_os = "linux"))]
+fn recognise(image: &[u8]) -> SourceResult<Option<String>> {
+    use std::time::{Duration, Instant};
+    let Ok(mut ocr) = Command::new("tesseract")
+        .args(["stdin", "stdout"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Ok(None);
+    };
+    let write = ocr.stdin.take().expect("piped stdin").write_all(image);
+    let started = Instant::now();
+    while ocr.try_wait()?.is_none() {
+        if started.elapsed() > Duration::from_secs(12) {
+            let _ = ocr.kill();
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let output = ocr.wait_with_output()?;
+    if write.is_err() || !output.status.success() {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
+}
+
+/// Whether an OCR engine is available, so capture can refuse to start rather than drop every frame.
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn ocr_available() -> bool {
+    Command::new("tesseract")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
+}
+
+pub(crate) fn store_screened_png(
     record: &Record,
     image: Vec<u8>,
     occurred_at: i64,
@@ -51,18 +111,9 @@ fn store_screened_png(
     if !image.starts_with(b"\x89PNG\r\n\x1a\n") || image.len() > 12 * 1024 * 1024 {
         return Ok(None);
     }
-    let mut ocr = Command::new("timeout")
-        .args(["12s", "tesseract", "stdin", "stdout"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-    let write = ocr.stdin.take().expect("piped stdin").write_all(&image);
-    let output = ocr.wait_with_output()?;
-    if write.is_err() || !output.status.success() {
+    let Some(text) = recognise(&image)? else {
         return Ok(None);
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
+    };
     if looks_sensitive(&text) || crate::secret_screen::mask(&text) != text {
         return Ok(None);
     }
@@ -76,7 +127,7 @@ fn store_screened_png(
     }
     let id: i64 = transaction.query_row(
         "INSERT INTO screenshots(occurred_at, mime, image, ocr_text) VALUES (?1, 'image/png', ?2, ?3) RETURNING id",
-        params![occurred_at, image, text.as_ref()],
+        params![occurred_at, image, text.as_str()],
         |row| row.get(0),
     )?;
     let start = occurred_at.div_euclid(300) * 300;
@@ -112,6 +163,7 @@ fn looks_sensitive(text: &str) -> bool {
     .any(|phrase| lower.contains(phrase))
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn check_tools() -> SourceResult<()> {
     for (command, args) in [
         ("timeout", &["--version"][..]),

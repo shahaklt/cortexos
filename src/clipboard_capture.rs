@@ -53,6 +53,7 @@ mod tests {
     }
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn check_wayland() -> crate::source::SourceResult<()> {
     let status = std::process::Command::new("wl-paste")
         .arg("--version")
@@ -64,6 +65,7 @@ pub(crate) fn check_wayland() -> crate::source::SourceResult<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub(crate) fn read_wayland() -> crate::source::SourceResult<Option<String>> {
     use std::io::Read;
     use std::process::{Command, Stdio};

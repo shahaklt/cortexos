@@ -246,7 +246,7 @@ impl Record {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "windows"))]
 pub(crate) fn focus_allowed(app: &str, title: &str) -> bool {
     let app = app.to_ascii_lowercase();
     let title = title.to_ascii_lowercase();
@@ -256,10 +256,14 @@ pub(crate) fn focus_allowed(app: &str, title: &str) -> bool {
         "1password",
         "password",
         "authenticator",
+        "lastpass",
+        "dashlane",
+        "enpass",
+        "credentialuibroker",
     ]
     .iter()
     .any(|pattern| app.contains(pattern))
-        && !["private browsing", "incognito", "inprivate"]
+        && !["private browsing", "incognito", "inprivate", "private window"]
             .iter()
             .any(|pattern| title.contains(pattern))
 }

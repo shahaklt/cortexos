@@ -484,6 +484,28 @@ fn main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
+        #[cfg(target_os = "windows")]
+        if query == "--watch-windows-focus" {
+            use corpusbrain::{source::Source, windows_capture::WindowsFocus};
+            let mut source = WindowsFocus::default();
+            for flag in arguments {
+                if flag == "--clipboard" {
+                    source = source.with_clipboard();
+                } else if flag == "--screenshots" {
+                    source = source.with_screenshots();
+                } else {
+                    return Err("Expected optional --clipboard or --screenshots".into());
+                }
+            }
+            source.enable().map_err(std::io::Error::other)?;
+            println!("Watching Windows focus");
+            loop {
+                let count = source.live(&record).map_err(std::io::Error::other)?;
+                if count > 0 {
+                    println!("Captured {count} moments");
+                }
+            }
+        }
         if query == "--moment-at" {
             let timestamp = arguments
                 .next()
