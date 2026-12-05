@@ -353,6 +353,23 @@ public:
                     [this](const QString &reason) { emit reviewFailed(reason); });
     }
 
+    // Lab items per space: list, save, open and delete, as JSON on stdin.
+    Q_INVOKABLE void lab(const QVariantMap &request) {
+        if (labProcess.state() != QProcess::NotRunning)
+            return;
+        const auto action = request.value(QStringLiteral("action")).toString();
+        canvasQuery(labProcess, {QStringLiteral("--lab")},
+                    [this, action](const QJsonDocument &document) { emit labReady(action, document.toVariant()); },
+                    [this](const QString &reason) { emit labFailed(reason); },
+                    QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
+    }
+
+    Q_INVOKABLE void loadYou(qint64 from, qint64 to) {
+        canvasQuery(youProcess, {QStringLiteral("--you"), QString::number(from), QString::number(to)},
+                    [this](const QJsonDocument &document) { emit youReady(document.toVariant()); },
+                    [this](const QString &reason) { emit youFailed(reason); });
+    }
+
     // OpenTimestamps: consent on/off, stamp, upgrade, status. Only stamp and upgrade go online,
     // and the backend refuses both while consent is off.
     Q_INVOKABLE void timestamps(const QStringList &arguments) {
@@ -538,6 +555,10 @@ signals:
     void dataPaletteChanged();
     void timestampsReady(const QString &action, const QVariant &report);
     void timestampsFailed(const QString &reason);
+    void youReady(const QVariant &report);
+    void youFailed(const QString &reason);
+    void labReady(const QString &action, const QVariant &response);
+    void labFailed(const QString &reason);
     void recordProtectionReady(const QVariantMap &report);
     void addNoteReady();
     void addNoteFailed(const QString &reason);
@@ -805,6 +826,8 @@ private:
     QProcess reviewWriteProcess;
     QProcess fileProcess;
     QProcess otsProcess;
+    QProcess youProcess;
+    QProcess labProcess;
     QProcess retentionProcess;
     QProcess tableProcess;
     QProcess hostedProcess;

@@ -237,3 +237,13 @@ CREATE TABLE IF NOT EXISTS checkpoints (
     digest BLOB NOT NULL CHECK(length(digest) = 32),
     proof BLOB NOT NULL
 );
+-- Lab: named table and wave definitions authored over a saved space.
+CREATE TABLE IF NOT EXISTS lab_items (
+    id INTEGER PRIMARY KEY,
+    space_id INTEGER NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('table', 'wave')),
+    name TEXT NOT NULL,
+    definition TEXT NOT NULL CHECK(json_valid(definition)),
+    updated_at INTEGER NOT NULL,
+    UNIQUE(space_id, kind, name)
+);
