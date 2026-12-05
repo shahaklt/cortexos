@@ -146,8 +146,8 @@ pub(crate) fn store_screened_png(
         return Ok(None);
     }
     let id: i64 = transaction.query_row(
-        "INSERT INTO screenshots(occurred_at, mime, image, ocr_text) VALUES (?1, 'image/png', ?2, ?3) RETURNING id",
-        params![occurred_at, image, text.as_str()],
+        "INSERT INTO screenshots(occurred_at, mime, image, ocr_text, window_title) VALUES (?1, 'image/png', ?2, ?3, ?4) RETURNING id",
+        params![occurred_at, image, text.as_str(), title],
         |row| row.get(0),
     )?;
     let start = occurred_at.div_euclid(300) * 300;

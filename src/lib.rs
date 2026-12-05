@@ -115,6 +115,14 @@ impl Record {
         if !has_session_ref {
             writer.execute_batch("ALTER TABLE shell_commands ADD COLUMN session_ref TEXT")?;
         }
+        // Screenshots keep the window title they were taken of, for blur-region editing.
+        let has_window_title: bool = writer.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('screenshots') WHERE name = 'window_title')",
+            [], |row| row.get(0),
+        )?;
+        if !has_window_title {
+            writer.execute_batch("ALTER TABLE screenshots ADD COLUMN window_title TEXT NOT NULL DEFAULT ''")?;
+        }
         // System events roll into moments as labels (T3 never keeps raw events).
         let has_system_events: bool = writer.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('moments') WHERE name = 'system_events')",

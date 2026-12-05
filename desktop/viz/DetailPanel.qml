@@ -128,7 +128,7 @@ Rectangle {
                 }
                 ChromeAction {
                     text: qsTr("Restore")
-                    visible: panel.entry.editable && modelData.version !== panel.entry.version
+                    visible: panel.present && panel.entry.editable && modelData.version !== panel.entry.version
                     onTriggered: panel.restoreRequested(panel.entry.id, panel.entry.version, modelData.version)
                 }
             }

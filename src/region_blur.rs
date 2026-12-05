@@ -60,6 +60,33 @@ impl Record {
         })?)
     }
 
+    /// The latest screenshot for each recent window title, for drawing blur regions over it.
+    pub fn blur_candidates(&self) -> SourceResult<Vec<serde_json::Value>> {
+        Ok(self.read(|db| {
+            let mut query = db.prepare(
+                "SELECT s.id, s.occurred_at, s.window_title,
+                        coalesce((SELECT m.dominant_app FROM moments m WHERE m.start = s.occurred_at - ((s.occurred_at % 300) + 300) % 300), '')
+                 FROM screenshots s
+                 WHERE s.window_title <> ''
+                   AND s.id = (SELECT max(s2.id) FROM screenshots s2 WHERE s2.window_title = s.window_title)
+                 ORDER BY s.occurred_at DESC LIMIT 40",
+            )?;
+            query
+                .query_map([], |row| {
+                    Ok(serde_json::json!({"screenshot_id": row.get::<_, i64>(0)?, "occurred_at": row.get::<_, i64>(1)?,
+                                          "title": row.get::<_, String>(2)?, "app": row.get::<_, String>(3)?}))
+                })?
+                .collect()
+        })?)
+    }
+
+    /// Write one stored screenshot (already screened and blurred) to a PNG file.
+    pub fn export_screenshot(&self, id: i64, target: &std::path::Path) -> SourceResult<()> {
+        let image: Vec<u8> = self.read(|db| db.query_row("SELECT image FROM screenshots WHERE id = ?1", [id], |row| row.get(0)))?;
+        std::fs::write(target, image)?;
+        Ok(())
+    }
+
     /// Regions that apply to a window title.
     pub(crate) fn blur_regions_for(&self, title: &str) -> SourceResult<Vec<BlurRegion>> {
         let title = title.to_lowercase();
@@ -187,6 +214,7 @@ mod tests {
         assert!(record.add_blur_region("x", 0.8, 0.0, 0.5, 0.5).is_err());
         assert_eq!(record.blur_regions_for("online banking - Firefox").unwrap().len(), 1);
         assert!(record.blur_regions_for("Harbour notes").unwrap().is_empty());
+        assert!(record.blur_candidates().unwrap().is_empty());
         assert!(record.remove_blur_region(id).unwrap());
         assert!(record.blur_regions().unwrap().is_empty());
     }

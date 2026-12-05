@@ -399,6 +399,23 @@ public:
                     [this](const QString &reason) { emit filesFailed(reason); });
     }
 
+    // Blur regions: list, candidates, export ID (to a private temp file), add, remove.
+    Q_INVOKABLE void blur(const QStringList &request) {
+        if (blurProcess.state() != QProcess::NotRunning || request.isEmpty())
+            return;
+        QStringList arguments{QStringLiteral("--blur-region")};
+        arguments += request;
+        if (request.first() == QStringLiteral("export") && request.size() == 2) {
+            if (!demoDirectory.isValid())
+                return;
+            arguments.append(demoDirectory.filePath(QStringLiteral("blur-%1.png").arg(request.at(1))));
+        }
+        const auto action = request.first();
+        canvasQuery(blurProcess, arguments,
+                    [this, action](const QJsonDocument &document) { emit blurReady(action, document.toVariant()); },
+                    [this](const QString &reason) { emit blurFailed(reason); });
+    }
+
     // Learn: study sets, due cards and grading, as JSON on stdin.
     Q_INVOKABLE void learn(const QVariantMap &request) {
         if (learnProcess.state() != QProcess::NotRunning)
@@ -618,6 +635,8 @@ signals:
     void labFailed(const QString &reason);
     void learnReady(const QString &action, const QVariant &response);
     void learnFailed(const QString &reason);
+    void blurReady(const QString &action, const QVariant &response);
+    void blurFailed(const QString &reason);
     void filesReady(const QVariant &documents);
     void filesImported(const QVariant &report);
     void filesFailed(const QString &reason);
@@ -891,6 +910,7 @@ private:
     QProcess youProcess;
     QProcess labProcess;
     QProcess learnProcess;
+    QProcess blurProcess;
     QProcess filesProcess;
     QProcess importProcess;
     QProcess retentionProcess;
