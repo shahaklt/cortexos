@@ -18,7 +18,8 @@ VIZ = palettestore \
     wavesviz \
     sparklineviz \
     dayribbonviz \
-    spinerungsviz
+    spinerungsviz \
+    tableviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h

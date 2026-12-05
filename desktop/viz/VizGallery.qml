@@ -61,6 +61,7 @@ ApplicationWindow {
                 }
             }
             Item { Layout.preferredWidth: 24 }
+            MonoLabel { id: tableOpened; color: Tokens.ink }
             MonoLabel { text: VizState.filterSummary; color: Tokens.ink }
             Repeater {
                 model: ["full", "empty", "loading", "error"]
@@ -80,7 +81,7 @@ ApplicationWindow {
     }
 
     property string page: galleryPage.length ? galleryPage : "parts"
-    readonly property var pages: ["parts", "numbers", "time"]
+    readonly property var pages: ["parts", "numbers", "time", "table"]
 
     StackLayout {
         anchors.fill: parent
@@ -259,9 +260,54 @@ ApplicationWindow {
                 text: "Drag the ribbon or the spine to set the period. Click an hour for its moment. Period: " + VizState.periodLabel
             }
         }
+
+        // Table: the six modes over the same cells.
+        GridLayout {
+            columns: 3
+            columnSpacing: 24
+            rowSpacing: 24
+            Repeater {
+                model: ["grid", "heat", "dot", "bar", "stacked", "list"]
+                delegate: GalleryCell {
+                    id: tableCell
+                    required property string modelData
+                    title: modelData
+                    VizFrame {
+                        anchors.fill: parent
+                        canvas: table
+                        railLabel: qsTr("Open Table")
+                        TableViz {
+                            id: table
+                            anchors.fill: parent
+                            mode: tableCell.modelData
+                            xProperty: "time"
+                            yProperty: "folder"
+                            hueRole: "folder"
+                            cells: gallery.state === "full" ? gallery.tableCells : []
+                            busy: gallery.state === "loading"
+                            error: gallery.state === "error" ? qsTr("Could not run the table") : ""
+                            onCellActivated: (x, y, label) => tableOpened.text = "Open " + label
+                        }
+                    }
+                }
+            }
+        }
     }
 
     readonly property real todayStart: { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000 }
+    property var tableCells: {
+        const folders = ["Thesis", "Harbour sensor", "Tide logger", "Violin", "Sourdough"]
+        const cells = []
+        for (let d = 6; d >= 0; --d) {
+            const date = new Date(Date.now() - d * 86400000).toISOString().slice(0, 10)
+            folders.forEach((name, i) => {
+                const count = (d * 7 + i * 5) % 9
+                if (count > 0)
+                    cells.push({ x_key: date, x_label: date.slice(5), y_key: String(i + 1), y_label: name, count: count })
+            })
+        }
+        return cells
+    }
     property var momentShown: null
     Component.onCompleted: if (page === "time") momentShown = sampleMoment(todayStart + 14 * 3600 + 600)
     function sampleMoment(time) {
