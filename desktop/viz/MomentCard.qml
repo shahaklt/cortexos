@@ -117,6 +117,19 @@ Rectangle {
             }
         }
 
+        MonoLabel { visible: card.present && (card.moment.system_events || []).length > 0; text: qsTr("System"); color: Tokens.ink }
+        Repeater {
+            model: card.present ? (card.moment.system_events || []) : []
+            delegate: Text {
+                required property string modelData
+                Layout.fillWidth: true
+                text: modelData
+                color: Tokens.muted
+                font.family: Tokens.prose
+                font.pixelSize: 12
+            }
+        }
+
         MonoLabel { visible: card.present && card.moment.commands.length > 0; text: qsTr("Commands"); color: Tokens.ink }
         Repeater {
             model: card.present ? card.moment.commands : []

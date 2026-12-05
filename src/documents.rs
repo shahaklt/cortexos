@@ -68,6 +68,9 @@ fn title_of(text: &str, fallback: &str) -> String {
 
 impl Record {
     pub fn import_documents(&self, paths: &[PathBuf]) -> SourceResult<DocumentImport> {
+        if self.source_paused("import")? {
+            return Ok(DocumentImport::default());
+        }
         let mut report = DocumentImport::default();
         let mut files = Vec::new();
         for path in paths {

@@ -142,6 +142,18 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--system-events" || query == "--watch-system-events" {
+            // --system-events [BACKFILL_DAYS]: collect once. --watch-system-events: every minute.
+            let days = arguments.next().map(|arg| arg.to_string_lossy().parse::<i64>()).transpose()?.unwrap_or(7);
+            loop {
+                let report = record.collect_system_events(days).map_err(std::io::Error::other)?;
+                println!("{}", serde_json::to_string(&report)?);
+                if query == "--system-events" {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+        }
         if query == "--imap-config" || query == "--imap-consent" || query == "--imap-sync" {
             // --imap-config HOST[:PORT] USER [FOLDER]  |  --imap-consent on|off  |  --imap-sync
             // The password comes from CORPUSBRAIN_IMAP_PASSWORD and is never stored.
