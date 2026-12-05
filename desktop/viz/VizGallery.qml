@@ -370,7 +370,27 @@ ApplicationWindow {
                 error: gallery.state === "error" ? qsTr("Could not read the entry") : ""
                 onRestoreRequested: (id, base, version) => detailStatus.text = "Restore v" + version + " of entry " + id + " on top of v" + base
             }
-            MonoLabel { id: detailStatus; Layout.alignment: Qt.AlignTop; text: "History lists versions newest first"; color: Tokens.ink }
+            ColumnLayout {
+                Layout.fillWidth: true
+                Layout.alignment: Qt.AlignTop
+                MonoLabel { id: detailStatus; text: "History lists versions newest first"; color: Tokens.ink }
+                Item { height: 24 }
+                JobDossier {
+                    Layout.preferredWidth: 520
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("The run stopped") : ""
+                    job: gallery.state === "full" ? {
+                        title: "Tag run 3 · thesis themes", stage: 4, progress: 0.62, state: "running",
+                        rows: [
+                            { label: "Schema", value: "thesis-themes v2" }, { label: "Model", value: "ollama · llama3.2 · local" },
+                            { label: "Scope", value: "501 entries in Thesis, last 90 days" }, { label: "Sample", value: "20 approved, A/B against v1" },
+                            { label: "Batch", value: "12 of 21 · resumable by run id 3" }, { label: "Route key", value: "", revealed: false },
+                        ],
+                        cells: gallery.runCells,
+                    } : ({})
+                    onRevealRequested: (row) => detailStatus.text = "Reveal requested for row " + row
+                }
+            }
         }
     }
 

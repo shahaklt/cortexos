@@ -44,7 +44,7 @@ void registerVizTypes()
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), module, 1, 0, "Tokens");
     // QML compositions of the vizs above, plus shared chrome.
     for (const auto *name : {"VizFrame", "MonoLabel", "SpectrumBar", "Dossier", "PaletteWheel", "Waves",
-                             "Numbers", "MomentCard", "Navigator", "ReviewList", "DetailPanel"}) {
+                             "Numbers", "MomentCard", "Navigator", "ReviewList", "DetailPanel", "JobDossier"}) {
         qmlRegisterType(QUrl(QStringLiteral("qrc:/viz/%1.qml").arg(QLatin1String(name))), module, 1, 0, name);
     }
 }

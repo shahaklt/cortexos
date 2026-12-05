@@ -34,6 +34,7 @@ Item {
         x: bar.width * Math.max(0, Math.min(1, bar.fill))
         width: bar.width - x
         height: bar.height
-        color: Tokens.faint
+        color: Tokens.ground
+        Rectangle { anchors.fill: parent; color: Tokens.faint }
     }
 }
