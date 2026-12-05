@@ -32,6 +32,9 @@ Item {
             font.family: modelData.prose === true ? Tokens.prose : Tokens.mono
             font.capitalization: modelData.prose === true ? Font.MixedCase : Font.AllUppercase
             font.letterSpacing: modelData.prose === true ? 0 : 0.08 * font.pixelSize
+            width: modelData.width !== undefined ? modelData.width : implicitWidth
+            wrapMode: modelData.wrap === true ? Text.WordWrap : Text.NoWrap
+            elide: modelData.wrap === true ? Text.ElideNone : Text.ElideRight
             strong: modelData.strong === true
             color: modelData.colour !== undefined ? modelData.colour : Tokens.muted
             rotation: modelData.rotation || 0

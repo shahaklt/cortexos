@@ -13,6 +13,7 @@
 #include "tableviz.h"
 #include "foldertreeviz.h"
 #include "navigatorviz.h"
+#include "reviewlistviz.h"
 #include "vizcanvas.h"
 #include "vizstate.h"
 
@@ -35,12 +36,13 @@ void registerVizTypes()
     qmlRegisterType<TableViz>(module, 1, 0, "TableViz");
     qmlRegisterType<FolderTreeViz>(module, 1, 0, "FolderTreeViz");
     qmlRegisterType<NavigatorViz>(module, 1, 0, "NavigatorViz");
+    qmlRegisterType<ReviewListViz>(module, 1, 0, "ReviewListViz");
     qmlRegisterSingletonInstance(module, 1, 0, "Palettes", PaletteStore::instance());
     qmlRegisterSingletonInstance(module, 1, 0, "VizState", VizState::instance());
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), module, 1, 0, "Tokens");
     // QML compositions of the vizs above, plus shared chrome.
     for (const auto *name : {"VizFrame", "MonoLabel", "SpectrumBar", "Dossier", "PaletteWheel", "Waves",
-                             "Numbers", "MomentCard", "Navigator"}) {
+                             "Numbers", "MomentCard", "Navigator", "ReviewList"}) {
         qmlRegisterType(QUrl(QStringLiteral("qrc:/viz/%1.qml").arg(QLatin1String(name))), module, 1, 0, name);
     }
 }

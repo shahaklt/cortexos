@@ -21,7 +21,8 @@ VIZ = palettestore \
     spinerungsviz \
     tableviz \
     foldertreeviz \
-    navigatorviz
+    navigatorviz \
+    reviewlistviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h

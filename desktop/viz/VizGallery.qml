@@ -81,7 +81,7 @@ ApplicationWindow {
     }
 
     property string page: galleryPage.length ? galleryPage : "parts"
-    readonly property var pages: ["parts", "numbers", "time", "table", "structure"]
+    readonly property var pages: ["parts", "numbers", "time", "table", "structure", "review"]
 
     StackLayout {
         anchors.fill: parent
@@ -345,6 +345,18 @@ ApplicationWindow {
                 }
             }
         }
+
+        // Review: proposals with quotes, decisions applied locally to show the round trip.
+        ReviewList {
+            Component.onCompleted: if (gallery.page === "review") canvas.toggleQuote(1)
+            items: gallery.state === "full" ? gallery.reviewItems : []
+            busy: gallery.state === "loading"
+            error: gallery.state === "error" ? qsTr("Could not read the review queue") : ""
+            onDecide: (action, ids) => {
+                gallery.reviewItems = gallery.reviewItems.map(item => ids.indexOf(item.id) < 0 ? item
+                    : Object.assign({}, item, { accepted: action === "undo" ? null : action === "accept" }))
+            }
+        }
     }
 
     readonly property real todayStart: { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000 }
@@ -371,6 +383,16 @@ ApplicationWindow {
         { id: 103, title: "Literature map", folder_id: 1 }, { id: 104, title: "Tidal offsets derivation", folder_id: 6 },
         { id: 105, title: "Sensor housing v2", folder_id: 2 }, { id: 106, title: "Bowing exercises", folder_id: 4 },
         { id: 107, title: "Starter feeding log", folder_id: 5 }, { id: 108, title: "Calibration run", folder_id: 3 },
+    ]
+    property var reviewItems: [
+        { id: 1, entry_id: 101, run_id: 3, kind: "tag", value: "thesis", model: "ollama:llama3.2", confidence: 0.91, accepted: null,
+          evidence: "Chapter three needs the tidal offsets derivation before the literature map can be finalised; the supervisor asked for both by Friday." },
+        { id: 2, entry_id: 102, run_id: 3, kind: "folder", value: "Harbour sensor", model: "ollama:llama3.2", confidence: 0.74, accepted: null,
+          evidence: "Voice memo: the housing leaks at the cable gland again, try the second O-ring size and re-run calibration tonight." },
+        { id: 3, entry_id: 106, run_id: 3, kind: "tag", value: "practice", model: "no-ai", confidence: 1, accepted: true,
+          evidence: "Bowing exercises, slow full bows on open strings, then the Kreutzer etude at 60." },
+        { id: 4, entry_id: 107, run_id: 2, kind: "tag", value: "baking", model: "no-ai", confidence: 1, accepted: false,
+          evidence: "Starter feeding log: 1:5:5 at 21 degrees, doubled in six hours." },
     ]
     property var momentShown: null
     Component.onCompleted: if (page === "time") momentShown = sampleMoment(todayStart + 14 * 3600 + 600)
