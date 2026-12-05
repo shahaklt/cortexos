@@ -553,7 +553,8 @@ void VizCanvas::mouseReleaseEvent(QMouseEvent *event)
             VizState::instance()->clearSelection();
         return;
     }
-    VizState::instance()->select(key, additive);
+    if (selectable(key))
+        VizState::instance()->select(key, additive);
     emit activated(key, additive);
 }
 
@@ -601,7 +602,8 @@ void VizCanvas::activateCursor(bool additive)
     const auto id = int(marks.at(cursor).id);
     if (id < 0 || id >= keys.size())
         return;
-    VizState::instance()->select(keys.at(id), additive);
+    if (selectable(keys.at(id)))
+        VizState::instance()->select(keys.at(id), additive);
     emit activated(keys.at(id), additive);
 }
 

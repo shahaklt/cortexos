@@ -52,6 +52,7 @@ public:
         Asterisk = 8,
         Square = 9,
         Sector = 10,   // annulus of thickness `stroke`, sweep in `w` (radians), centred on rotation
+        Tick = 11,
     };
     Q_ENUM(Shape)
 
@@ -136,6 +137,9 @@ protected:
     virtual void buildMarks(QVector<Mark> &out, QStringList &keys, QStringList &tips) = 0;
     // Emphasis for one key under the current global selection: alpha scale and ring count.
     virtual MarkState emphasis(const QString &key) const;
+    // Whether clicking a key joins the global selection. Controls such as tick and cross
+    // buttons return false: they act, they do not select.
+    virtual bool selectable(const QString &key) const { return !key.isEmpty(); }
     // True while the subclass still has something moving; drives the 60 fps timer.
     virtual bool animating() const { return false; }
     // Called each animation frame before repaint; subclasses advance their own tweens here.

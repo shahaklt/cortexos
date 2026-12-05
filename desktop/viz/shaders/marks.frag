@@ -30,7 +30,8 @@ const int HEXAGON = 6;
 const int CROSS = 7;
 const int ASTERISK = 8;
 const int SQUARE = 9;
-const int SECTOR = 10;   // annulus of thickness `stroke`, sweep `vParam` centred on +x
+const int SECTOR = 10;
+const int TICK = 11;   // annulus of thickness `stroke`, sweep `vParam` centred on +x
 
 float box(vec2 p, vec2 b)
 {
@@ -95,6 +96,11 @@ float shapeDistance(int shape, vec2 p, vec2 h, float stroke, float param)
         float angle = abs(atan(p.y, p.x)) - param * 0.5;
         return max(band, angle * radius);
     }
+    if (shape == TICK) {
+        float a = segment(p, vec2(-r * 0.75, 0.0), vec2(-r * 0.2, r * 0.55));
+        float b = segment(p, vec2(-r * 0.2, r * 0.55), vec2(r * 0.8, -r * 0.6));
+        return min(a, b) - line;
+    }
     if (shape == HEXAGON)
         return hexagon(p, r * 0.9);
     if (shape == CROSS)
@@ -114,7 +120,7 @@ void main()
     vec2 h = vShape.yz;
     float stroke = vShape.w;
     float d = shapeDistance(shape, vLocal, h, stroke, vParam);
-    bool lineGlyph = shape == SECTOR || shape == RING || shape == CHEVRON || shape == CROSS || shape == ASTERISK;
+    bool lineGlyph = shape == TICK || shape == SECTOR || shape == RING || shape == CHEVRON || shape == CROSS || shape == ASTERISK;
     // A stroke on a filled shape draws its outline instead.
     if (stroke > 0.0 && !lineGlyph)
         d = abs(d + stroke * 0.5) - stroke * 0.5;
