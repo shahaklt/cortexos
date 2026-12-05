@@ -140,6 +140,26 @@ ApplicationWindow {
                 plotArea: Qt.rect(0, 0, width, Math.max(40, kindsList.height))
             }
         }
+
+        GalleryCell {
+            title: "Health"
+            VizFrame {
+                anchors.fill: parent
+                canvas: health
+                HealthDotsViz {
+                    id: health
+                    width: 36
+                    height: 8
+                    checks: [
+                        { id: "encryption", state: "failing", detail: "BitLocker is off on C:" },
+                        { id: "backup", state: "attention", detail: "Last backup 9 days ago" },
+                        { id: "indexing", state: "good", detail: "Excluded from Windows Search" },
+                    ]
+                    onOpened: (check) => healthOpened.text = "Opened " + check
+                }
+                MonoLabel { id: healthOpened; y: 24; text: "Click a dot" }
+            }
+        }
     }
 
     // Run grid: 120 rows of a tagging batch, a third accepted, a few highlighted.
