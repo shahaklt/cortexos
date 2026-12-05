@@ -1,0 +1,31 @@
+{
+  "name": "Ocean",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#30c9e8",
+    "#5594e7",
+    "#2dd2b7",
+    "#5c6cd6",
+    "#7dcbe8",
+    "#59cfa4",
+    "#195de6",
+    "#63e3df",
+    "#8279d8",
+    "#42aaf0",
+    "#32a6ae",
+    "#a48de2"
+  ]
+}

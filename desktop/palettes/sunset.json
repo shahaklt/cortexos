@@ -1,0 +1,31 @@
+{
+  "name": "Sunset",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#f0724c",
+    "#e25a87",
+    "#f5b047",
+    "#d161bb",
+    "#f07d75",
+    "#ed771d",
+    "#e02947",
+    "#f2d05f",
+    "#e085bc",
+    "#bb501b",
+    "#c86ecf",
+    "#dd408a"
+  ]
+}

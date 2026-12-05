@@ -23,6 +23,9 @@ Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-maintenance.ps1
 Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-maintenance-task.xml") (Join-Path $stage "corpusbrain-maintenance-task.xml")
 Copy-Item -Force (Join-Path $repo "browser-extension\*") (Join-Path $stage "browser-extension\")
 Copy-Item -Force (Join-Path $repo "hooks\*") (Join-Path $stage "hooks\")
+# Palettes ship beside the executable so they can be edited and hot-reloaded.
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "palettes") | Out-Null
+Copy-Item -Force (Join-Path $repo "desktop\palettes\*.json") (Join-Path $stage "palettes\")
 Copy-Item -Force (Join-Path $repo "desktop\atlas\Z-Anatomy-LICENSE.txt") (Join-Path $stage "doc\Z-Anatomy-LICENSE.txt")
 Copy-Item -Force (Join-Path $repo "desktop\atlas\README.md") (Join-Path $stage "doc\atlas.md")
 Copy-Item -Force (Join-Path $repo "desktop\editor\THIRD_PARTY_LICENSES.txt") (Join-Path $stage "doc\CodeMirror-LICENSES.txt")

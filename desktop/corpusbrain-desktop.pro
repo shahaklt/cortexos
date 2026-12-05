@@ -1,9 +1,19 @@
-QT += quick webenginequick sql
+QT += quick webenginequick sql gui gui-private
 CONFIG += c++17
 TARGET = corpusbrain-desktop
 SOURCES = main.cpp atlas/mesh.cpp atlas/atlasview.cpp platform/dailyhotkey.cpp
 HEADERS = atlas/mesh.h atlas/atlasview.h platform/dailyhotkey.h
 RESOURCES = resources.qrc
+
+# Visualization layer: one source/header pair per viz, see viz/vizcanvas.h.
+VIZ = palettestore vizstate vizcanvas vizregistry \
+    barsviz \
+    rungridviz
+for(unit, VIZ) {
+    SOURCES += viz/$${unit}.cpp
+    HEADERS += viz/$${unit}.h
+}
+
 linux: LIBS += -lxcb
 linux {
     QT += dbus

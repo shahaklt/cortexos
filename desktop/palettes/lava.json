@@ -1,0 +1,31 @@
+{
+  "name": "Lava",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#ee2b2b",
+    "#f5813d",
+    "#f6c231",
+    "#b65220",
+    "#e9677d",
+    "#f93706",
+    "#f4c071",
+    "#b82e32",
+    "#e77e23",
+    "#f5de47",
+    "#e052ba",
+    "#ef6c9c"
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "name": "Mono",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#5a5a5a",
+    "#686868",
+    "#767676",
+    "#838383",
+    "#919191",
+    "#9f9f9f",
+    "#adadad",
+    "#bbbbbb",
+    "#c9c9c9",
+    "#d6d6d6",
+    "#e4e4e4",
+    "#f2f2f2"
+  ]
+}

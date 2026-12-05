@@ -1,0 +1,31 @@
+{
+  "name": "Aurora",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#52e099",
+    "#44e4df",
+    "#ad7cde",
+    "#51b8ec",
+    "#74dc86",
+    "#d279d8",
+    "#25d0a5",
+    "#745fdd",
+    "#86d9ea",
+    "#39c668",
+    "#ab4eda",
+    "#2f7fda"
+  ]
+}
