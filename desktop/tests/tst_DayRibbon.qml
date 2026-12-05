@@ -68,6 +68,8 @@ TestCase {
         signal filesReady(var documents)
         signal filesImported(var report)
         signal filesFailed(string reason)
+        signal blurReady(string action, var response)
+        signal blurFailed(string reason)
         function timestamps(argumentsList) {}
 
         function day(offset) {

@@ -173,6 +173,7 @@ ApplicationWindow {
     LabDialog { id: labView }
     LearnDialog { id: learnView }
     FilesDialog { id: filesView; onVaultRequested: vault.open() }
+    BlurDialog { id: blurRegions }
     WavesDialog { id: waves }
     SearchesDialog { id: searches }
     ProjectsDialog { id: projects }
@@ -298,7 +299,7 @@ ApplicationWindow {
     Timer {
         id: startupTimer
         interval: 1500
-        onTriggered: startupView === "waves" ? waves.open() : window.navigate(startupView)
+        onTriggered: startupView === "waves" ? waves.open() : startupView === "blur" ? blurRegions.open() : window.navigate(startupView)
     }
 
     Timer {
@@ -406,6 +407,7 @@ ApplicationWindow {
             }
             Button { text: qsTr("Discard recent capture…"); onClicked: panic.open() }
             Button { text: qsTr("Retention…"); onClicked: retention.open() }
+            Button { text: qsTr("Blur regions…"); onClicked: blurRegions.open() }
             Repeater {
                 model: capturePanel.report ? capturePanel.report.sources : []
                 RowLayout {

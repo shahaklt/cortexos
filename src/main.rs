@@ -282,11 +282,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             let parts: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
             let output = match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
                 ["list"] => serde_json::to_value(record.blur_regions().map_err(std::io::Error::other)?)?,
+                ["candidates"] => serde_json::to_value(record.blur_candidates().map_err(std::io::Error::other)?)?,
+                ["export", id, target] => {
+                    record.export_screenshot(id.parse()?, std::path::Path::new(target)).map_err(std::io::Error::other)?;
+                    serde_json::json!({"written": target})
+                }
                 ["add", title, x, y, w, h] => serde_json::json!({"id": record
                     .add_blur_region(title, x.parse()?, y.parse()?, w.parse()?, h.parse()?)
                     .map_err(std::io::Error::other)?}),
                 ["remove", id] => serde_json::json!({"removed": record.remove_blur_region(id.parse()?).map_err(std::io::Error::other)?}),
-                _ => return Err("Expected list, add TITLE X Y W H, or remove ID".into()),
+                _ => return Err("Expected list, candidates, export ID FILE, add TITLE X Y W H, or remove ID".into()),
             };
             println!("{output}");
             return Ok(());
