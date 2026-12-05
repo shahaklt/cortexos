@@ -292,7 +292,7 @@ ApplicationWindow {
         if (recordBackend.startWalkthrough)
             walkthrough.start()
         // Developer aid for screenshots: CORPUSBRAIN_OPEN_VIEW opens one view after load.
-        if (typeof startupView !== "undefined" && startupView.length)
+        if (typeof startupView !== "undefined" && startupView.length && !startupView.startsWith("entry:"))
             startupTimer.start()
     }
     Timer {
@@ -982,61 +982,33 @@ ApplicationWindow {
                 }
             }
 
-            Row {
+            // Hourly density as the shared GPU ribbon: sqrt-scaled bars, failure ticks, hours
+            // outside the period left empty. Drag sets the global period; a click opens the moment.
+            VizFrame {
                 anchors.fill: parent
-
-                Repeater {
-                    model: window.hours
-                    Item {
-                        required property int index
-                        required property var modelData
-                        width: ribbon.width / Math.max(window.hours.length, 1)
-                        height: ribbon.height
-
-                        Rectangle {
-                            anchors.bottom: hourLabel.top
-                            anchors.bottomMargin: 8
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: 3
-                            height: Math.max(4, Math.round(54 * Math.sqrt(
-                                (modelData.authored + modelData.activity + modelData.ambient) / window.densityMax)))
-                            color: modelData.ambient ? "#a5e6d2" : "#7585a0"
-
-                            Rectangle {
-                                visible: modelData.failures > 0
-                                anchors.top: parent.bottom
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                width: 1
-                                height: 5
-                                color: "#ff967f"
-                            }
-
-                            Rectangle {
-                                visible: modelData.screenshots > 0
-                                anchors.left: parent.right
-                                height: parent.height
-                                width: 1
-                                color: "#b2bbcd"
-                                opacity: 0.55
-                            }
-                        }
-
-                        Label {
-                            id: hourLabel
-                            anchors.bottom: parent.bottom
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            visible: index % 3 === 0
-                            text: Qt.formatTime(new Date(modelData.start * 1000), Qt.locale().timeFormat(Locale.ShortFormat))
-                            color: "#b2bbcd"
-                            font.pixelSize: 12
-                        }
-
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("%1, %2 authored, %3 activity, %4 ambient")
-                            .arg(Qt.formatTime(new Date(modelData.start * 1000), Qt.locale().timeFormat(Locale.ShortFormat)))
-                            .arg(modelData.authored).arg(modelData.activity).arg(modelData.ambient)
-                        Accessible.onPressAction: window.selectMoment(modelData.start)
+                canvas: ribbonViz
+                railLabel: qsTr("Open Today")
+                plotArea: ribbonViz.plot
+                DayRibbonViz {
+                    id: ribbonViz
+                    anchors.fill: parent
+                    hueRole: "mint"
+                    hours: window.hours
+                    dayStart: window.hours.length ? window.hours[0].start : 0
+                    Accessible.name: qsTr("Day ribbon")
+                    onMomentRequested: (time) => {
+                        window.selectMoment(time)
+                        ribbon.forceActiveFocus()
                     }
+                }
+                Rectangle {
+                    visible: ribbonViz.dragging
+                    x: ribbonViz.dragFrom
+                    width: ribbonViz.dragTo - ribbonViz.dragFrom
+                    y: ribbonViz.plot.y
+                    height: ribbonViz.plot.height
+                    color: Tokens.faint
+                    border.color: Tokens.ink
                 }
             }
 
@@ -1046,25 +1018,8 @@ ApplicationWindow {
                     / (window.hours.length * 12) - width / 2 : 0
                 width: 2
                 height: ribbon.height - 22
-                color: "#a5e6d2"
+                color: "#ffffff"
                 opacity: 0.65
-            }
-
-            MouseArea {
-                anchors.fill: parent
-                function scrub(x) {
-                    if (!window.hours.length)
-                        return
-                    window.selectSlot(Math.floor(x * window.hours.length * 12 / width))
-                }
-                onPressed: mouse => {
-                    ribbon.forceActiveFocus()
-                    scrub(mouse.x)
-                }
-                onPositionChanged: mouse => {
-                    if (pressed)
-                        scrub(mouse.x)
-                }
             }
         }
     }
