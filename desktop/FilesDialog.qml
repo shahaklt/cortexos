@@ -52,13 +52,37 @@ Dialog {
         onAccepted: recordBackend.importDocuments(selectedFiles)
     }
 
+    // Mail, calendars and voice memos. Mail from your own addresses is kept as authored; other mail
+    // keeps only sender and subject.
+    FileDialog {
+        id: sourcePicker
+        property string kind: "email"
+        fileMode: FileDialog.OpenFiles
+        nameFilters: kind === "email" ? [qsTr("Mail (*.eml *.mbox)")]
+                   : kind === "calendar" ? [qsTr("Calendars (*.ics)")]
+                   : [qsTr("Audio (*.m4a *.wav *.mp3 *.ogg *.opus *.flac)")]
+        onAccepted: recordBackend.importSource(kind, selectedFiles, myAddresses.text)
+    }
+
     contentItem: ColumnLayout {
         spacing: 10
         RowLayout {
             Layout.fillWidth: true
             TextField { id: search; Layout.fillWidth: true; placeholderText: qsTr("Search documents"); onAccepted: files.load() }
             Button { text: qsTr("Import files"); onClicked: picker.open() }
+            Button { text: qsTr("Mail"); onClicked: { sourcePicker.kind = "email"; sourcePicker.open() } }
+            Button { text: qsTr("Calendar"); onClicked: { sourcePicker.kind = "calendar"; sourcePicker.open() } }
+            Button { text: qsTr("Voice memos"); onClicked: { sourcePicker.kind = "voice"; sourcePicker.open() } }
             Button { text: qsTr("Markdown vault"); onClicked: { files.close(); files.vaultRequested() } }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            MonoLabel { text: qsTr("Your addresses") }
+            TextField {
+                id: myAddresses
+                Layout.fillWidth: true
+                placeholderText: qsTr("you@example.org, other@example.org (mail from these is yours)")
+            }
         }
         MonoLabel { visible: files.status.length > 0; text: files.status; color: Tokens.ink }
         RowLayout {

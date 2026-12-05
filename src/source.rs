@@ -110,6 +110,10 @@ impl crate::Record {
                 ("screenshots", "SELECT count(*), max(occurred_at) FROM screenshots"),
                 ("ai-chat", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'ai-chat'"),
                 ("ocr", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'ocr'"),
+                ("email", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'email'"),
+                ("calendar", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'calendar'"),
+                ("notifications", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'notifications'"),
+                ("voice-memo", "SELECT count(*), max(occurred_at) FROM entries WHERE source = 'voice-memo'"),
             ] {
                 sources.push(db.query_row(sql, [], |row| Ok(CaptureCount {
                     id, paused: source_paused(db, id)?, count: row.get(0)?, last_capture: row.get(1)?,
