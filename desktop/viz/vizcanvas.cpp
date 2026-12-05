@@ -3,7 +3,9 @@
 #include "palettestore.h"
 #include "vizstate.h"
 
+#include <QAccessible>
 #include <QFile>
+#include <QtQuick/private/qquickaccessibleattached_p.h>
 #include <QHoverEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
@@ -208,6 +210,9 @@ VizCanvas::VizCanvas(QQuickItem *parent)
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton);
     setActiveFocusOnTab(true);
     setFlag(ItemIsFocusScope, false);
+    // Qt Quick only stops Tab at items whose accessible role reads as a control; a viz is a list
+    // of marks, which also tells screen readers what it is.
+    setAccessibleRole(QAccessible::List);
     clock.start();
     frameTimer.setInterval(16);
     frameTimer.setTimerType(Qt::PreciseTimer);
@@ -222,6 +227,13 @@ VizCanvas::VizCanvas(QQuickItem *parent)
         }
         startAnimation();
     });
+}
+
+void VizCanvas::setAccessibleRole(int role)
+{
+    if (auto *attached = qobject_cast<QQuickAccessibleAttached *>(
+            qmlAttachedPropertiesObject<QQuickAccessibleAttached>(this, true)))
+        attached->setRole(QAccessible::Role(role));
 }
 
 QQuickRhiItemRenderer *VizCanvas::createRenderer()

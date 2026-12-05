@@ -12,9 +12,9 @@ Dialog {
     modal: true
     closePolicy: Popup.CloseOnEscape
     background: Rectangle {
-        color: "#0a0a0a"
+        color: "#000000"
         border.width: 1
-        border.color: "#262626"
+        border.color: "#383838"
         radius: 8
     }
 
@@ -154,7 +154,7 @@ Dialog {
         Label {
             Layout.fillWidth: true
             visible: text.length > 0
-            color: "#a3a3a3"
+            color: "#8c8c8c"
             font.family: "Ubuntu Mono"
             font.pixelSize: 12
             textFormat: Text.PlainText
@@ -181,7 +181,7 @@ Dialog {
                 background: Rectangle {
                     radius: 6
                     color: searchRow.highlighted ? "#ffffff"
-                        : searchRow.hovered ? "#141414" : "transparent"
+                        : searchRow.hovered ? "#1a1a1a" : "transparent"
                 }
                 contentItem: Label {
                     text: searchRow.text

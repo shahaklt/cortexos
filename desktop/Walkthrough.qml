@@ -29,9 +29,9 @@ Pane {
     padding: 16
     background: Rectangle {
         radius: 8
-        color: "#0a0a0a"
+        color: "#000000"
         border.width: 1
-        border.color: "#262626"
+        border.color: "#383838"
     }
 
     contentItem: ColumnLayout {
@@ -46,7 +46,7 @@ Pane {
         }
         Label {
             Layout.fillWidth: true
-            color: "#a3a3a3"
+            color: "#8c8c8c"
             font.pixelSize: 13
             wrapMode: Text.Wrap
             text: tour.step >= 0 ? tour.steps[tour.step].hint : ""

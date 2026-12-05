@@ -2,6 +2,7 @@
 #include "platform/dailyhotkey.h"
 #include "viz/palettestore.h"
 #include "viz/vizregistry.h"
+#include "viz/vizstate.h"
 #include <QDateTime>
 #include <QFileInfo>
 #include <QFont>
@@ -977,18 +978,18 @@ int main(int argc, char *argv[])
         QPalette mono;
         mono.setColor(QPalette::Window, QColor(QStringLiteral("#000000")));
         mono.setColor(QPalette::WindowText, QColor(QStringLiteral("#ffffff")));
-        mono.setColor(QPalette::Base, QColor(QStringLiteral("#0a0a0a")));
-        mono.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#141414")));
-        mono.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#0a0a0a")));
+        mono.setColor(QPalette::Base, QColor(QStringLiteral("#000000")));
+        mono.setColor(QPalette::AlternateBase, QColor(QStringLiteral("#1a1a1a")));
+        mono.setColor(QPalette::ToolTipBase, QColor(QStringLiteral("#000000")));
         mono.setColor(QPalette::ToolTipText, QColor(QStringLiteral("#ffffff")));
         mono.setColor(QPalette::Text, QColor(QStringLiteral("#ffffff")));
-        mono.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#737373")));
-        mono.setColor(QPalette::Button, QColor(QStringLiteral("#0a0a0a")));
+        mono.setColor(QPalette::PlaceholderText, QColor(QStringLiteral("#8c8c8c")));
+        mono.setColor(QPalette::Button, QColor(QStringLiteral("#000000")));
         mono.setColor(QPalette::ButtonText, QColor(QStringLiteral("#ffffff")));
         mono.setColor(QPalette::Highlight, QColor(QStringLiteral("#ffffff")));
         mono.setColor(QPalette::HighlightedText, QColor(QStringLiteral("#000000")));
-        mono.setColor(QPalette::Mid, QColor(QStringLiteral("#262626")));
-        mono.setColor(QPalette::Dark, QColor(QStringLiteral("#141414")));
+        mono.setColor(QPalette::Mid, QColor(QStringLiteral("#383838")));
+        mono.setColor(QPalette::Dark, QColor(QStringLiteral("#1a1a1a")));
         app.setPalette(mono);
     }
     const auto args = app.arguments();
@@ -1049,6 +1050,9 @@ int main(int argc, char *argv[])
             });
             benchOrbit.start(8);
             benchReport.start(1000);
+            // Measure with a filter applied: one folder selected dims the rest of the record.
+            if (qEnvironmentVariableIntValue("CORPUSBRAIN_BENCH_FILTER") == 1)
+                VizState::instance()->select(QStringLiteral("folder:1"), false);
         }
     }
     DailyHotkey hotkey;

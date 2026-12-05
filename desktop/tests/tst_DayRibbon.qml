@@ -157,7 +157,7 @@ TestCase {
         panel.themeEdited(0)
         compare(window.activeTheme.name, "Graphite")
         compare(window.activeTheme.background, "#000000")
-        compare(window.activeTheme.panel, "#0a0a0a")
+        compare(window.activeTheme.panel, "#000000")
         compare(window.activeTheme.accent, "#ffffff")
         compare(window.font.family, "Ubuntu")
     }

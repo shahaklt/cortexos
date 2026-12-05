@@ -145,6 +145,7 @@ protected:
     // Called each animation frame before repaint; subclasses advance their own tweens here.
     virtual void advance(float /*seconds*/) {}
 
+    void setAccessibleRole(int role);  // QAccessible::Role; backdrops use NoRole
     void invalidate();                 // data changed: rebuild geometry
     void refreshState();               // selection or filter changed: rewrite state buffer only
     void startAnimation();
