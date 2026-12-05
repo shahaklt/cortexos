@@ -6,9 +6,14 @@ HEADERS = atlas/mesh.h atlas/atlasview.h platform/dailyhotkey.h
 RESOURCES = resources.qrc
 
 # Visualization layer: one source/header pair per viz, see viz/vizcanvas.h.
-VIZ = palettestore vizstate vizcanvas vizregistry \
+VIZ = palettestore \
+    vizstate \
+    vizcanvas \
+    vizregistry \
     barsviz \
-    rungridviz
+    rungridviz \
+    kindslistviz \
+    healthdotsviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h

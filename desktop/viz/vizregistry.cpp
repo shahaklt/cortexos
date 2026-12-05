@@ -1,6 +1,8 @@
 #include "vizregistry.h"
 
 #include "barsviz.h"
+#include "healthdotsviz.h"
+#include "kindslistviz.h"
 #include "palettestore.h"
 #include "rungridviz.h"
 #include "vizcanvas.h"
@@ -15,6 +17,8 @@ void registerVizTypes()
     qmlRegisterUncreatableType<VizCanvas>(module, 1, 0, "VizCanvas", QStringLiteral("VizCanvas is a base class"));
     qmlRegisterType<BarsViz>(module, 1, 0, "BarsViz");
     qmlRegisterType<RunGridViz>(module, 1, 0, "RunGridViz");
+    qmlRegisterType<KindsListViz>(module, 1, 0, "KindsListViz");
+    qmlRegisterType<HealthDotsViz>(module, 1, 0, "HealthDotsViz");
     qmlRegisterSingletonInstance(module, 1, 0, "Palettes", PaletteStore::instance());
     qmlRegisterSingletonInstance(module, 1, 0, "VizState", VizState::instance());
     qmlRegisterSingletonType(QUrl(QStringLiteral("qrc:/viz/Tokens.qml")), module, 1, 0, "Tokens");
