@@ -2,9 +2,10 @@
 # the Qt desktop out of tree. Usage:
 #   .\tools\dev-windows.ps1                 # backend (debug) + desktop (release)
 #   .\tools\dev-windows.ps1 -Only backend   # or -Only desktop
+#   .\tools\dev-windows.ps1 -Only tests     # build and run the QML tests offscreen
 #   .\tools\dev-windows.ps1 -Test           # also run cargo test
 param(
-    [ValidateSet("all", "backend", "desktop")][string]$Only = "all",
+    [ValidateSet("all", "backend", "desktop", "tests")][string]$Only = "all",
     [string]$QtDir = $(if ($env:QTDIR) { $env:QTDIR } else { "C:\Qt\6.8.1\msvc2022_64" }),
     [switch]$Release,
     [switch]$Test
@@ -30,7 +31,7 @@ $env:PATH = "$QtDir\bin;$env:USERPROFILE\.cargo\bin;$env:PATH"
 
 Push-Location $repo
 try {
-    if ($Only -ne "desktop") {
+    if ($Only -eq "all" -or $Only -eq "backend") {
         $profileArgs = if ($Release) { @("--release") } else { @() }
         cargo build --locked @profileArgs
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
@@ -39,7 +40,20 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "cargo test failed" }
         }
     }
-    if ($Only -ne "backend") {
+    if ($Only -eq "tests") {
+        New-Item -ItemType Directory -Force desktop\tests\build | Out-Null
+        Push-Location desktop\tests\build
+        try {
+            qmake ..\tests.pro
+            if ($LASTEXITCODE -ne 0) { throw "qmake failed" }
+            nmake /nologo release
+            if ($LASTEXITCODE -ne 0) { throw "nmake failed" }
+            $env:QT_QPA_PLATFORM = "offscreen"
+            .\release\tst_corpusbrain.exe -input ..
+            if ($LASTEXITCODE -ne 0) { throw "QML tests failed" }
+        } finally { Pop-Location }
+    }
+    if ($Only -eq "all" -or $Only -eq "desktop") {
         New-Item -ItemType Directory -Force desktop\build | Out-Null
         Push-Location desktop\build
         try {

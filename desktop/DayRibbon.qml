@@ -292,7 +292,7 @@ ApplicationWindow {
         if (recordBackend.startWalkthrough)
             walkthrough.start()
         // Developer aid for screenshots: CORPUSBRAIN_OPEN_VIEW opens one view after load.
-        if (startupView.length)
+        if (typeof startupView !== "undefined" && startupView.length)
             startupTimer.start()
     }
     Timer {
@@ -924,54 +924,20 @@ ApplicationWindow {
             }
         }
 
-        Pane {
+        // The five-minute moment under the selection: focus, titles, clipboard, screenshots,
+        // idle time, commands and system events, with Promote to T1.
+        MomentCard {
             Layout.fillWidth: true
             visible: window.selected >= 0
-            padding: 16
-            background: Rectangle {
-                color: window.activeTheme.panel
-                border.width: 1
-                border.color: window.activeTheme.border
-                radius: 8
+            promoteName: "pinMoment"
+            moment: window.currentMoment
+            busy: window.loadingMoment
+            pending: window.pinPending
+            onPromoteRequested: {
+                window.pinPending = true
+                recordBackend.pinMoment(window.selected)
             }
-            ColumnLayout {
-                width: parent.width
-                spacing: 8
-                Label {
-                    text: Qt.formatTime(new Date(window.selected * 1000), Qt.locale().timeFormat(Locale.ShortFormat))
-                    font.family: "Ubuntu Mono"
-                    font.pixelSize: 16
-                    font.weight: Font.Medium
-                    color: "#ffffff"
-                }
-                Label {
-                    text: window.currentMoment
-                        ? window.currentMoment.dominant_title || window.currentMoment.dominant_app
-                        : window.loadingMoment ? qsTr("Loading moment…") : qsTr("No ambient moment recorded")
-                    color: "#e5e5e5"
-                    font.pixelSize: 14
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
-                }
-                Label {
-                    visible: Boolean(window.currentMoment)
-                    color: "#a3a3a3"
-                    font.pixelSize: 12
-                    text: window.currentMoment ? qsTr("%1 idle seconds · %2 screenshots")
-                        .arg(window.currentMoment.idle_seconds).arg(window.currentMoment.screenshot_ids.length) : ""
-                }
-                Button {
-                    objectName: "pinMoment"
-                    visible: Boolean(window.currentMoment)
-                    enabled: !window.pinPending && window.currentMoment && !window.currentMoment.promoted_entry_id
-                    text: window.currentMoment && window.currentMoment.promoted_entry_id
-                        ? qsTr("Pinned") : qsTr("Pin moment")
-                    onClicked: {
-                        window.pinPending = true
-                        recordBackend.pinMoment(window.selected)
-                    }
-                }
-            }
+            onCloseRequested: window.selected = -1
         }
 
         RowLayout {

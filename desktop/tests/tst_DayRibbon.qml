@@ -57,6 +57,18 @@ TestCase {
         signal captureReady(var report)
         signal queryFailed(string message)
         signal momentPinned(real timestamp, bool success)
+        signal timestampsReady(string action, var report)
+        signal timestampsFailed(string reason)
+        signal youReady(var report)
+        signal youFailed(string reason)
+        signal labReady(string action, var response)
+        signal labFailed(string reason)
+        signal learnReady(string action, var response)
+        signal learnFailed(string reason)
+        signal filesReady(var documents)
+        signal filesImported(var report)
+        signal filesFailed(string reason)
+        function timestamps(argumentsList) {}
 
         function day(offset) {
             ribbonReady([
@@ -168,7 +180,7 @@ TestCase {
         backend.momentPinned(3600, true)
         card.promoted_entry_id = 7
         backend.momentReady(3600, card)
-        compare(pin.text, "Pinned")
+        compare(findChild(pin, "promoteLabel").text, "Kept as T1")
         verify(!pin.enabled)
     }
 

@@ -10,11 +10,15 @@ Rectangle {
     property var moment: null
     property bool busy: false
     property string error: ""
+    // True while a promotion request is in flight.
+    property bool pending: false
+    // Optional objectName for the promote button, so a shell can find it.
+    property string promoteName: ""
     signal promoteRequested(var start)
     signal closeRequested()
 
-    readonly property bool present: moment !== null && moment !== undefined && moment.start !== undefined
-    readonly property int activeSeconds: present ? 300 - moment.idle_seconds : 0
+    readonly property bool present: moment !== null && moment !== undefined && typeof moment === "object"
+    readonly property int activeSeconds: present ? 300 - (moment.idle_seconds || 0) : 0
 
     implicitWidth: 360
     implicitHeight: column.implicitHeight + 32
@@ -41,7 +45,8 @@ Rectangle {
                 Layout.fillWidth: true
                 color: Tokens.ink
                 strong: true
-                text: card.present ? card.clock(card.moment.start) + " – " + card.clock(card.moment.end) : qsTr("Moment")
+                text: card.present && card.moment.start !== undefined
+                      ? card.clock(card.moment.start) + " – " + card.clock(card.moment.end) : qsTr("Moment")
             }
             MonoLabel {
                 text: qsTr("Close")
@@ -74,12 +79,12 @@ Rectangle {
             visible: card.present
             Layout.fillWidth: true
             rows: !card.present ? [] : [
-                { label: qsTr("Focus"), value: card.moment.dominant_app },
+                { label: qsTr("Focus"), value: card.moment.dominant_app || "–" },
                 { label: qsTr("Active"), value: qsTr("%1 s of 300").arg(card.activeSeconds) },
                 { label: qsTr("Idle"), value: qsTr("%1 s").arg(card.moment.idle_seconds) },
-                { label: qsTr("Keys"), value: String(card.moment.keystrokes) },
+                { label: qsTr("Keys"), value: String(card.moment.keystrokes || 0) },
                 { label: qsTr("Clipboard"), value: card.moment.had_clipboard_change ? qsTr("1 change") : qsTr("none") },
-                { label: qsTr("Screens"), value: String(card.moment.screenshot_ids.length) },
+                { label: qsTr("Screens"), value: String((card.moment.screenshot_ids || []).length) },
             ]
         }
 
@@ -103,9 +108,9 @@ Rectangle {
             }
         }
 
-        MonoLabel { visible: card.present && card.moment.titles.length > 0; text: qsTr("Windows"); color: Tokens.ink }
+        MonoLabel { visible: card.present && (card.moment.titles || []).length > 0; text: qsTr("Windows"); color: Tokens.ink }
         Repeater {
-            model: card.present ? card.moment.titles : []
+            model: card.present ? (card.moment.titles || []) : []
             delegate: Text {
                 required property string modelData
                 Layout.fillWidth: true
@@ -130,9 +135,9 @@ Rectangle {
             }
         }
 
-        MonoLabel { visible: card.present && card.moment.commands.length > 0; text: qsTr("Commands"); color: Tokens.ink }
+        MonoLabel { visible: card.present && (card.moment.commands || []).length > 0; text: qsTr("Commands"); color: Tokens.ink }
         Repeater {
-            model: card.present ? card.moment.commands : []
+            model: card.present ? (card.moment.commands || []) : []
             delegate: RowLayout {
                 required property var modelData
                 Layout.fillWidth: true
@@ -169,10 +174,12 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: promoteLabel.text
             Keys.onReturnPressed: card.promoteRequested(card.moment.start)
-            enabled: card.present && !card.moment.promoted_entry_id
+            objectName: card.promoteName
+            enabled: card.present && !card.moment.promoted_entry_id && !card.pending
             opacity: enabled ? 1 : 0.4
             MonoLabel {
                 id: promoteLabel
+                objectName: "promoteLabel"
                 anchors.centerIn: parent
                 color: promoteArea.containsMouse || parent.activeFocus ? Tokens.ground : Tokens.ink
                 text: card.present && card.moment.promoted_entry_id ? qsTr("Kept as T1") : qsTr("Promote to T1")
