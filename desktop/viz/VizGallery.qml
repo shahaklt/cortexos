@@ -166,6 +166,16 @@ ApplicationWindow {
             Layout.rowSpan: 1
             PaletteWheel { anchors.fill: parent }
         }
+
+        GalleryCell {
+            title: "Waves"
+            Waves {
+                anchors.fill: parent
+                report: gallery.state === "full" ? gallery.wavesReport : ({})
+                busy: gallery.state === "loading"
+                error: gallery.state === "error" ? qsTr("Could not read tags") : ""
+            }
+        }
     }
 
     // Run grid: 120 rows of a tagging batch, a third accepted, a few highlighted.
@@ -176,6 +186,19 @@ ApplicationWindow {
             cells.push({ key: "entry:" + (1000 + i), state: state, label: "Entry " + (1000 + i) + " · " + state })
         }
         return cells
+    }
+
+    // Waves: four tags over 60 days with different periods so the phasing is visible.
+    property var wavesReport: {
+        const today = Math.floor(Date.now() / 86400000)
+        const names = ["thesis", "violin", "running", "reading group"]
+        const series = names.map((name, index) => {
+            const counts = []
+            for (let day = 0; day < 60; ++day)
+                counts.push(Math.max(0, Math.round(6 + 5 * Math.sin(day / (3 + index * 1.7) + index) + (day * 7 + index * 13) % 4)))
+            return { id: index + 1, name: name, counts: counts }
+        })
+        return { start_day: today - 59, end_day: today, series: series }
     }
 
     component GalleryCell: Item {

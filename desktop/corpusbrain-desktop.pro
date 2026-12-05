@@ -14,7 +14,8 @@ VIZ = palettestore \
     rungridviz \
     kindslistviz \
     healthdotsviz \
-    palettewheelviz
+    palettewheelviz \
+    wavesviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h

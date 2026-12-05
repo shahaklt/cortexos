@@ -491,8 +491,12 @@ int VizCanvas::markAt(qreal x, qreal y) const
             continue;
         const auto centre = projected(mark);
         const auto halfWidth = mark.width / 2.0, halfHeight = mark.height / 2.0;
-        const auto dx = std::max(0.0, std::abs(x - centre.x()) - halfWidth);
-        const auto dy = std::max(0.0, std::abs(y - centre.y()) - halfHeight);
+        // Measure in the mark's own rotated frame so diagonal segments hit-test correctly.
+        const auto c = std::cos(-mark.rotation), s = std::sin(-mark.rotation);
+        const auto px = x - centre.x(), py = y - centre.y();
+        const auto lx = c * px - s * py, ly = s * px + c * py;
+        const auto dx = std::max(0.0, std::abs(lx) - halfWidth);
+        const auto dy = std::max(0.0, std::abs(ly) - halfHeight);
         const auto distance = std::hypot(dx, dy);
         if (distance < bestDistance || (distance == 0 && bestDistance == 0 && best >= 0
                                         && mark.width * mark.height < marks.at(best).width * marks.at(best).height)) {
