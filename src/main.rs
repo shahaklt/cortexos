@@ -142,6 +142,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"indexed": created}));
             return Ok(());
         }
+        if query == "--blur-region" {
+            // --blur-region list | add TITLE X Y W H | remove ID   (X, Y, W, H as window fractions)
+            let parts: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let output = match parts.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+                ["list"] => serde_json::to_value(record.blur_regions().map_err(std::io::Error::other)?)?,
+                ["add", title, x, y, w, h] => serde_json::json!({"id": record
+                    .add_blur_region(title, x.parse()?, y.parse()?, w.parse()?, h.parse()?)
+                    .map_err(std::io::Error::other)?}),
+                ["remove", id] => serde_json::json!({"removed": record.remove_blur_region(id.parse()?).map_err(std::io::Error::other)?}),
+                _ => return Err("Expected list, add TITLE X Y W H, or remove ID".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
         if query == "--import-ai-chats" {
             // --import-ai-chats claude-code|codex|antigravity [ROOT]: sessions as T1, tool calls as T2.
             let agent = arguments

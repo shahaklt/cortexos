@@ -196,7 +196,7 @@ impl Source for X11Focus {
         {
             if let Some(focus) = &current.1 {
                 self.last_screenshot = Some(now);
-                if let Some(id) = screenshot_capture::capture_x11(record, focus.window, now)? {
+                if let Some(id) = screenshot_capture::capture_x11(record, focus.window, &focus.title, now)? {
                     self.moments.screenshot(now, id);
                 }
             }

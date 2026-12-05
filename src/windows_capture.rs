@@ -357,7 +357,7 @@ impl Source for WindowsFocus {
                 if !record.source_paused("screenshots")? {
                     self.last_screenshot = Some(now);
                     if let Some(image) = capture_png(focus.window) {
-                        if let Some(id) = screenshot_capture::store_screened_png(record, image, now)? {
+                        if let Some(id) = screenshot_capture::store_screened_png(record, image, now, &focus.title)? {
                             self.moments.screenshot(now, id);
                         }
                     }
