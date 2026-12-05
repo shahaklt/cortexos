@@ -113,6 +113,33 @@ ApplicationWindow {
                 plotArea: Qt.rect(0, 0, width, Math.max(40, runGrid.height))
             }
         }
+
+        GalleryCell {
+            title: "Kinds"
+            VizFrame {
+                anchors.fill: parent
+                canvas: kindsList
+                KindsListViz {
+                    id: kindsList
+                    width: parent.width
+                    height: implicitListHeight
+                    hueRole: "source"
+                    kinds: gallery.state === "full" ? [
+                        { key: "source:notes", label: "Notes", count: 412 },
+                        { key: "source:shell", label: "Shell", count: 3120 },
+                        { key: "source:web", label: "Web", count: 1804 },
+                        { key: "source:files", label: "Files", count: 960 },
+                        { key: "source:git", label: "Git", count: 211 },
+                        { key: "source:chats", label: "AI chats", count: 88 },
+                        { key: "source:clipboard", label: "Clipboard", count: 340 },
+                        { key: "source:screens", label: "Screenshots", count: 1440 },
+                    ] : []
+                    busy: gallery.state === "loading"
+                    error: gallery.state === "error" ? qsTr("Could not read sources") : ""
+                }
+                plotArea: Qt.rect(0, 0, width, Math.max(40, kindsList.height))
+            }
+        }
     }
 
     // Run grid: 120 rows of a tagging batch, a third accepted, a few highlighted.

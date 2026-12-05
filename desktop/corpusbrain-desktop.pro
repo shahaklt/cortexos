@@ -8,7 +8,8 @@ RESOURCES = resources.qrc
 # Visualization layer: one source/header pair per viz, see viz/vizcanvas.h.
 VIZ = palettestore vizstate vizcanvas vizregistry \
     barsviz \
-    rungridviz
+    rungridviz \
+    kindslistviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h
