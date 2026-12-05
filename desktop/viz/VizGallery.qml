@@ -81,7 +81,7 @@ ApplicationWindow {
     }
 
     property string page: galleryPage.length ? galleryPage : "parts"
-    readonly property var pages: ["parts", "numbers", "time", "table", "structure", "review", "detail"]
+    readonly property var pages: ["parts", "numbers", "time", "table", "structure", "review", "detail", "spheres"]
 
     StackLayout {
         anchors.fill: parent
@@ -392,6 +392,21 @@ ApplicationWindow {
                 }
             }
         }
+
+        // Spheres: folders and tags with co-occurrence edges.
+        VizFrame {
+            canvas: spheres
+            railLabel: qsTr("Open Spheres")
+            SphereViz {
+                id: spheres
+                anchors.fill: parent
+                nodes: gallery.state === "full" ? gallery.sphereGraph.nodes : []
+                edges: gallery.state === "full" ? gallery.sphereGraph.edges : []
+                busy: gallery.state === "loading"
+                error: gallery.state === "error" ? qsTr("Could not read the graph") : ""
+                Component.onCompleted: if (gallery.page === "spheres") isolate("folder:2")
+            }
+        }
     }
 
     readonly property real todayStart: { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() / 1000 }
@@ -450,6 +465,24 @@ The harbour gauge lags the open-sea prediction by about 34 minutes. Use the line
 
 The harbour gauge lags the open-sea prediction by about 34 minutes at springs. Use the cosine fit from the March run, not the linear one." },
     ]
+    property var sphereGraph: {
+        const folders = ["Thesis", "Harbour sensor", "Tide logger", "Violin", "Sourdough", "Running", "Reading group", "Fantasy league"]
+        const tags = ["tides", "calibration", "literature", "practice", "baking", "training", "novels", "draft", "bugs", "ideas",
+                      "supervisor", "hardware", "recipes", "races", "etudes", "maps", "sensors", "chapters", "trades", "notes"]
+        const nodes = folders.map((name, i) => ({ key: "folder:" + (i + 1), label: name, count: 20 + (i * 53) % 180 }))
+            .concat(tags.map((name, i) => ({ key: "tag:" + (i + 1), label: name, count: 3 + (i * 31) % 60 })))
+        const edges = []
+        tags.forEach((name, i) => {
+            edges.push({ from: "tag:" + (i + 1), to: "folder:" + (1 + i % folders.length), weight: 1 + (i % 3) })
+            if (i % 3 === 0)
+                edges.push({ from: "tag:" + (i + 1), to: "folder:" + (1 + (i * 5 + 2) % folders.length), weight: 0.5 })
+            if (i > 0 && i % 4 === 1)
+                edges.push({ from: "tag:" + (i + 1), to: "tag:" + i, weight: 0.3 })
+        })
+        edges.push({ from: "folder:2", to: "folder:3", weight: 2.5 })
+        edges.push({ from: "folder:1", to: "folder:7", weight: 1 })
+        return { nodes: nodes, edges: edges }
+    }
     property var momentShown: null
     Component.onCompleted: if (page === "time") momentShown = sampleMoment(todayStart + 14 * 3600 + 600)
     function sampleMoment(time) {

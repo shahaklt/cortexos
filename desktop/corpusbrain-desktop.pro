@@ -23,7 +23,8 @@ VIZ = palettestore \
     foldertreeviz \
     navigatorviz \
     reviewlistviz \
-    versionstripviz
+    versionstripviz \
+    sphereviz
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h
