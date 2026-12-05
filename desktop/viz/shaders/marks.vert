@@ -27,6 +27,7 @@ layout(location = 0) out vec2 vLocal;
 layout(location = 1) out vec4 vColour;
 layout(location = 2) out vec4 vShape;    // shape, halfSize width, halfSize height, stroke
 layout(location = 3) out vec3 vRing;     // ring count, pulse strength, margin
+layout(location = 4) out float vParam;   // shape parameter (sector sweep in radians)
 
 out gl_PerVertex { vec4 gl_Position; };
 
@@ -64,4 +65,5 @@ void main()
     vColour = vec4(colour.rgb, alpha);
     vShape = vec4(shapeId.x, halfSize, size.w);
     vRing = vec3(rings, pulse, margin);
+    vParam = position.w;
 }
