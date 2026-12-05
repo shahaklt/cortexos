@@ -133,6 +133,30 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::json!({"seeded": record.seed_demo(start)?}));
             return Ok(());
         }
+        #[cfg(any(target_os = "linux", target_os = "windows"))]
+        if query == "--ocr-backfill" {
+            if arguments.next().is_some() {
+                return Err("Unexpected OCR backfill argument".into());
+            }
+            let created = record.ocr_backfill().map_err(std::io::Error::other)?;
+            println!("{}", serde_json::json!({"indexed": created}));
+            return Ok(());
+        }
+        if query == "--import-ai-chats" {
+            // --import-ai-chats claude-code|codex|antigravity [ROOT]: sessions as T1, tool calls as T2.
+            let agent = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .and_then(|name| corpusbrain::ai_chats::Agent::parse(&name))
+                .ok_or("Expected claude-code, codex or antigravity")?;
+            let root = arguments.next().map(PathBuf::from);
+            if arguments.next().is_some() {
+                return Err("Unexpected AI chat import argument".into());
+            }
+            let report = record.import_ai_chats(agent, root.as_deref()).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&report)?);
+            return Ok(());
+        }
         if query == "--file-entries" {
             // User filing from the desktop (drag onto a folder): same write as MCP file_entries.
             let mut ids = arguments.map(|arg| {

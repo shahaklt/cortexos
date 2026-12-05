@@ -1,4 +1,5 @@
 mod agent_actions;
+pub mod ai_chats;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;
@@ -456,6 +457,9 @@ pub mod terminal_capture;
 
 #[cfg(target_os = "windows")]
 pub mod windows_capture;
+
+#[cfg(target_os = "windows")]
+mod windows_ocr;
 
 #[cfg(target_os = "linux")]
 pub mod x11_capture;
