@@ -22,6 +22,7 @@ mod local_model;
 pub mod agent_kit;
 pub mod low_load;
 pub mod google;
+pub mod habits;
 pub mod mcp;
 pub mod notes;
 pub mod numbers;

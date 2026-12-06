@@ -137,6 +137,13 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "habits",
+            "The user's routines learned from their activity: usual start/end and active hours, active hours of the day, busiest weekdays, top apps per part of day, focus session length, and how today compares (pace, unusual and new apps). Includes plain-sentence summary.",
+            json!({"days": {"type": "integer", "minimum": 3, "maximum": 180, "default": 28},
+                   "utc_offset_minutes": {"type": "integer", "description": "Defaults to this machine's time zone"}}),
+            vec![],
+        ),
+        (
             "log_work",
             "Record what you (the agent) just did, as activity attributed to your client name. Not an authored note; secrets are masked; respects the user's capture pause.",
             json!({"summary": {"type": "string", "minLength": 1, "maxLength": 2000},
@@ -401,6 +408,19 @@ fn log_work(record: &Record, client: &str, arguments: &Value) -> Result<Value, S
 fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<Value, String> {
     match name {
         "find" => find(record, arguments),
+        "habits" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let days = arguments["days"].as_i64().unwrap_or(28).clamp(3, 180);
+            let offset = arguments["utc_offset_minutes"]
+                .as_i64()
+                .filter(|minutes| minutes.abs() <= 14 * 60)
+                .unwrap_or_else(crate::habits::local_utc_offset_minutes);
+            let habits = record.habits(now, days, offset).map_err(|err| err.to_string())?;
+            serde_json::to_value(habits).map_err(|err| err.to_string())
+        }
         "app_usage" => {
             let now = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
