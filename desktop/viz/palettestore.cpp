@@ -32,12 +32,12 @@ quint64 mix(quint64 value)
 
 QString findDirectory()
 {
-    const auto override = qEnvironmentVariable("CORPUSBRAIN_PALETTE_DIR");
+    const auto override = qEnvironmentVariable("CORTEXOS_PALETTE_DIR");
     if (!override.isEmpty() && QDir(override).exists())
         return override;
     const QDir app(QCoreApplication::applicationDirPath());
     for (const auto &candidate : {app.filePath(QStringLiteral("palettes")),
-                                  app.filePath(QStringLiteral("../share/corpusbrain/palettes")),
+                                  app.filePath(QStringLiteral("../share/cortexos/palettes")),
                                   app.filePath(QStringLiteral("../Resources/palettes"))}) {
         if (QDir(candidate).exists())
             return QDir::cleanPath(candidate);

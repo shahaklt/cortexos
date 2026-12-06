@@ -17,7 +17,8 @@ pub fn default_record_path() -> io::Result<PathBuf> {
     fs::create_dir_all(&base)?;
     let base = strip_verbatim(base.canonicalize()?);
     check_sync_location(&base)?;
-    let directory = base.join("corpusbrain");
+    let directory = base.join("cortexos");
+    adopt_previous_directory(&base, &directory)?;
 
     #[cfg(unix)]
     {
@@ -57,6 +58,26 @@ pub fn default_record_path() -> io::Result<PathBuf> {
     Ok(directory.join("record.db"))
 }
 
+/// The app was called corpusbrain before it was cortexOS. A record managed under the old name is
+/// moved into the new directory, once. If the move fails (another process holds the record), this
+/// fails too, so no empty record is created in its place and the next start tries again.
+fn adopt_previous_directory(base: &Path, directory: &Path) -> io::Result<()> {
+    let previous = base.join("corpusbrain");
+    if directory.exists() || !previous.join("record.db").is_file() {
+        return Ok(());
+    }
+    fs::rename(&previous, directory).map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!(
+                "Could not move the record from {} to {}: {error}. Close every corpusbrain or cortexOS window and try again.",
+                previous.display(),
+                directory.display()
+            ),
+        )
+    })
+}
+
 /// `canonicalize` on Windows returns `\\?\C:\...`; Qt, SQLite URIs and shell tools expect the
 /// plain drive form, so drop the verbatim prefix for ordinary drive paths (UNC paths keep it).
 fn strip_verbatim(path: PathBuf) -> PathBuf {
@@ -94,7 +115,7 @@ fn open_directory(directory: &Path) -> io::Result<fs::File> {
 fn platform_data_root() -> io::Result<PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        if let Some(override_dir) = env::var_os("CORPUSBRAIN_DATA_HOME")
+        if let Some(override_dir) = env::var_os("CORTEXOS_DATA_HOME")
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
         {
@@ -183,7 +204,7 @@ fn check_record_member(path: &Path, directory: bool) -> io::Result<()> {
 }
 
 pub fn check_sync_location(path: &Path) -> io::Result<()> {
-    if env::var_os("CORPUSBRAIN_ALLOW_SYNCED_RECORD").as_deref() == Some("1".as_ref()) {
+    if env::var_os("CORTEXOS_ALLOW_SYNCED_RECORD").as_deref() == Some("1".as_ref()) {
         return Ok(());
     }
     // Check lexical and resolved ancestors, including when the database has not been created.
@@ -196,7 +217,7 @@ pub fn check_sync_location(path: &Path) -> io::Result<()> {
         {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
-                "Record path appears to be cloud-synced. Set CORPUSBRAIN_ALLOW_SYNCED_RECORD=1 to override.",
+                "Record path appears to be cloud-synced. Set CORTEXOS_ALLOW_SYNCED_RECORD=1 to override.",
             ));
         }
     }
@@ -310,7 +331,27 @@ mod tests {
     fn detects_known_cloud_sync_roots_across_platforms() {
         assert!(known_sync_component(Path::new("/Users/alex/Library/Mobile Documents/com~apple~CloudDocs/record.db")));
         assert!(known_sync_component(Path::new("/Users/alex/Library/CloudStorage/Dropbox/record.db")));
-        assert!(known_sync_component(Path::new("/home/alex/OneDrive/corpusbrain/record.db")));
-        assert!(!known_sync_component(Path::new("/Users/alex/Library/Application Support/corpusbrain/record.db")));
+        assert!(known_sync_component(Path::new("/home/alex/OneDrive/cortexos/record.db")));
+        assert!(!known_sync_component(Path::new("/Users/alex/Library/Application Support/cortexos/record.db")));
+    }
+
+    #[test]
+    fn adopts_a_record_from_the_previous_name_once() {
+        let base = tempfile::tempdir().unwrap();
+        let previous = base.path().join("corpusbrain");
+        fs::create_dir(&previous).unwrap();
+        fs::write(previous.join("record.db"), b"record").unwrap();
+        let directory = base.path().join("cortexos");
+
+        adopt_previous_directory(base.path(), &directory).unwrap();
+        assert_eq!(fs::read(directory.join("record.db")).unwrap(), b"record");
+        assert!(!previous.exists());
+
+        // A record already under the new name is never replaced.
+        fs::create_dir(&previous).unwrap();
+        fs::write(previous.join("record.db"), b"older").unwrap();
+        adopt_previous_directory(base.path(), &directory).unwrap();
+        assert_eq!(fs::read(directory.join("record.db")).unwrap(), b"record");
+        assert!(previous.exists());
     }
 }

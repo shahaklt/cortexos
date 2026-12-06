@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // You: what recurs in your own words, what you raised first in this period, and which ideas keep
 // appearing together. Deterministic; no model calls; agent transcripts are not your words.

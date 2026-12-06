@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Definition grid with a 78 px mono label column. Used for the moment card and the job dossier.
 // rows: [{ label, value, stage?, revealed? }]. With `stage` set, rows fade in once `stage` reaches

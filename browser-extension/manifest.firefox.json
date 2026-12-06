@@ -1,16 +1,16 @@
 {
   "manifest_version": 3,
-  "name": "corpusbrain",
+  "name": "cortexos",
   "version": "0.1.0",
-  "description": "Record active tab visits in a local corpusbrain record.",
+  "description": "Record active tab visits in a local cortexOS record.",
   "permissions": ["tabs", "storage", "nativeMessaging"],
   "incognito": "not_allowed",
   "background": { "scripts": ["background.js"] },
   "browser_specific_settings": {
     "gecko": {
-      "id": "capture@corpusbrain.local",
+      "id": "capture@cortexos.local",
       "data_collection_permissions": { "required": ["none"] }
     }
   },
-  "action": { "default_title": "corpusbrain capture off" }
+  "action": { "default_title": "cortexos capture off" }
 }

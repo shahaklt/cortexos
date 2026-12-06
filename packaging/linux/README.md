@@ -11,24 +11,24 @@ binary dependencies.
 ```sh
 cargo build --locked --release
 mkdir -p desktop/build
-(cd desktop/build && qmake6 ../corpusbrain-desktop.pro && make -j2)
-packaging/linux/debian/build.sh /tmp/corpusbrain.deb \
-    target/release/corpusbrain desktop/build/corpusbrain-desktop
+(cd desktop/build && qmake6 ../cortexos-desktop.pro && make -j2)
+packaging/linux/debian/build.sh /tmp/cortexos.deb \
+    target/release/cortexos desktop/build/cortexos-desktop
 ```
 
-Install the resulting package on the matching release. Launch **corpusbrain**
-from the desktop menu or run `corpusbrain-desktop`. The launcher uses the
+Install the resulting package on the matching release. Launch **cortexOS**
+from the desktop menu or run `cortexos-desktop`. The launcher uses the
 managed record unless an explicit database path is supplied.
 
 The package includes the systemd user timer. Enable it for the managed record
-with `systemctl --user enable --now corpusbrain-maintenance.timer`. It runs
+with `systemctl --user enable --now cortexos-maintenance.timer`. It runs
 at 04:00 local time. The last report is visible in Capture → Retention and
-in the journal for `corpusbrain-maintenance.service`.
+in the journal for `cortexos-maintenance.service`.
 
 The optional browser extension is staged at
-`/usr/share/corpusbrain/browser-extension`. Follow its registration instructions
+`/usr/share/cortexos/browser-extension`. Follow its registration instructions
 and point the native messaging manifest at
-`/usr/lib/corpusbrain/corpusbrain-browser-host` for the managed record. Browser
+`/usr/lib/cortexos/cortexos-browser-host` for the managed record. Browser
 registration is per profile. The package also includes the optional shell
 hooks, compositor adapters and asset attribution under `/usr/share`.
 
@@ -39,8 +39,8 @@ the equivalent Qt and Rust toolchain and `rpm-build`. Use the same Rust and
 qmake commands above, then build the binary RPM.
 
 ```sh
-packaging/linux/rpm/build.sh /tmp/corpusbrain.rpm \
-    target/release/corpusbrain desktop/build/corpusbrain-desktop
+packaging/linux/rpm/build.sh /tmp/cortexos.rpm \
+    target/release/cortexos desktop/build/cortexos-desktop
 ```
 
 RPM generates the ELF dependency requirements and the spec lists packages for
@@ -54,11 +54,11 @@ Stage and bundle a portable AppImage using the shared staging layout plus
 
 ```sh
 BUNDLE_QT_WEBENGINE=1 RUN_LINUXDEPLOY=1 \
-    packaging/linux/appimage/build.sh /tmp/corpusbrain.AppImage \
-    target/release/corpusbrain desktop/build/corpusbrain-desktop
+    packaging/linux/appimage/build.sh /tmp/cortexos.AppImage \
+    target/release/cortexos desktop/build/cortexos-desktop
 ```
 
-Pass `--stage-only /tmp/corpusbrain.AppDir` to verify the relocatable AppDir
+Pass `--stage-only /tmp/cortexos.AppDir` to verify the relocatable AppDir
 without `appimagetool`. `AppRun` supports launching the desktop directly as well
 as `--backend`, `--maintenance`, and `--browser-host` subcommands so the
 AppImage can also back shell hooks, cron/systemd maintenance, and native
@@ -70,7 +70,7 @@ Build a single-file bundle with `flatpak-builder` using the KDE 6.8 runtime,
 Qt WebEngine BaseApp, and the Rust SDK extension:
 
 ```sh
-packaging/linux/flatpak/build.sh /tmp/corpusbrain.flatpak
+packaging/linux/flatpak/build.sh /tmp/cortexos.flatpak
 ```
 
 Run `packaging/linux/flatpak/build.sh --validate` to check the manifest and
@@ -78,10 +78,10 @@ AppStream metainfo locally.
 
 ### Flatpak permissions and portal limits
 
-The Flatpak manifest (`org.corpusbrain.Desktop.yml`) intentionally avoids
+The Flatpak manifest (`org.cortexos.Desktop.yml`) intentionally avoids
 blanket `--filesystem=host` and disables `--share=network` by default:
 
-- **Managed record**: stored under `xdg-data/corpusbrain` with mode `0700`.
+- **Managed record**: stored under `xdg-data/cortexos` with mode `0700`.
 - **Markdown vaults**: opened through the XDG FileChooser/Document portal.
 - **Screenshots and global daily-note shortcut**: routed through
   `org.freedesktop.portal.Screenshot` and

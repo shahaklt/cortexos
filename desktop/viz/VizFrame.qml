@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
-import Corpusbrain
+import CortexOS
 
 // Chrome around one VizCanvas: labels, the empty/loading/error line, the hover readout, the
 // keyboard focus outline and the context menu. The canvas is the frame's child; set `canvas`.

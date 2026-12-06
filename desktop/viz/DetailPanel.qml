@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Detail panel for one entry: title, mono meta, and the body at 14 px. When a version other than
 // the original is shown, superseded words are struck and corrections are inverted. History lists

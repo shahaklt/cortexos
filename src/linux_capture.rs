@@ -159,7 +159,7 @@ pub fn capture_command(
         std::process::id(),
         SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
     );
-    let session = std::env::var("CORPUSBRAIN_SESSION_ID").ok();
+    let session = std::env::var("CORTEXOS_SESSION_ID").ok();
     let content = crate::secret_screen::mask(text);
     record.import_shell_history(
         &[Entry {

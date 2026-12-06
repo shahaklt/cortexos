@@ -1,5 +1,5 @@
-#ifndef CORPUSBRAIN_DAILYHOTKEY_H
-#define CORPUSBRAIN_DAILYHOTKEY_H
+#ifndef CORTEXOS_DAILYHOTKEY_H
+#define CORTEXOS_DAILYHOTKEY_H
 
 #include <functional>
 #include <memory>

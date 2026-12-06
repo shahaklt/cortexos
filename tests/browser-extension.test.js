@@ -52,7 +52,7 @@ test('starts paused and records only foreground public tab dwell through the nat
   tab = { ...tab, url: 'https://example.org/private', incognito: true };
   await dispatch('focus');
   expect(messages).toEqual([{
-    host: 'org.corpusbrain.capture',
+    host: 'org.cortexos.capture',
     id: 'fixture-1',
     url: 'https://example.org/first',
     title: 'Updated title',

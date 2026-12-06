@@ -1,6 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import Corpusbrain
+import CortexOS
 
 // Labels for the current form: axis names, wedge names, and boxed cluster titles. Each label
 // is pinned to a point in the world and follows the camera; all of them fade out while the

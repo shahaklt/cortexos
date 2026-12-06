@@ -1,6 +1,6 @@
 QT += quick quickcontrols2 webenginequick sql gui gui-private quick-private
 CONFIG += c++17
-TARGET = corpusbrain-desktop
+TARGET = cortexos-desktop
 SOURCES = main.cpp atlas/mesh.cpp atlas/atlasview.cpp platform/dailyhotkey.cpp
 HEADERS = atlas/mesh.h atlas/atlasview.h platform/dailyhotkey.h
 RESOURCES = resources.qrc

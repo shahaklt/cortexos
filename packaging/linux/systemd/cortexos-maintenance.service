@@ -1,0 +1,6 @@
+[Unit]
+Description=Write cortexos digests and expire old activity
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/cortexos/cortexos-maintenance /usr/bin/cortexos

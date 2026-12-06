@@ -9,4 +9,4 @@ $todayStart = [DateTimeOffset]::new($today).ToUnixTimeSeconds()
 $prevStart = [DateTimeOffset]::new($yesterday).ToUnixTimeSeconds()
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
-& (Join-Path $InstallDir "corpusbrain.exe") --default-record --daily-maintenance $prevStart $todayStart $now
+& (Join-Path $InstallDir "cortexos.exe") --default-record --daily-maintenance $prevStart $todayStart $now

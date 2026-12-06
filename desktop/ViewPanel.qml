@@ -3,7 +3,7 @@ import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 Pane {
     id: panel

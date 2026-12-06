@@ -9,7 +9,7 @@
 #include <QVariantList>
 #include <QVector>
 
-// Base class for every corpusbrain visualization.
+// Base class for every cortexos visualization.
 //
 // A viz describes itself as marks: instanced quads in one geometry buffer that is rebuilt
 // only when data changes. Selection, filtering and pulses live in a second, much smaller

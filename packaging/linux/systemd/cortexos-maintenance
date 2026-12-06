@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-backend=${1:-/usr/bin/corpusbrain}
+backend=${1:-/usr/bin/cortexos}
 database=${2:---default-record}
 today=$(date +%F)
 yesterday=$(date --date="$today 12:00 yesterday" +%F)

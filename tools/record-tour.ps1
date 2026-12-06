@@ -1,13 +1,13 @@
 # Play the scripted tour (every form, answer, palette and page) and screen-record the window.
 # Usage: .\tools\record-tour.ps1 -Record $env:TEMP\cb-showcase.db [-Out tour.mp4] [-Seconds 150]
-param([Parameter(Mandatory = $true)][string]$Record, [string]$Out = "$env:TEMP\corpusbrain-tour.mp4",
+param([Parameter(Mandatory = $true)][string]$Record, [string]$Out = "$env:TEMP\cortexos-tour.mp4",
       [int]$Seconds = 150, [int]$Width = 1440, [int]$Height = 900, [switch]$NoCaptions)
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$env:CORPUSBRAIN_TOUR = $(if ($NoCaptions) { "2" } else { "1" })
+$env:CORTEXOS_TOUR = $(if ($NoCaptions) { "2" } else { "1" })
 try {
     & (Join-Path $PSScriptRoot "run-app.ps1") -Record $Record -Demo -NoBuild -Keep -Wait 3 -Width $Width -Height $Height -Shot "$env:TEMP\cb-tour-start.png" | Out-Null
-} finally { Remove-Item Env:CORPUSBRAIN_TOUR }
-$process = Get-Process corpusbrain-desktop | Select-Object -First 1
+} finally { Remove-Item Env:CORTEXOS_TOUR }
+$process = Get-Process cortexos-desktop | Select-Object -First 1
 Add-Type @"
 using System; using System.Runtime.InteropServices;
 public static class TourWin {

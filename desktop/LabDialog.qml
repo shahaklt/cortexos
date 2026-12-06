@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Lab: author tables and waves over a saved space. Each space keeps its own named analyses; the
 // preview follows the global period, and saving stores only the definition, never data.

@@ -49,7 +49,7 @@ try {
             nmake /nologo release
             if ($LASTEXITCODE -ne 0) { throw "nmake failed" }
             $env:QT_QPA_PLATFORM = "offscreen"
-            .\release\tst_corpusbrain.exe -input ..
+            .\release\tst_cortexos.exe -input ..
             if ($LASTEXITCODE -ne 0) { throw "QML tests failed" }
         } finally { Pop-Location }
     }
@@ -57,7 +57,7 @@ try {
         New-Item -ItemType Directory -Force desktop\build | Out-Null
         Push-Location desktop\build
         try {
-            qmake ..\corpusbrain-desktop.pro
+            qmake ..\cortexos-desktop.pro
             if ($LASTEXITCODE -ne 0) { throw "qmake failed" }
             nmake /nologo release
             if ($LASTEXITCODE -ne 0) { throw "nmake failed" }

@@ -272,7 +272,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "corpusbrain"
+name = "cortexos"
 version = "0.1.0"
 dependencies = [
  "arboard",

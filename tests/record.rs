@@ -1,4 +1,4 @@
-use corpusbrain::{Attribution, Entry, Moment, Record, Tier};
+use cortexos::{Attribution, Entry, Moment, Record, Tier};
 use rusqlite::Connection;
 use std::{
     path::PathBuf,
@@ -17,7 +17,7 @@ impl Fixture {
         static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
         let sequence = NEXT_FIXTURE.fetch_add(1, Ordering::Relaxed);
         let path = std::env::temp_dir().join(format!(
-            "corpusbrain-test-{}-{nonce}-{sequence}",
+            "cortexos-test-{}-{nonce}-{sequence}",
             std::process::id()
         ));
         std::fs::create_dir(&path).unwrap();
@@ -169,8 +169,8 @@ fn moments_coalesce_and_attribution_prefers_cwd() {
 #[cfg(target_os = "linux")]
 #[test]
 fn atuin_backfill_persists_command_metadata_and_respects_pause() {
-    use corpusbrain::linux_capture::{HistoryFormat, ShellHistory};
-    use corpusbrain::source::Source;
+    use cortexos::linux_capture::{HistoryFormat, ShellHistory};
+    use cortexos::source::Source;
 
     let fixture = Fixture::new();
     let history_path = fixture.0.join("history.db");
@@ -224,7 +224,7 @@ fn atuin_backfill_persists_command_metadata_and_respects_pause() {
 #[cfg(target_os = "linux")]
 #[test]
 fn file_watcher_coalesces_edits_and_ignores_excluded_files() {
-    use corpusbrain::{file_capture::FileSource, source::Source};
+    use cortexos::{file_capture::FileSource, source::Source};
     use std::time::{Duration, Instant};
 
     let fixture = Fixture::new();
@@ -251,7 +251,7 @@ fn file_watcher_coalesces_edits_and_ignores_excluded_files() {
 #[cfg(target_os = "linux")]
 #[test]
 fn browser_snapshot_reads_wal_and_links_only_recorded_referrals() {
-    use corpusbrain::{
+    use cortexos::{
         browser_capture::{BrowserFormat, BrowserSource},
         source::Source,
     };
@@ -280,7 +280,7 @@ fn browser_snapshot_reads_wal_and_links_only_recorded_referrals() {
         [],
     )
     .unwrap();
-    use corpusbrain::browser_capture::project_domains;
+    use cortexos::browser_capture::project_domains;
     let domains = ["Example.ORG.".into(), "example.org".into()];
     assert_eq!(
         project_domains(&record, "Harbour", Some(&domains)).unwrap(),
@@ -315,7 +315,7 @@ fn browser_snapshot_reads_wal_and_links_only_recorded_referrals() {
 #[cfg(target_os = "linux")]
 #[test]
 fn chromium_uses_native_visit_identity_and_converts_epoch() {
-    use corpusbrain::{
+    use cortexos::{
         browser_capture::{BrowserFormat, BrowserSource},
         source::Source,
     };
@@ -343,7 +343,7 @@ fn chromium_uses_native_visit_identity_and_converts_epoch() {
 #[cfg(target_os = "linux")]
 #[test]
 fn native_browser_capture_skips_private_visits() {
-    use corpusbrain::browser_capture::native_host;
+    use cortexos::browser_capture::native_host;
     use serde_json::json;
     let fixture = Fixture::new();
     let record = Record::open(&fixture.path()).unwrap();
@@ -372,7 +372,7 @@ fn native_browser_capture_skips_private_visits() {
 
 #[test]
 fn ambient_aggregation_crosses_boundaries_and_drives_the_ribbon() {
-    use corpusbrain::ambient::AmbientMoments;
+    use cortexos::ambient::AmbientMoments;
 
     let fixture = Fixture::new();
     let record = Record::open(&fixture.path()).unwrap();
@@ -716,7 +716,7 @@ fn panic_window_pauses_capture_and_rejects_replayed_commands() {
 #[cfg(target_os = "linux")]
 #[test]
 fn live_domain_policy_excludes_and_strips_visit_details() {
-    use corpusbrain::browser_capture::{native_host, set_domain_policy};
+    use cortexos::browser_capture::{native_host, set_domain_policy};
     let fixture = Fixture::new();
     let record = Record::open(&fixture.path()).unwrap();
     set_domain_policy(&record, "example.invalid", "exclude").unwrap();
@@ -901,8 +901,8 @@ fn wiki_links_follow_existing_notes_and_current_revision() {
 
 #[test]
 fn safari_history_converts_cocoa_epoch_and_preserves_referrals() {
-    use corpusbrain::browser_capture::{BrowserFormat, BrowserSource};
-    use corpusbrain::source::Source;
+    use cortexos::browser_capture::{BrowserFormat, BrowserSource};
+    use cortexos::source::Source;
 
     let fixture = Fixture::new();
     let safari_db = fixture.0.join("SafariHistory.db");

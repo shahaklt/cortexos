@@ -4,7 +4,7 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 
 pub fn configured_model() -> Option<String> {
-    std::env::var("CORPUSBRAIN_OLLAMA_MODEL")
+    std::env::var("CORTEXOS_OLLAMA_MODEL")
         .ok()
         .filter(|name| {
             !name.is_empty()

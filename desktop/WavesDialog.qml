@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import Corpusbrain
+import CortexOS
 
 // Waves for the global period: one phased line per tag on a shared axis.
 Dialog {

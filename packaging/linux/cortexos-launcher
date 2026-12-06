@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+libdir=$(CDPATH='' cd -- "$(dirname -- "$0")/../lib/cortexos" && pwd -P)
+exec "$libdir/cortexos-desktop" "$libdir/../../bin/cortexos" "$@"

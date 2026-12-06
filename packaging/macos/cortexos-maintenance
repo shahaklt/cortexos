@@ -5,4 +5,4 @@ macos_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
 today_start=$(python3 -c 'import datetime, time; d = datetime.date.today(); print(int(time.mktime(d.timetuple())))')
 prev_start=$(python3 -c 'import datetime, time; d = datetime.date.today() - datetime.timedelta(days=1); print(int(time.mktime(d.timetuple())))')
 now=$(date +%s)
-exec "$macos_dir/corpusbrain" --default-record --daily-maintenance "$prev_start" "$today_start" "$now"
+exec "$macos_dir/cortexos" --default-record --daily-maintenance "$prev_start" "$today_start" "$now"

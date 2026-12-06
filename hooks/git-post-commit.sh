@@ -1,5 +1,5 @@
 #!/bin/sh
-# Invoke from a repository's post-commit hook with CORPUSBRAIN_DB set.
-case ${CORPUSBRAIN_DB:-} in
-    /*) "${CORPUSBRAIN_BIN:-corpusbrain}" "$CORPUSBRAIN_DB" --import-git . ;;
+# Invoke from a repository's post-commit hook with CORTEXOS_DB set.
+case ${CORTEXOS_DB:-} in
+    /*) "${CORTEXOS_BIN:-cortexos}" "$CORTEXOS_DB" --import-git . ;;
 esac

@@ -9,7 +9,7 @@ fi
 
 if [ "$#" -ne 3 ]; then
     echo "Usage: $0 [--stage-only] OUTPUT_PATH BACKEND_BINARY DESKTOP_BINARY" >&2
-    echo "Builds corpusbrain.app and a compressed .dmg on macOS 14+ Apple Silicon." >&2
+    echo "Builds cortexos.app and a compressed .dmg on macOS 14+ Apple Silicon." >&2
     exit 2
 fi
 
@@ -24,7 +24,7 @@ if [ "$stage_only" -eq 1 ]; then
 else
     work=$(mktemp -d)
     trap 'rm -rf -- "$work"' EXIT
-    app="$work/corpusbrain.app"
+    app="$work/cortexos.app"
 fi
 
 contents="$app/Contents"
@@ -33,10 +33,10 @@ resources="$contents/Resources"
 
 mkdir -p "$macos" "$resources/browser-extension" "$resources/hooks" "$resources/doc" "$resources/launchagents"
 
-install -m 755 "$backend" "$macos/corpusbrain"
-install -m 755 "$desktop" "$macos/corpusbrain-desktop"
-install -m 755 "$repo/packaging/macos/corpusbrain-launcher" "$macos/corpusbrain-launcher"
-install -m 755 "$repo/packaging/macos/corpusbrain-maintenance" "$macos/corpusbrain-maintenance"
+install -m 755 "$backend" "$macos/cortexos"
+install -m 755 "$desktop" "$macos/cortexos-desktop"
+install -m 755 "$repo/packaging/macos/cortexos-launcher" "$macos/cortexos-launcher"
+install -m 755 "$repo/packaging/macos/cortexos-maintenance" "$macos/cortexos-maintenance"
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$repo/Cargo.toml" | head -n 1)
 sed "s|<string>0.1.0</string>|<string>${version}</string>|g" \
@@ -47,7 +47,7 @@ cp "$repo"/hooks/* "$resources/hooks/"
 cp "$repo/desktop/atlas/Z-Anatomy-LICENSE.txt" "$resources/doc/Z-Anatomy-LICENSE.txt"
 cp "$repo/desktop/atlas/README.md" "$resources/doc/atlas.md"
 cp "$repo/desktop/editor/THIRD_PARTY_LICENSES.txt" "$resources/doc/CodeMirror-LICENSES.txt"
-cp "$repo/packaging/macos/org.corpusbrain.maintenance.plist" "$resources/launchagents/org.corpusbrain.maintenance.plist"
+cp "$repo/packaging/macos/org.cortexos.maintenance.plist" "$resources/launchagents/org.cortexos.maintenance.plist"
 
 if [ "$stage_only" -eq 1 ]; then
     exit 0
@@ -71,7 +71,7 @@ mkdir -p "$work/dmg-root"
 cp -R "$app" "$work/dmg-root/"
 ln -s /Applications "$work/dmg-root/Applications"
 
-hdiutil create -volname "corpusbrain" -srcfolder "$work/dmg-root" -ov -format UDZO "$output"
+hdiutil create -volname "cortexos" -srcfolder "$work/dmg-root" -ov -format UDZO "$output"
 
 if [ -n "${SIGN_IDENTITY:-}" ]; then
     codesign --force --timestamp --sign "$SIGN_IDENTITY" "$output"

@@ -15,11 +15,11 @@ pub fn run(database: &Path) -> SourceResult<ExitStatus> {
     let status = Command::new("script")
         .args(["--quiet", "--return", "--log-out"])
         .arg(transcript.path())
-        .args(["--command", "exec \"$CORPUSBRAIN_SESSION_SHELL\" -i"])
-        .env("CORPUSBRAIN_SESSION_SHELL", shell)
+        .args(["--command", "exec \"$CORTEXOS_SESSION_SHELL\" -i"])
+        .env("CORTEXOS_SESSION_SHELL", shell)
         .env("SHELL", "/bin/sh")
-        .env("CORPUSBRAIN_SESSION_ID", &session)
-        .env("CORPUSBRAIN_DB", database)
+        .env("CORTEXOS_SESSION_ID", &session)
+        .env("CORTEXOS_DB", database)
         .status()?;
     use std::io::Read;
     let mut buffer = Vec::new();

@@ -1,7 +1,7 @@
-# QML tests with the Corpusbrain C++ types available.
+# QML tests with the CortexOS C++ types available.
 QT += quick quickcontrols2 qml qmltest sql gui gui-private quick-private
 CONFIG += c++17 warn_on
-TARGET = tst_corpusbrain
+TARGET = tst_cortexos
 SOURCES = runner.cpp ../atlas/mesh.cpp ../atlas/atlasview.cpp
 HEADERS = ../atlas/mesh.h ../atlas/atlasview.h
 RESOURCES = ../resources.qrc

@@ -6,8 +6,8 @@ use crate::{
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const BUS_NAME: &str = "org.corpusbrain.Focus";
-const OBJECT: &str = "/org/corpusbrain/Focus";
+const BUS_NAME: &str = "org.cortexos.Focus";
+const OBJECT: &str = "/org/cortexos/Focus";
 
 #[derive(Clone)]
 struct Focus {
@@ -18,7 +18,7 @@ struct Focus {
 #[derive(Clone, Default)]
 struct Receiver(Arc<Mutex<Option<Focus>>>);
 
-#[zbus::interface(name = "org.corpusbrain.Focus")]
+#[zbus::interface(name = "org.cortexos.Focus")]
 impl Receiver {
     fn update(&self, app: &str, title: &str) {
         let focus = (!app.is_empty() && focus_allowed(app, title)).then(|| Focus {
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     #[ignore = "run with dbus-run-session to isolate the session bus"]
     fn compositor_updates_reach_moments() {
-        assert_eq!(std::env::var("CORPUSBRAIN_DBUS_TEST").as_deref(), Ok("1"));
+        assert_eq!(std::env::var("CORTEXOS_DBUS_TEST").as_deref(), Ok("1"));
         let directory = tempfile::tempdir().unwrap();
         let record = Record::open(&directory.path().join("record.db")).unwrap();
         let mut source = CompositorFocus::default();

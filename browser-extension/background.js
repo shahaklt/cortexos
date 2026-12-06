@@ -1,17 +1,17 @@
 const api = globalThis.browser ?? globalThis.chrome;
-const host = 'org.corpusbrain.capture';
+const host = 'org.cortexos.capture';
 let queue = Promise.resolve();
 
 function schedule(operation) {
   queue = queue.then(operation).catch(async () => {
     await api.action.setBadgeText({ text: '!' });
-    await api.action.setTitle({ title: 'corpusbrain could not reach its local host' });
+    await api.action.setTitle({ title: 'cortexos could not reach its local host' });
   });
 }
 
 async function showState(enabled) {
   await api.action.setBadgeText({ text: enabled ? 'ON' : '' });
-  await api.action.setTitle({ title: enabled ? 'corpusbrain capture on' : 'corpusbrain capture off' });
+  await api.action.setTitle({ title: enabled ? 'cortexos capture on' : 'cortexos capture off' });
 }
 
 async function sendVisit(visit, now) {

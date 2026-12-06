@@ -13,14 +13,14 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 "$repo/packaging/linux/stage.sh" "$work/package" "$2" "$3"
 mkdir -p "$work/SOURCES"
-tar -cf "$work/SOURCES/corpusbrain-staged.tar" -C "$work/package" usr
+tar -cf "$work/SOURCES/cortexos-staged.tar" -C "$work/package" usr
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$repo/Cargo.toml" | head -n 1)
-rpmbuild -bb --define "_topdir $work" --define "corpusbrain_version $version" \
-    "$repo/packaging/linux/rpm/corpusbrain.spec"
-set -- "$work"/RPMS/*/corpusbrain-"$version"-*.rpm
+rpmbuild -bb --define "_topdir $work" --define "cortexos_version $version" \
+    "$repo/packaging/linux/rpm/cortexos.spec"
+set -- "$work"/RPMS/*/cortexos-"$version"-*.rpm
 if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-    echo "Expected exactly one corpusbrain RPM" >&2
+    echo "Expected exactly one cortexos RPM" >&2
     exit 1
 fi
 cp -- "$1" "$output"

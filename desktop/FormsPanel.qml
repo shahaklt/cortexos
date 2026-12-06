@@ -3,7 +3,7 @@ import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // The forms builder: one point cloud, arranged as anatomy or as any form or answer. Every
 // control applies at once and the points glide to their new places.

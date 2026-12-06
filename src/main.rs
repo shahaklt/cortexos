@@ -1,11 +1,11 @@
-use corpusbrain::Record;
+use cortexos::Record;
 use std::{error::Error, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments = std::env::args_os().skip(1).peekable();
     let Some(path) = arguments.next().map(PathBuf::from) else {
         eprintln!(
-            "Usage: corpusbrain <database> [FTS5 query | --import-shell-history <format> <path> | --import-git <repo> | --watch-files <root>]"
+            "Usage: cortexos <database> [FTS5 query | --import-shell-history <format> <path> | --import-git <repo> | --watch-files <root>]"
         );
         std::process::exit(2);
     };
@@ -16,15 +16,15 @@ fn main() -> Result<(), Box<dyn Error>> {
                 return Err("Expected at most one database path".into());
             }
             let location = if let Some(explicit) = explicit {
-                corpusbrain::record_location::check_sync_location(&explicit)?;
+                cortexos::record_location::check_sync_location(&explicit)?;
                 explicit
             } else {
-                corpusbrain::record_location::default_record_path()?
+                cortexos::record_location::default_record_path()?
             };
             println!("{}", serde_json::to_string(&location)?);
             return Ok(());
         }
-        Some("--default-record") => corpusbrain::record_location::default_record_path()?,
+        Some("--default-record") => cortexos::record_location::default_record_path()?,
         _ => path,
     };
     #[cfg(target_os = "linux")]
@@ -32,25 +32,25 @@ fn main() -> Result<(), Box<dyn Error>> {
         let database = arguments
             .next()
             .map(PathBuf::from)
-            .ok_or("Usage: corpusbrain shell <database>")?;
+            .ok_or("Usage: cortexos shell <database>")?;
         if arguments.next().is_some() {
             return Err("Unexpected argument after database path".into());
         }
         let status =
-            corpusbrain::terminal_capture::run(&database).map_err(std::io::Error::other)?;
+            cortexos::terminal_capture::run(&database).map_err(std::io::Error::other)?;
         std::process::exit(status.code().unwrap_or(1));
     }
     if arguments.peek().is_some_and(|arg| arg == "--record-encryption") {
         if arguments.count() != 1 {
             return Err("Unexpected argument after --record-encryption".into());
         }
-        corpusbrain::record_location::check_sync_location(&path)?;
-        let (gnome_marker, baloo_excluded) = corpusbrain::record_location::index_exclusions(&path);
+        cortexos::record_location::check_sync_location(&path)?;
+        let (gnome_marker, baloo_excluded) = cortexos::record_location::index_exclusions(&path);
         // On Windows the first flag is FILE_ATTRIBUTE_NOT_CONTENT_INDEXED and on macOS the
         // Spotlight marker; "platform" tells the desktop which checks to show.
         println!("{}", serde_json::json!({
             "platform": std::env::consts::OS,
-            "status": corpusbrain::record_encryption::status(&path),
+            "status": cortexos::record_encryption::status(&path),
             "gnome_marker": gnome_marker,
             "indexer_excluded": gnome_marker,
             "baloo_excluded": baloo_excluded,
@@ -61,10 +61,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         if arguments.count() != 1 {
             return Err("Unexpected argument after --platform-status".into());
         }
-        corpusbrain::record_location::check_sync_location(&path)?;
+        cortexos::record_location::check_sync_location(&path)?;
         println!(
             "{}",
-            serde_json::to_string(&corpusbrain::platform::platform_report(&path))?
+            serde_json::to_string(&cortexos::platform::platform_report(&path))?
         );
         return Ok(());
     }
@@ -85,7 +85,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if query == "--review-decide" {
-            use corpusbrain::review::ReviewDecision;
+            use cortexos::review::ReviewDecision;
             let decision = match arguments.next().as_deref().and_then(std::ffi::OsStr::to_str) {
                 Some("accept") => ReviewDecision::Accept,
                 Some("reject") => ReviewDecision::Reject,
@@ -156,7 +156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         if query == "--imap-config" || query == "--imap-consent" || query == "--imap-sync" {
             // --imap-config HOST[:PORT] USER [FOLDER]  |  --imap-consent on|off  |  --imap-sync
-            // The password comes from CORPUSBRAIN_IMAP_PASSWORD and is never stored.
+            // The password comes from CORTEXOS_IMAP_PASSWORD and is never stored.
             let values: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
             let output = match (query.to_str().unwrap_or_default(), values.as_slice()) {
                 ("--imap-config", [host, user]) | ("--imap-config", [host, user, _]) => {
@@ -168,7 +168,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     serde_json::json!({"consent": state == "on"})
                 }
                 ("--imap-sync", []) => {
-                    let password = std::env::var("CORPUSBRAIN_IMAP_PASSWORD").map_err(|_| "Set CORPUSBRAIN_IMAP_PASSWORD for this run")?;
+                    let password = std::env::var("CORTEXOS_IMAP_PASSWORD").map_err(|_| "Set CORTEXOS_IMAP_PASSWORD for this run")?;
                     serde_json::to_value(record.imap_sync(&password).map_err(std::io::Error::other)?)?
                 }
                 _ => return Err("Expected --imap-config HOST USER [FOLDER], --imap-consent on|off or --imap-sync".into()),
@@ -261,7 +261,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 ("--ots-consent", Some(state @ ("on" | "off"))) => {
                     record.set_ots_consent(state == "on").map_err(std::io::Error::other)?;
                     serde_json::json!({"consent": state == "on", "sends": "one 32-byte checkpoint hash per stamp",
-                                       "calendars": corpusbrain::opentimestamps::DEFAULT_CALENDARS})
+                                       "calendars": cortexos::opentimestamps::DEFAULT_CALENDARS})
                 }
                 ("--ots-consent", None) => serde_json::json!({"consent": record.ots_consent().map_err(std::io::Error::other)?}),
                 ("--ots-stamp", None) => serde_json::to_value(record.ots_stamp().map_err(std::io::Error::other)?)?,
@@ -301,7 +301,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let agent = arguments
                 .next()
                 .and_then(|arg| arg.into_string().ok())
-                .and_then(|name| corpusbrain::ai_chats::Agent::parse(&name))
+                .and_then(|name| cortexos::ai_chats::Agent::parse(&name))
                 .ok_or("Expected claude-code, codex or antigravity")?;
             let root = arguments.next().map(PathBuf::from);
             if arguments.next().is_some() {
@@ -461,13 +461,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             if arguments.next().is_some() {
                 return Err("Unexpected MCP argument".into());
             }
-            corpusbrain::mcp::serve(&record, std::io::stdin().lock(), std::io::stdout().lock())?;
+            cortexos::mcp::serve(&record, std::io::stdin().lock(), std::io::stdout().lock())?;
             return Ok(());
         }
         if query == "--import-shell-history" {
-            use corpusbrain::linux_capture::{HistoryFormat, ShellHistory};
-            use corpusbrain::shell_history::TextHistory;
-            use corpusbrain::source::Source;
+            use cortexos::linux_capture::{HistoryFormat, ShellHistory};
+            use cortexos::shell_history::TextHistory;
+            use cortexos::source::Source;
 
             let format = match arguments
                 .next()
@@ -497,7 +497,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if query == "--import-git" {
-            use corpusbrain::{git_capture::GitSource, source::Source};
+            use cortexos::{git_capture::GitSource, source::Source};
             let root = arguments
                 .next()
                 .map(PathBuf::from)
@@ -514,7 +514,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if query == "--watch-files" {
-            use corpusbrain::{file_capture::FileSource, source::Source};
+            use cortexos::{file_capture::FileSource, source::Source};
             let root = arguments
                 .next()
                 .map(PathBuf::from)
@@ -552,14 +552,14 @@ fn main() -> Result<(), Box<dyn Error>> {
             if command.len() > 1_048_576 {
                 return Err("Shell command exceeds the capture limit".into());
             }
-            corpusbrain::linux_capture::capture_command(
+            cortexos::linux_capture::capture_command(
                 &record, &command, &cwd, status, &start, &end,
             )
             .map_err(std::io::Error::other)?;
             return Ok(());
         }
         if query == "--import-browser" {
-            use corpusbrain::{
+            use cortexos::{
                 browser_capture::{BrowserFormat, BrowserSource},
                 source::Source,
             };
@@ -589,7 +589,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if query == "--browser-native-host" {
-            corpusbrain::browser_capture::native_host(
+            cortexos::browser_capture::native_host(
                 &record,
                 std::io::stdin().lock(),
                 std::io::stdout().lock(),
@@ -606,7 +606,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 Some(flag) if flag == "--set" => Some(arguments.collect::<Result<Vec<_>, _>>()?),
                 Some(_) => return Err("Expected --set before replacement domains".into()),
             };
-            let domains = corpusbrain::browser_capture::project_domains(
+            let domains = cortexos::browser_capture::project_domains(
                 &record,
                 &name,
                 replacement.as_deref(),
@@ -642,7 +642,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         #[cfg(target_os = "linux")]
         if query == "--watch-x11-focus" {
-            use corpusbrain::{source::Source, x11_capture::X11Focus};
+            use cortexos::{source::Source, x11_capture::X11Focus};
             let mut source = X11Focus::default();
             for flag in arguments {
                 if flag == "--clipboard" {
@@ -664,7 +664,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         #[cfg(target_os = "windows")]
         if query == "--watch-windows-focus" {
-            use corpusbrain::{source::Source, windows_capture::WindowsFocus};
+            use cortexos::{source::Source, windows_capture::WindowsFocus};
             let mut source = WindowsFocus::default();
             for flag in arguments {
                 if flag == "--clipboard" {
@@ -698,7 +698,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         #[cfg(target_os = "linux")]
         if query == "--watch-wayland-focus" {
-            use corpusbrain::{source::Source, wayland_capture::WaylandFocus};
+            use cortexos::{source::Source, wayland_capture::WaylandFocus};
             let mut source = WaylandFocus::default();
             if let Some(flag) = arguments.next() {
                 if flag != "--clipboard" || arguments.next().is_some() {
@@ -720,7 +720,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if arguments.next().is_some() {
                 return Err("Unexpected portal screenshot argument".into());
             }
-            match corpusbrain::screenshot_capture::portal_capture(&record)
+            match cortexos::screenshot_capture::portal_capture(&record)
                 .map_err(std::io::Error::other)?
             {
                 Some(id) => println!("Captured screenshot {id}"),
@@ -730,7 +730,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         #[cfg(target_os = "linux")]
         if query == "--watch-compositor-focus" {
-            use corpusbrain::{compositor_capture::CompositorFocus, source::Source};
+            use cortexos::{compositor_capture::CompositorFocus, source::Source};
             if arguments.next().is_some() {
                 return Err("Unexpected compositor focus argument".into());
             }
@@ -803,7 +803,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     "Expected --capture-domain <hostname> <allow|exclude|metadata|default>".into(),
                 );
             };
-            corpusbrain::browser_capture::set_domain_policy(&record, domain, mode)
+            cortexos::browser_capture::set_domain_policy(&record, domain, mode)
                 .map_err(std::io::Error::other)?;
             return Ok(());
         }
@@ -871,7 +871,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if arguments.next().is_some() {
                 return Err("Unexpected vault argument".into());
             }
-            corpusbrain::notes::watch_vault(&record, &root, |report| {
+            cortexos::notes::watch_vault(&record, &root, |report| {
                 println!("{}", serde_json::json!({"created": report.created, "revised": report.revised, "unchanged": report.unchanged, "renamed": report.renamed, "deleted": report.deleted}));
             }).map_err(std::io::Error::other)?;
             return Ok(());

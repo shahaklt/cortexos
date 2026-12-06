@@ -2,10 +2,10 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Window
-import Corpusbrain
+import CortexOS
 
 // Developer gallery: every viz with generated data, for checking states, palettes, keyboard and
-// export without a record. Launch with CORPUSBRAIN_VIZ_GALLERY=1.
+// export without a record. Launch with CORTEXOS_VIZ_GALLERY=1.
 ApplicationWindow {
     id: gallery
     width: 1440
@@ -487,7 +487,7 @@ The harbour gauge lags the open-sea prediction by about 34 minutes at springs. U
     Component.onCompleted: if (page === "time") momentShown = sampleMoment(todayStart + 14 * 3600 + 600)
     function sampleMoment(time) {
         return {
-            start: time, end: time + 300, dominant_app: "code", dominant_title: "thesis/chapter-3.md — corpusbrain",
+            start: time, end: time + 300, dominant_app: "code", dominant_title: "thesis/chapter-3.md — cortexos",
             titles: ["thesis/chapter-3.md", "Harbour sensor dashboard", "Pull request #12"],
             had_clipboard_change: true, screenshot_ids: [41, 42], keystrokes: 612, idle_seconds: 48,
             project_id: 1, promoted_entry_id: null, system_events: ["Resumed from sleep", "VPN Work connected"],

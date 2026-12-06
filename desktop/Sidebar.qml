@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // The left column: wordmark, ask-or-search, a short text menu, a living miniature of the
 // record and the legend of its spaces.

@@ -1,6 +1,6 @@
 //! Read-only IMAP sync of the Sent folder, so mail the user writes from any client lands in the
 //! record as T1. Off until the user turns it on (`--imap-consent on`); the account password is
-//! read from CORPUSBRAIN_IMAP_PASSWORD for the run and never stored. Messages are fetched with
+//! read from CORTEXOS_IMAP_PASSWORD for the run and never stored. Messages are fetched with
 //! BODY.PEEK so nothing on the server changes, and only UIDs above the last synced one are asked
 //! for, at most 500 per run.
 
@@ -32,7 +32,7 @@ impl Session {
         tcp.set_read_timeout(Some(Duration::from_secs(30)))?;
         tcp.set_write_timeout(Some(Duration::from_secs(30)))?;
         // Plain text only for a loopback test server; everything else is TLS on 993.
-        let stream: Box<dyn Stream> = if host == "127.0.0.1" && std::env::var_os("CORPUSBRAIN_IMAP_LOOPBACK_PLAIN").is_some() {
+        let stream: Box<dyn Stream> = if host == "127.0.0.1" && std::env::var_os("CORTEXOS_IMAP_LOOPBACK_PLAIN").is_some() {
             Box::new(tcp)
         } else {
             let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
@@ -207,7 +207,7 @@ mod tests {
             }
         });
         // SAFETY (test only): this test owns the variable for its duration.
-        unsafe { std::env::set_var("CORPUSBRAIN_IMAP_LOOPBACK_PLAIN", "1") };
+        unsafe { std::env::set_var("CORTEXOS_IMAP_LOOPBACK_PLAIN", "1") };
         let directory = tempfile::tempdir().unwrap();
         let record = Record::open(&directory.path().join("record.db")).unwrap();
         record.configure_imap(&format!("127.0.0.1:{port}"), "me", "Sent", None).unwrap();
@@ -223,6 +223,6 @@ mod tests {
         assert!(content.contains("Gland fix") && content.contains("O-ring"));
         let stored: Option<String> = record.setting("imap_password").unwrap();
         assert!(stored.is_none(), "the password is never stored");
-        unsafe { std::env::remove_var("CORPUSBRAIN_IMAP_LOOPBACK_PLAIN") };
+        unsafe { std::env::remove_var("CORTEXOS_IMAP_LOOPBACK_PLAIN") };
     }
 }

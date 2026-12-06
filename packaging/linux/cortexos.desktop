@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=corpusbrain
+Name=cortexOS
 Comment=Explore your local record of notes and activity
-Exec=corpusbrain-desktop
-Icon=corpusbrain
+Exec=cortexos-desktop
+Icon=cortexos
 Terminal=false
 Categories=Utility;

@@ -235,7 +235,7 @@ mod tests {
     #[test]
     #[ignore = "requires an isolated Xvfb display with ImageMagick and Tesseract"]
     fn xvfb_focus_clipboard_and_screenshot() {
-        assert_eq!(std::env::var("CORPUSBRAIN_XVFB_TEST").as_deref(), Ok("1"));
+        assert_eq!(std::env::var("CORTEXOS_XVFB_TEST").as_deref(), Ok("1"));
         let desktop = Desktop::connect().unwrap();
         let connection = &desktop.connection;
         let window = connection.generate_id().unwrap();

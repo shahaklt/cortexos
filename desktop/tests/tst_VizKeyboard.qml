@@ -1,7 +1,7 @@
 import QtQuick
 import QtTest
 import QtQuick.Window
-import Corpusbrain
+import CortexOS
 
 // Keyboard alone reaches and operates the vizs: Tab focuses a viz, arrows move the cursor mark,
 // Enter selects (Shift adds), Escape clears, "/" asks for search. Reduced motion parks animation.
