@@ -124,7 +124,8 @@ impl Source for FileSource {
                 (
                     path,
                     *kind,
-                    format!("{}\n{content}", path.display()),
+                    // Shown without Windows' \\?\ canonical prefix.
+                    format!("{}\n{content}", path.display().to_string().trim_start_matches(r"\\?\")),
                     format!("{}:{}:{kind}", now.as_nanos(), path.display()),
                 )
             })
