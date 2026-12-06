@@ -205,3 +205,96 @@ fn snapshot(root: &Path, path: &Path) -> Option<String> {
         Err(_) => None,
     }
 }
+
+/// Records files under `root` modified after `since` (Unix seconds): changes made while the
+/// recorder wasn't running. Call it once the watcher is enabled, so nothing falls between the two.
+/// Excluded folders are skipped as for live events, and the walk stops after 50,000 entries.
+pub fn catch_up(record: &Record, root: &Path, since: i64) -> SourceResult<u64> {
+    if record.source_paused("file-events")? {
+        return Ok(0);
+    }
+    let root = root.canonicalize()?;
+    let mut found = Vec::new();
+    let mut stack = vec![root.clone()];
+    let mut visited = 0;
+    while let Some(directory) = stack.pop() {
+        for item in std::fs::read_dir(&directory).into_iter().flatten().flatten() {
+            visited += 1;
+            if visited > 50_000 {
+                stack.clear();
+                break;
+            }
+            let path = item.path();
+            if !allowed(&root, &path) {
+                continue;
+            }
+            let Ok(kind) = item.file_type() else { continue };
+            if kind.is_dir() {
+                stack.push(path);
+            } else if kind.is_file() {
+                let modified = item
+                    .metadata()
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                    .map_or(0, |age| age.as_secs() as i64);
+                if modified > since {
+                    found.push((path, modified));
+                }
+            }
+        }
+    }
+    let rows: Vec<_> = found
+        .iter()
+        .map(|(path, modified)| {
+            let content = snapshot(&root, path).unwrap_or_default();
+            (
+                format!("{}\n{content}", path.display().to_string().trim_start_matches(r"\\?\")),
+                format!("catch-up:{modified}:{}", path.display()),
+            )
+        })
+        .collect();
+    let entries: Vec<_> = found
+        .iter()
+        .zip(&rows)
+        .map(|((path, modified), (content, source_ref))| Entry {
+            source: "file-events",
+            source_ref,
+            kind: "file-edit",
+            default_tier: Tier::Activity,
+            attribution: Attribution {
+                file: Some(path),
+                ..Attribution::default()
+            },
+            occurred_at: *modified,
+            content,
+        })
+        .collect();
+    if entries.is_empty() {
+        return Ok(0);
+    }
+    Ok(record.import(&entries)?.len() as u64)
+}
+
+#[cfg(test)]
+mod catch_up_tests {
+    use crate::Record;
+
+    #[test]
+    fn records_files_changed_while_not_running_and_skips_excluded_folders() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let root = directory.path().join("Documents");
+        std::fs::create_dir_all(root.join("notes")).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::write(root.join("notes/plan.md"), "Harbour plan").unwrap();
+        std::fs::write(root.join(".git/config"), "secret").unwrap();
+        assert_eq!(super::catch_up(&record, &root, 0).unwrap(), 1);
+        let content: String = record
+            .read(|db| db.query_row("SELECT CAST(content AS TEXT) FROM entries", [], |row| row.get(0)))
+            .unwrap();
+        assert!(!content.starts_with(r"\\?\") && content.ends_with("Harbour plan"), "{content}");
+        // Nothing newer than now: nothing to record.
+        assert_eq!(super::catch_up(&record, &root, i64::MAX / 2).unwrap(), 0);
+    }
+}

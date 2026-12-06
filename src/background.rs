@@ -220,7 +220,21 @@ fn file_loop(record: &Record, root: PathBuf) {
             retry("File events", error);
             continue;
         }
+        // Catch up on what changed while the recorder wasn't running. The first run only starts
+        // the clock, so installing doesn't import the whole folder.
+        let key = format!("files.last-seen.{}", root.display());
+        let since = record.setting(&key).ok().flatten().and_then(|value| value.parse::<i64>().ok());
+        if let Some(since) = since
+            && let Err(error) = crate::file_capture::catch_up(record, &root, since - 5)
+        {
+            eprintln!("File catch-up {}: {error}", root.display());
+        }
+        let mut stamped = std::time::Instant::now() - Duration::from_secs(60);
         loop {
+            if stamped.elapsed() >= Duration::from_secs(60) {
+                let _ = record.set_setting(&key, &now().to_string());
+                stamped = std::time::Instant::now();
+            }
             if let Err(error) = source.live(record) {
                 retry("File events", error);
                 break;
