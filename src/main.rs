@@ -1152,6 +1152,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  context <project|folder|words> [--days N]
+                                     everything recent about a project (default 14 days)
   habits [days]                      routines learned from activity (default 28 days)
   log <summary> [--project PATH]     record what an agent just did
   call <tool> [json]                 any MCP tool, e.g. call timeline '{\"start\":0,\"end\":9}'";
@@ -1168,7 +1170,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         let mut skip = false;
         for word in &rest {
             if skip { skip = false; continue; }
-            if matches!(*word, "--only" | "--limit" | "--project") { skip = true; continue; }
+            if matches!(*word, "--only" | "--limit" | "--project" | "--days") { skip = true; continue; }
             if !word.starts_with("--") { plain.push(*word); }
         }
         plain
@@ -1200,6 +1202,10 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "context" => {
+            let days = flag("--days").map(str::parse::<i64>).transpose()?.unwrap_or(14);
+            ("context_pack", json!({"target": plain.join(" "), "days": days}))
+        }
         "apps" => {
             let hours = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(24);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;

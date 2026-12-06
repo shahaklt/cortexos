@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent context "$PWD"   # everything recent about this project
 cortexos agent habits
 cortexos agent log "what you did" --project "<working directory>"
 cortexos agent call <tool> '<json arguments>'
@@ -35,6 +36,9 @@ cortexos agent call <tool> '<json arguments>'
   windows.
 - `habits` describes the user's routines: usual hours, apps per part of day, focus session
   length, and what is unusual today. Use it to answer "what do I usually..." and to plan around them.
+- `context_pack` is the one to call when you start work on a project: pass the project folder (or
+  its name) and get the user's notes, past agent work, failed commands, changed files and commits
+  from the last two weeks, each with an id for `read_entry`.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 
