@@ -156,6 +156,18 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "promises",
+            "Promises and decisions found in the user's own writing (notes, documents, their own turns in AI chats): 'I'll send it by Friday', 'remind me to...', 'TODO', 'we decided to...'. Open promises come by due date; overdue ones are flagged. Each links to the entry it came from.",
+            json!({"status": {"enum": ["open", "done", "all"], "default": "open"}, "kind": {"enum": ["promise", "decision", "all"], "default": "all"}, "limit": {"type": "integer", "minimum": 1, "maximum": 500, "default": 50}}),
+            vec![],
+        ),
+        (
+            "promise_done",
+            "Mark a promise done, or open again. Only when the user asked for it.",
+            json!({"id": {"type": "integer", "minimum": 1}, "done": {"type": "boolean", "default": true}, "user_authorized": {"const": true}}),
+            vec!["id", "user_authorized"],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -513,6 +525,30 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let limit = arguments["limit"].as_u64().unwrap_or(50).clamp(1, 200) as u32;
             let downloads = record.recent_downloads(now - days * 86_400, limit).map_err(|err| err.to_string())?;
             Ok(json!({"downloads": downloads}))
+        }
+        "promises" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let status = arguments["status"].as_str().unwrap_or("open");
+            let kind = arguments["kind"].as_str().unwrap_or("all");
+            if !matches!(status, "open" | "done" | "all") || !matches!(kind, "promise" | "decision" | "all") {
+                return Err("Unknown status or kind".into());
+            }
+            let limit = arguments["limit"].as_u64().unwrap_or(50).clamp(1, 500) as u32;
+            let found = record.commitments(status, kind, now, limit).map_err(|err| err.to_string())?;
+            Ok(json!({"commitments": found}))
+        }
+        "promise_done" => {
+            require_user_authorization(arguments)?;
+            let id = positive_id(&arguments["id"])?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let changed = record.set_commitment_done(id, arguments["done"].as_bool().unwrap_or(true), now).map_err(|err| err.to_string())?;
+            Ok(json!({"changed": changed}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

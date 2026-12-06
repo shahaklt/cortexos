@@ -143,6 +143,18 @@ fn clip(text: &str, limit: usize) -> String {
 /// Claude Code: one JSON object per line; `user` and `assistant` lines carry `message.content`,
 /// either a string or blocks (`text`, `tool_use`, `tool_result`); `ai-title`/`summary` lines name
 /// the session.
+/// Text a coding tool put in the user's turn: compaction summaries, command and tool output,
+/// system notices and hook feedback.
+pub(crate) fn machine_written(text: &str) -> bool {
+    let text = text.trim_start();
+    text.starts_with('<')
+        || text.starts_with("This session is being continued from a previous conversation")
+        || text.starts_with("Stop hook feedback")
+        || text.starts_with("[SYSTEM NOTIFICATION")
+        || text.starts_with("[Request interrupted")
+        || text.starts_with("Caveat: The messages below were generated")
+}
+
 pub(crate) fn parse_claude_code(contents: &str) -> Option<Session> {
     let mut session = Session::default();
     let mut pending: Vec<ToolCall> = Vec::new();
@@ -173,8 +185,22 @@ pub(crate) fn parse_claude_code(contents: &str) -> Option<Session> {
                 }
             }
             "user" | "assistant" => {
-                let speaker = if kind == "user" { "You" } else { Agent::ClaudeCode.speaker() };
                 let content = &object["message"]["content"];
+                // Claude Code also files compaction summaries, command output, system notices and
+                // hook feedback as "user" lines. They aren't the user's words.
+                let first_text = match content {
+                    Value::String(text) => text.as_str(),
+                    Value::Array(blocks) => blocks.iter().find_map(|block| block["text"].as_str()).unwrap_or_default(),
+                    _ => "",
+                };
+                let machine = object["isCompactSummary"] == true || object["isMeta"] == true || machine_written(first_text);
+                let speaker = if kind == "assistant" {
+                    Agent::ClaudeCode.speaker()
+                } else if machine {
+                    "Context"
+                } else {
+                    "You"
+                };
                 let mut said = Vec::new();
                 match content {
                     Value::String(text) => said.push(text.clone()),

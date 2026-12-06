@@ -376,3 +376,14 @@ CREATE TABLE IF NOT EXISTS file_origins (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS file_origins_fingerprint ON file_origins(fingerprint);
 CREATE INDEX IF NOT EXISTS file_origins_time ON file_origins(downloaded_at);
+CREATE TABLE IF NOT EXISTS commitments (
+    id INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL REFERENCES entries(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK(kind IN ('promise', 'decision')),
+    text TEXT NOT NULL,
+    due INTEGER,
+    said_at INTEGER NOT NULL,
+    done_at INTEGER,
+    UNIQUE(entry_id, text)
+);
+CREATE INDEX IF NOT EXISTS commitments_open ON commitments(done_at, due);

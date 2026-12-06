@@ -1180,6 +1180,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  done <id> [undo]                   mark a promise done (or open again)
+  promises [open|done|all]           promises and decisions from your own writing
   downloads [days]                   recent downloads and their sources (default 7 days)
   origin <file>                      where a downloaded file came from
   context <project|folder|words> [--days N]
@@ -1235,6 +1237,14 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "done" => {
+            let id: i64 = plain.first().ok_or("Usage: cortexos agent done <id> [undo]")?.parse()?;
+            let undo = plain.get(1) == Some(&"undo");
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            return print(json!({"id": id, "changed": record.set_commitment_done(id, !undo, now)?}));
+        }
+        "promises" => ("promises", json!({"status": plain.first().copied().unwrap_or("open")})),
         "downloads" => ("recent_downloads", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(7)})),
         "origin" => ("file_origin", json!({"path": plain.join(" ")})),
         "games" => {
