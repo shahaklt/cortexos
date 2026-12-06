@@ -63,6 +63,48 @@ pub fn looks_like_game(app: &str, path: Option<&str>) -> bool {
         .any(|helper| path.contains(helper))
 }
 
+/// The executable a process runs from, where the platform can tell without elevation.
+pub fn executable_path(pid: u32) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    {
+        std::fs::read_link(format!("/proc/{pid}/exe")).ok().map(|path| path.display().to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        unsafe extern "C" {
+            fn proc_pidpath(pid: i32, buffer: *mut std::ffi::c_void, size: u32) -> i32;
+        }
+        let mut buffer = vec![0u8; 4096];
+        let length = unsafe { proc_pidpath(i32::try_from(pid).ok()?, buffer.as_mut_ptr().cast(), 4096) };
+        (length > 0).then(|| String::from_utf8_lossy(&buffer[..length as usize]).into_owned())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// Notes each focused app as a game at most once per run, so the check costs one path lookup per
+/// app, not one per sample. Used by the Linux and macOS focus loops; Windows checks the path it
+/// already reads for every focus change.
+#[derive(Default)]
+pub struct GameWatch {
+    checked: std::collections::HashSet<String>,
+}
+
+impl GameWatch {
+    pub fn observe(&mut self, record: &Record, app: &str, pid: Option<u32>) -> Result<()> {
+        if self.checked.len() < 4096 && self.checked.insert(app.to_owned()) {
+            let path = pid.and_then(executable_path);
+            if looks_like_game(app, path.as_deref()) {
+                record.note_game(app)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Record {
     /// Remembers an app capture saw running from a game folder. A choice the user made wins.
     pub fn note_game(&self, app: &str) -> Result<()> {
@@ -191,5 +233,14 @@ mod tests {
         record.set_app_kind("eldenring", Some("not-game")).unwrap();
         record.note_game("eldenring").unwrap();
         assert!(record.game_sessions(evening - 3600, evening + 86_400).unwrap().sessions.is_empty());
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    #[test]
+    fn reads_this_processes_executable() {
+        let path = super::executable_path(std::process::id()).expect("/proc/self/exe");
+        assert!(std::path::Path::new(&path).is_file(), "{path}");
     }
 }

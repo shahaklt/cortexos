@@ -185,6 +185,7 @@ pub struct WaylandFocus {
     desktop: Option<Desktop>,
     moments: AmbientMoments,
     previous: Option<(i64, Option<Focus>, bool)>,
+    games: crate::games::GameWatch,
     clipboard_enabled: bool,
     clipboard: Option<crate::clipboard_capture::ClipboardDigest>,
     captured: u64,
@@ -254,6 +255,9 @@ impl Source for WaylandFocus {
                     }
                 }
             }
+        }
+        if let Some(focus) = &current {
+            self.games.observe(record, &focus.app, None)?;
         }
         if let Some((start, Some(focus), was_idle)) = self.previous.replace((now, current, idle)) {
             self.moments.focus(
