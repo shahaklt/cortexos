@@ -204,6 +204,18 @@ fn tools() -> Vec<Value> {
             vec!["url", "user_authorized"],
         ),
         (
+            "people",
+            "People the user emailed, was emailed by, or chatted with (Discord, Slack and Teams conversations from window titles) in the last year, most recent first, with how often and where.",
+            json!({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}}),
+            vec![],
+        ),
+        (
+            "person",
+            "Everything about one person, by name or email address: when the user last talked to them and where, what about (email subjects, chats, calendar events), notes and chats that mention them, and open promises that name them. Null when hidden or unknown.",
+            json!({"who": {"type": "string", "minLength": 2, "maxLength": 200}}),
+            vec!["who"],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -640,6 +652,22 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or_default();
             Ok(json!({"dismissed": record.dismiss_reading(url, now).map_err(|err| err.to_string())?}))
+        }
+        "people" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let limit = arguments["limit"].as_u64().unwrap_or(30).clamp(1, 200) as usize;
+            Ok(json!({"people": record.people(now, limit).map_err(|err| err.to_string())?}))
+        }
+        "person" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let who = arguments["who"].as_str().ok_or("Expected a name or address")?;
+            Ok(serde_json::to_value(record.person_card(who, now).map_err(|err| err.to_string())?).map_err(|err| err.to_string())?)
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

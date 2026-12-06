@@ -403,3 +403,7 @@ CREATE TABLE IF NOT EXISTS reading_dismissed (
     url TEXT PRIMARY KEY,
     at INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS people_hidden (
+    person TEXT PRIMARY KEY,
+    alias_of TEXT
+) WITHOUT ROWID;

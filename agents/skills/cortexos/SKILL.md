@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent person "Dana"
 cortexos agent reading
 cortexos agent timesheet 7 --csv > week.csv
 cortexos agent source "a sentence from the document"
@@ -53,6 +54,7 @@ cortexos agent call <tool> '<json arguments>'
 - `text_source` says where a paragraph came from (the app and page it was copied from) and where else it went; `copy_trail` lists recent copies.
 - `timesheet` gives time per project per day, split by device and app.
 - `reading_queue` lists pages the user keeps reopening but never read.
+- `person` gives one person's card (last contact, channels, what about, mentions, promises); `people` lists contacts.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

@@ -24,6 +24,7 @@ pub mod background;
 pub mod low_load;
 pub mod google;
 pub mod habits;
+pub mod people;
 pub mod reading;
 pub mod timesheet;
 pub mod copytrail;

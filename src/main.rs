@@ -1188,6 +1188,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  person <name>|hide <name>|show <name>  one person's card, or hide them from cortexOS
+  people                             who you talk to, most recent first
   reading [dismiss <url>]            pages you keep reopening but never read
   timesheet [days] [--csv]           time per project per day, by device and app (default 7 days)
   copies [days]                      what you copied, from where, and where it went
@@ -1250,6 +1252,18 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "person" => {
+            if matches!(plain.first(), Some(&"hide") | Some(&"show")) {
+                let who = plain[1..].join(" ");
+                if who.is_empty() {
+                    return Err("Usage: cortexos agent person hide|show <name or address>".into());
+                }
+                let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+                return print(json!({"changed": record.set_person_hidden(&who, plain[0] == "hide")?}));
+            }
+            ("person", json!({"who": plain.join(" ")}))
+        }
+        "people" => ("people", json!({})),
         "reading" => {
             if plain.first() == Some(&"dismiss") {
                 let url = plain.get(1).ok_or("Usage: cortexos agent reading dismiss <url>")?;
