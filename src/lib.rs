@@ -255,12 +255,14 @@ impl Record {
                 };
                 let mut hash = Sha256::new();
                 if metadata.is_some() {
-                    hash.update(b"cortexos shell history\0");
+                    // Hash labels keep the app's original name: renaming them would change every
+                    // stored hash and duplicate existing entries on the next import.
+                    hash.update(b"corpusbrain shell history\0");
                     hash.update((entry.source_ref.len() as u64).to_le_bytes());
                     hash.update(entry.source_ref);
                 }
                 if entry.source == "git" {
-                    hash.update(b"cortexos git commit\0");
+                    hash.update(b"corpusbrain git commit\0");
                     hash.update(entry.source_ref);
                 } else if matches!(
                     entry.source,

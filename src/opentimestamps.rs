@@ -310,7 +310,8 @@ impl Record {
     pub fn checkpoint_digest(&self) -> SourceResult<[u8; 32]> {
         Ok(self.read(|db| {
             let mut hash = Sha256::new();
-            hash.update(b"cortexos checkpoint v1\0");
+            // The original name stays in this label so earlier timestamp proofs still verify.
+            hash.update(b"corpusbrain checkpoint v1\0");
             let mut entries = db.prepare("SELECT id, content_hash, tombstoned FROM entries ORDER BY id")?;
             let mut rows = entries.query([])?;
             while let Some(row) = rows.next()? {
