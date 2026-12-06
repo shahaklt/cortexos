@@ -103,6 +103,9 @@ jobs:
       - name: Package Windows archive and installer
         shell: pwsh
         run: |
+          # The installer sets up background recording and coding agents, so it ships too.
+          choco install innosetup -y --no-progress
+          $env:PATH = "${env:ProgramFiles(x86)}\Inno Setup 6;$env:PATH"
           .\packaging\windows\build.ps1 `
             -OutDir dist\windows `
             -BackendBinary target\release\cortexos.exe `
@@ -110,4 +113,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows-packages
-          path: dist/windows/*.zip
+          path: |
+            dist/windows/*.zip
+            dist/windows/*.exe
