@@ -1,0 +1,31 @@
+{
+  "name": "Clear",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#1fb39a",
+    "#f0e442",
+    "#009e73",
+    "#56b4e9",
+    "#e2c24f",
+    "#cc79a7",
+    "#e69f00",
+    "#3a8fd9",
+    "#d55e00",
+    "#b54ec2",
+    "#6fcbff",
+    "#e06b7c"
+  ]
+}

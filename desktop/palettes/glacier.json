@@ -1,0 +1,31 @@
+{
+  "name": "Glacier",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#86b6d9",
+    "#d6f4ff",
+    "#b9a8ff",
+    "#9ff2d8",
+    "#2fb5c9",
+    "#a8e6ff",
+    "#3d8bff",
+    "#5ee0e0",
+    "#7a7dff",
+    "#c2d1ff",
+    "#5a6fe0",
+    "#6cc3ff"
+  ]
+}

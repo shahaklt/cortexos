@@ -1,0 +1,31 @@
+{
+  "name": "Tide",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#2ec4b6",
+    "#9b8cff",
+    "#f2c48a",
+    "#e76f51",
+    "#e9c46a",
+    "#ff6f8e",
+    "#7fd8ef",
+    "#d99a5b",
+    "#3fa7d6",
+    "#f4a261",
+    "#0096c7",
+    "#06d6a0"
+  ]
+}

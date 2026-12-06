@@ -18,6 +18,9 @@ const QStringList roleNames{
 const QStringList shippedOrder{
     QStringLiteral("Default"), QStringLiteral("Lava"), QStringLiteral("Ocean"), QStringLiteral("Forest"),
     QStringLiteral("Aurora"), QStringLiteral("Mono"), QStringLiteral("Sunset"),
+    // Clear is ordered for colour-blind readers; the rest are themes.
+    QStringLiteral("Clear"), QStringLiteral("Neon"), QStringLiteral("Dusk"), QStringLiteral("Ember"),
+    QStringLiteral("Glacier"), QStringLiteral("Tide"), QStringLiteral("Moss"), QStringLiteral("Candy"),
 };
 
 quint64 mix(quint64 value)

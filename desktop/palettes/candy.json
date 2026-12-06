@@ -1,0 +1,31 @@
+{
+  "name": "Candy",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#c7ceea",
+    "#fdffb6",
+    "#f7b7d2",
+    "#caffbf",
+    "#ffadad",
+    "#9bf6ff",
+    "#bdb2ff",
+    "#b5ead7",
+    "#f2a6ff",
+    "#ffd6a5",
+    "#a0c4ff",
+    "#ffdac1"
+  ]
+}

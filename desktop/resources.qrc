@@ -55,5 +55,13 @@
     <file>palettes/aurora.json</file>
     <file>palettes/mono.json</file>
     <file>palettes/sunset.json</file>
+    <file>palettes/clear.json</file>
+    <file>palettes/neon.json</file>
+    <file>palettes/dusk.json</file>
+    <file>palettes/ember.json</file>
+    <file>palettes/glacier.json</file>
+    <file>palettes/tide.json</file>
+    <file>palettes/moss.json</file>
+    <file>palettes/candy.json</file>
   </qresource>
 </RCC>
