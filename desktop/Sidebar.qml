@@ -86,10 +86,10 @@ Rectangle {
 
         Label {
             textFormat: Text.StyledText
-            text: "<b>corpus</b>brain"
+            text: "<b>cortex</b>OS"
             font.pixelSize: 18
             color: "#ffffff"
-            Accessible.name: qsTr("corpusbrain")
+            Accessible.name: qsTr("cortexOS")
         }
 
         // Ask or search, with the spectrum underneath.

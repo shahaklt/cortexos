@@ -323,7 +323,7 @@ Rectangle {
         height: 18
         Label {
             textFormat: Text.StyledText
-            text: "<b>corpus</b>sight"
+            text: "<b>cortex</b>sight"
             font.pixelSize: 12
             color: "#ffffff"
             Layout.fillWidth: true

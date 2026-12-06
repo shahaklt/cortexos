@@ -114,7 +114,7 @@ void PortalHotkey::response(uint result, const QVariantMap &values)
         bus.connect(service, session, sessions, QStringLiteral("Closed"),
                     this, SLOT(closed()));
         const QList<PortalShortcut> bindings{{daily, {
-            {QStringLiteral("description"), tr("Open today's corpusbrain note")},
+            {QStringLiteral("description"), tr("Open today's cortexOS note")},
             {QStringLiteral("preferred_trigger"), QStringLiteral("CTRL+ALT+d")}
         }}};
         request(QStringLiteral("BindShortcuts"),

@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 640
     visible: true
-    title: recordBackend.isDemo ? qsTr("corpusbrain · Demo") : qsTr("corpusbrain")
+    title: recordBackend.isDemo ? qsTr("cortexOS · Demo") : qsTr("cortexOS")
     color: activeTheme.background
     font.family: "Ubuntu"
     Material.theme: Material.Dark
@@ -260,7 +260,7 @@ ApplicationWindow {
             Label {
                 visible: recordBackend.vaultPath.length > 0
                 text: recordBackend.globalDailyShortcut ? qsTr("Global daily-note shortcut enabled")
-                    : qsTr("Ctrl+Alt+D works inside corpusbrain")
+                    : qsTr("Ctrl+Alt+D works inside cortexOS")
             }
         }
     }
@@ -348,7 +348,7 @@ ApplicationWindow {
         contentItem: Label {
             wrapMode: Text.Wrap
             textFormat: Text.RichText
-            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>corpusbrain groups and triangulates selected structures and converts the coordinates to Y-up. The adapted mesh is distributed under CC BY-SA 4.0.</p>")
+            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>cortexOS groups and triangulates selected structures and converts the coordinates to Y-up. The adapted mesh is distributed under CC BY-SA 4.0.</p>")
             onLinkActivated: link => Qt.openUrlExternally(link)
         }
     }
@@ -649,8 +649,8 @@ ApplicationWindow {
                 topPadding: 0
                 bottomPadding: 0
                 hoverEnabled: true
-                text: qsTr("corpusbrain")
-                Accessible.name: qsTr("corpusbrain mindspaces")
+                text: qsTr("cortexOS")
+                Accessible.name: qsTr("cortexOS mindspaces")
                 onClicked: spaces.showSpace("")
                 background: Rectangle {
                     radius: 6
@@ -1138,7 +1138,7 @@ ApplicationWindow {
             {ms: 2600, caption: qsTr("you"), run: () => { learnView.close(); youView.open() }},
             {ms: 2600, caption: qsTr("living files"), run: () => { youView.close(); filesView.open() }},
             {ms: 2600, caption: qsTr("review"), run: () => { filesView.close(); review.open() }},
-            {ms: 3000, caption: qsTr("corpusbrain"), run: () => { review.close(); atlas().turning = true }},
+            {ms: 3000, caption: qsTr("cortexOS"), run: () => { review.close(); atlas().turning = true }},
         ]
     }
     Timer {
@@ -1153,7 +1153,7 @@ ApplicationWindow {
             }
             const step = window.tourSteps[window.tourStep]
             window.tourCaption = step.caption
-            console.warn("TOUR step", window.tourStep, step.caption)
+            console.warn("TOUR step", window.tourStep, Date.now(), step.caption)
             step.run()
             interval = step.ms
             start()
@@ -1187,7 +1187,7 @@ ApplicationWindow {
     }
     Label {
         z: 20
-        visible: window.tourCaption.length > 0
+        visible: window.tourCaption.length > 0 && (typeof devTourCaptions === "undefined" || devTourCaptions)
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 92
