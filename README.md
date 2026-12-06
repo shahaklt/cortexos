@@ -24,7 +24,7 @@ it; see `packaging/<os>/README.md`):
 |---|---|---|
 | Windows 10 2004+ / 11 | `cortexos-…-windows-x64-setup.exe` | Per-user install, no admin needed |
 | Ubuntu 26.04+ / Debian 13+ | `cortexos.deb` | `sudo apt install ./cortexos.deb` |
-| macOS 14+ (Apple Silicon) | `.dmg` (build locally) | No focus capture on macOS yet |
+| macOS 14+ (Apple Silicon) | `cortexos-macos-arm64.dmg` | Window titles need the Screen Recording permission |
 
 The Windows installer offers two options, both on by default. On Linux and macOS, the first launch
 does both once.
