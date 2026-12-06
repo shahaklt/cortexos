@@ -1,0 +1,31 @@
+{
+  "name": "Moss",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#5c9e4b",
+    "#e0b553",
+    "#c76f45",
+    "#9bc53d",
+    "#3e8e6a",
+    "#8fbf6a",
+    "#a8763e",
+    "#6fae8f",
+    "#c3d77a",
+    "#b5915f",
+    "#d9cf8a",
+    "#7da56e"
+  ]
+}

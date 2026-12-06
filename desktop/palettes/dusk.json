@@ -1,0 +1,31 @@
+{
+  "name": "Dusk",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#e89bd0",
+    "#8e6bff",
+    "#ff9e9e",
+    "#c86bff",
+    "#ff7e67",
+    "#6b8bff",
+    "#f2a07b",
+    "#a37be8",
+    "#ffb26b",
+    "#7fb2ff",
+    "#ffd56b",
+    "#ff6bb5"
+  ]
+}

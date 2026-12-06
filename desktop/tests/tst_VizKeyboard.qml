@@ -96,7 +96,12 @@ TestCase {
     }
 
     function test_palettesLoadAndSwitch() {
-        compare(Palettes.names.length, 7)
+        compare(Palettes.names.length, 15)
+        // Shipped palettes keep their order: the originals, then Clear (colour-blind) and the themes.
+        compare(Palettes.names.slice(6, 9).join(","), "Sunset,Clear,Neon")
+        Palettes.active = "Clear"
+        verify(Palettes.colour("folder", "1") !== Palettes.colour("folder", "2"), "Clear tells folders apart")
+        Palettes.active = "Default"
         const first = Palettes.colour("folder", "1")
         Palettes.active = "Mono"
         const mono = Palettes.colour("folder", "1")

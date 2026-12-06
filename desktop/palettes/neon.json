@@ -1,0 +1,31 @@
+{
+  "name": "Neon",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#b6ff00",
+    "#ff2bd6",
+    "#ff9f1c",
+    "#2bb3ff",
+    "#00ff9c",
+    "#d26bff",
+    "#5dffd0",
+    "#7b61ff",
+    "#00f0ff",
+    "#ff3d5a",
+    "#ffe600",
+    "#ff7ab8"
+  ]
+}

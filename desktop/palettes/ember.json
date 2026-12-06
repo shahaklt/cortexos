@@ -1,0 +1,31 @@
+{
+  "name": "Ember",
+  "roles": [
+    "red",
+    "coral",
+    "orange",
+    "yellow",
+    "mint",
+    "mintgreen",
+    "teal",
+    "blue",
+    "navy",
+    "violet",
+    "pink",
+    "magenta"
+  ],
+  "stops": [
+    "#ff8a3d",
+    "#c94f6d",
+    "#f29e7d",
+    "#b8584a",
+    "#ffb547",
+    "#e8634a",
+    "#ffc29a",
+    "#d9732b",
+    "#ffd86b",
+    "#ff6f91",
+    "#ffe0a8",
+    "#ff4d3d"
+  ]
+}
