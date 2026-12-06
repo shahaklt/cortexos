@@ -445,9 +445,15 @@ QVector3D AtlasView::animatedPosition(const RecordPoint &point) const
 void AtlasView::placeRecords()
 {
     QHash<qint64, QVector3D> inboxOrigins;
+    // Where each point is drawn now: a morph that is running continues from there. Without it
+    // the rebuilt points would start the morph from the world origin and leave the canvas empty
+    // (re-colouring by folder mid-glide did exactly that).
+    QHash<qint64, QVector3D> shownAt;
     for (const auto &point : points) {
         if (point.unfiled)
             inboxOrigins.insert(point.id, point.position);
+        if (morphProgress < 1)
+            shownAt.insert(point.id, displayPosition(point));
     }
     points.clear();
     formInputs.clear();
@@ -548,6 +554,10 @@ void AtlasView::placeRecords()
     }
     computeForm();
     recolour();
+    if (morphProgress < 1) {
+        for (auto &point : points)
+            point.from = shownAt.value(point.id, point.position);
+    }
     emit pointsChanged();
 }
 
