@@ -20,6 +20,7 @@ mod hosted_model;
 pub mod lifecycle;
 mod local_model;
 pub mod agent_kit;
+pub mod low_load;
 pub mod mcp;
 pub mod notes;
 pub mod numbers;
