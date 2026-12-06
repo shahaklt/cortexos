@@ -84,7 +84,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let record = Record::open(&path)?;
     if let Some(query) = arguments.next() {
         // Long-running capture yields to everything else, games included.
-        if query.to_str().is_some_and(|q| q.starts_with("--watch-") || q == "--capture-shell") {
+        if query.to_str().is_some_and(|q| q.starts_with("--watch-") || q == "--capture-shell" || q == "--link-serve") {
             cortexos::low_load::enter_background();
         }
         if query == "--review-list" {
@@ -189,6 +189,66 @@ fn main() -> Result<(), Box<dyn Error>> {
                     serde_json::to_value(record.imap_sync(&password).map_err(std::io::Error::other)?)?
                 }
                 _ => return Err("Expected --imap-config HOST USER [FOLDER], --imap-consent on|off or --imap-sync".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
+        if query.to_str().is_some_and(|q| q.starts_with("--link-")) || query == "--watch-link" || query == "--device-name" {
+            // Linked devices (one always-on hub, any number of spokes):
+            //   hub:   --link-pair NAME | --link-serve [ADDRESS:PORT]
+            //   spoke: --link-join CODE HOST[:PORT] | --link-sync | --watch-link [SECONDS]
+            //   both:  --link-list | --link-remove ID|NAME | --device-name [NAME]
+            let values: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let output = match (query.to_str().unwrap_or_default(), values.as_slice()) {
+                ("--device-name", []) => serde_json::json!({"device": cortexos::link::device_name(&record).map_err(std::io::Error::other)?}),
+                ("--device-name", [name]) => {
+                    record.set_device_name(name).map_err(std::io::Error::other)?;
+                    serde_json::json!({"device": name})
+                }
+                ("--link-pair", [name]) => {
+                    let code = record.link_pair(name).map_err(std::io::Error::other)?;
+                    serde_json::json!({"code": code, "next": format!(
+                        "On {name}, run: cortexos --default-record --link-join {code} <this device's address>. Keep the code private; it works until you run --link-remove {name}.")})
+                }
+                ("--link-join", [code, address]) => {
+                    let id = record.link_join(code, address).map_err(std::io::Error::other)?;
+                    let report = record.link_sync().map_err(std::io::Error::other)?;
+                    serde_json::json!({"link": id, "first_sync": report.into_iter().map(|r| r.map_or_else(|e| serde_json::json!({"error": e}), |r| serde_json::to_value(r).unwrap_or_default())).collect::<Vec<_>>()})
+                }
+                ("--link-list", []) => serde_json::to_value(record.link_list().map_err(std::io::Error::other)?)?,
+                ("--link-remove", [id]) => serde_json::json!({"removed": record.link_remove(id).map_err(std::io::Error::other)?}),
+                ("--link-sync", []) => serde_json::to_value(
+                    record.link_sync().map_err(std::io::Error::other)?.into_iter()
+                        .map(|r| r.map_or_else(|e| serde_json::json!({"error": e}), |r| serde_json::to_value(r).unwrap_or_default()))
+                        .collect::<Vec<_>>(),
+                )?,
+                ("--link-serve", [] | [_]) => {
+                    let address = values.first().cloned().unwrap_or_else(|| format!("0.0.0.0:{}", cortexos::link::DEFAULT_PORT));
+                    let listener = std::net::TcpListener::bind(&address)?;
+                    println!("Serving linked devices on {address} as {}", cortexos::link::device_name(&record).map_err(std::io::Error::other)?);
+                    let stop = std::sync::atomic::AtomicBool::new(false);
+                    record.link_serve(listener, &stop).map_err(std::io::Error::other)?;
+                    return Ok(());
+                }
+                ("--watch-link", [] | [_]) => {
+                    let seconds = values.first().map(|v| v.parse::<u64>()).transpose()?.unwrap_or(60).clamp(10, 3600);
+                    println!("Syncing with the hub every {seconds} seconds");
+                    loop {
+                        // An unreachable hub is normal (laptop away from home): the record keeps
+                        // everything and the next pass catches up.
+                        for result in record.link_sync().map_err(std::io::Error::other)? {
+                            match result {
+                                Ok(report) if report.pushed_entries + report.pulled_entries + report.pushed_deletions + report.pulled_deletions > 0 => {
+                                    println!("{}", serde_json::to_string(&report)?)
+                                }
+                                Ok(_) => {}
+                                Err(error) => eprintln!("Hub not reachable: {error}"),
+                            }
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(seconds));
+                    }
+                }
+                _ => return Err("Expected --link-pair NAME, --link-serve [ADDRESS:PORT], --link-join CODE HOST[:PORT], --link-sync, --watch-link [SECONDS], --link-list, --link-remove ID|NAME or --device-name [NAME]".into()),
             };
             println!("{output}");
             return Ok(());

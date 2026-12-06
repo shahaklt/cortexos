@@ -83,6 +83,37 @@ CREATE TABLE IF NOT EXISTS google_docs (
     entry_id INTEGER REFERENCES entries(id),
     synced_at INTEGER NOT NULL
 );
+-- Linked devices (src/link.rs). `role` is what the other device is to this one; the secret is
+-- sealed. Cursors make each side's record its own outbox.
+CREATE TABLE IF NOT EXISTS device_links (
+    id TEXT PRIMARY KEY CHECK(length(id) = 16),
+    name TEXT NOT NULL UNIQUE,
+    role TEXT NOT NULL CHECK(role IN ('hub', 'spoke')),
+    address TEXT,
+    secret TEXT NOT NULL,
+    pushed_entry INTEGER NOT NULL DEFAULT 0,
+    pushed_moment INTEGER NOT NULL DEFAULT 0,
+    pushed_deletion INTEGER NOT NULL DEFAULT 0,
+    pulled_entry INTEGER NOT NULL DEFAULT 0,
+    pulled_deletion INTEGER NOT NULL DEFAULT 0,
+    last_sync INTEGER
+);
+-- Every deleted entry's hash, so deletions reach linked devices and deleted entries never return.
+CREATE TABLE IF NOT EXISTS deleted_hashes (
+    id INTEGER PRIMARY KEY,
+    content_hash BLOB NOT NULL UNIQUE CHECK(length(content_hash) = 32),
+    deleted_at INTEGER NOT NULL DEFAULT (unixepoch())
+);
+-- Moments from linked devices: the same five-minute summaries, kept per device.
+CREATE TABLE IF NOT EXISTS device_moments (
+    device TEXT NOT NULL,
+    start INTEGER NOT NULL CHECK(start % 300 = 0),
+    dominant_app TEXT NOT NULL,
+    dominant_title TEXT NOT NULL,
+    idle_seconds INTEGER NOT NULL CHECK(idle_seconds BETWEEN 0 AND 300),
+    apps_json TEXT NOT NULL CHECK(json_type(apps_json) = 'array' AND json_array_length(apps_json) <= 16),
+    PRIMARY KEY (device, start)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS folders (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES folders(id)
 );
@@ -274,3 +305,12 @@ CREATE TABLE IF NOT EXISTS learn_reviews (
     last_grade TEXT NOT NULL CHECK(last_grade IN ('again', 'hard', 'good', 'easy')),
     reviewed_at INTEGER NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS link_log_tombstone AFTER UPDATE OF tombstoned ON entries
+WHEN NEW.tombstoned = 1 AND OLD.tombstoned = 0
+BEGIN
+    INSERT OR IGNORE INTO deleted_hashes (content_hash) VALUES (NEW.content_hash);
+END;
+CREATE TRIGGER IF NOT EXISTS link_log_delete AFTER DELETE ON entries
+BEGIN
+    INSERT OR IGNORE INTO deleted_hashes (content_hash) VALUES (OLD.content_hash);
+END;

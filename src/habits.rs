@@ -81,7 +81,8 @@ fn part_of_day(hour: u32) -> &'static str {
 }
 
 impl Record {
-    /// Habits over the `days` before `now`, with `now`'s own day as "today".
+    /// Habits over the `days` before `now`, with `now`'s own day as "today". Moments from linked
+    /// devices count too, so the routine is the person's, not one machine's.
     pub fn habits(&self, now: i64, days: i64, utc_offset_minutes: i64) -> Result<Habits> {
         let offset = utc_offset_minutes * 60;
         // A "day" is local time shifted back by the rollover, divided into whole days.
@@ -93,7 +94,12 @@ impl Record {
                 "SELECT m.start, 300 - m.idle_seconds, coalesce(a.app, m.dominant_app),
                         coalesce(a.seconds, 300 - m.idle_seconds)
                  FROM moments m LEFT JOIN moment_apps a ON a.moment_start = m.start
-                 WHERE m.start >= ?1 AND m.start < ?2 AND m.idle_seconds < 240 ORDER BY m.start",
+                 WHERE m.start >= ?1 AND m.start < ?2 AND m.idle_seconds < 240
+                 UNION ALL
+                 SELECT d.start, 300 - d.idle_seconds, j.value ->> 0, j.value ->> 1
+                 FROM device_moments d, json_each(d.apps_json) j
+                 WHERE d.start >= ?1 AND d.start < ?2 AND d.idle_seconds < 240
+                 ORDER BY 1",
             )?;
             statement
                 .query_map(params![window_start, now], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)))?

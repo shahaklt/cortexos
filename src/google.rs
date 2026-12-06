@@ -436,7 +436,7 @@ fn parse_rfc3339(text: &str) -> Option<i64> {
 
 /// Seals a secret for storage: DPAPI on Windows (bound to this user on this machine). Elsewhere
 /// the record directory's 0700 permissions are the protection, as for the record itself.
-fn seal(secret: &[u8]) -> SourceResult<String> {
+pub(crate) fn seal(secret: &[u8]) -> SourceResult<String> {
     #[cfg(windows)]
     {
         Ok(format!("dpapi:{}", hex(&dpapi(secret, true)?)))
@@ -447,7 +447,7 @@ fn seal(secret: &[u8]) -> SourceResult<String> {
     }
 }
 
-fn unseal(stored: &str) -> SourceResult<Vec<u8>> {
+pub(crate) fn unseal(stored: &str) -> SourceResult<Vec<u8>> {
     if let Some(sealed) = stored.strip_prefix("dpapi:") {
         #[cfg(windows)]
         return dpapi(&unhex(sealed)?, false);
