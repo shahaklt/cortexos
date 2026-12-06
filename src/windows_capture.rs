@@ -21,7 +21,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, RECT};
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS,
-    DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC, SelectObject,
+    DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromWindow, ReleaseDC, SelectObject,
 };
 use windows_sys::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows_sys::Win32::System::DataExchange::{
@@ -38,7 +39,7 @@ use windows_sys::Win32::UI::HiDpi::{
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetMessageW, GetWindowRect,
+    DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetClassNameW, GetForegroundWindow, GetMessageW, GetWindowRect,
     GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, MSG, TranslateMessage,
     WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
@@ -51,6 +52,8 @@ struct Focus {
     window: HWND,
     app: String,
     title: String,
+    /// Covers its whole monitor (a game, video or presentation): capture backs off.
+    fullscreen: bool,
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -88,7 +91,32 @@ fn foreground() -> Option<Focus> {
         if app.is_empty() || !crate::ambient::focus_allowed(&app, &title) {
             return None;
         }
-        Some(Focus { window, app, title })
+        let fullscreen = fullscreen(window);
+        Some(Focus { window, app, title, fullscreen })
+    }
+}
+
+/// # Safety
+/// `window` must be a window handle from GetForegroundWindow.
+unsafe fn fullscreen(window: HWND) -> bool {
+    // SAFETY: caller-owned structs sized as Windows expects; the class buffer is bounded.
+    unsafe {
+        let mut class = [0u16; 64];
+        let length = GetClassNameW(window, class.as_mut_ptr(), class.len() as i32).max(0) as usize;
+        if crate::low_load::is_shell_window(&String::from_utf16_lossy(&class[..length])) {
+            return false;
+        }
+        let mut rect: RECT = std::mem::zeroed();
+        let monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..std::mem::zeroed() };
+        if monitor.is_null() || GetWindowRect(window, &mut rect) == 0 || GetMonitorInfoW(monitor, &mut info) == 0 {
+            return false;
+        }
+        let area = info.rcMonitor;
+        crate::low_load::covers_monitor(
+            (rect.left, rect.top, rect.right, rect.bottom),
+            (area.left, area.top, area.right, area.bottom),
+        )
     }
 }
 
@@ -237,6 +265,8 @@ pub struct WindowsFocus {
     previous: Option<(i64, Option<Focus>, bool)>,
     screenshots_enabled: bool,
     last_screenshot: Option<i64>,
+    /// Seconds between samples: 1, or 5 while a full-screen app is in front.
+    interval: u64,
     captured: u64,
     last_capture: Option<i64>,
 }
@@ -331,8 +361,10 @@ impl Source for WindowsFocus {
             std::thread::sleep(Duration::from_secs(1));
             return Ok(0);
         }
-        // Wait up to a second, waking early when the foreground window changes.
-        let switched = match self.events.as_ref().map(|events| events.recv_timeout(Duration::from_secs(1))) {
+        // Wait up to a second (five behind a full-screen app), waking early when the foreground
+        // window changes.
+        let interval = self.interval.max(1);
+        let switched = match self.events.as_ref().map(|events| events.recv_timeout(Duration::from_secs(interval))) {
             Some(Ok(())) => {
                 // Collapse a burst of switch events into one sample.
                 if let Some(events) = &self.events {
@@ -346,13 +378,17 @@ impl Source for WindowsFocus {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let current = (now, foreground(), idle());
         let battery = on_battery();
+        // A full-screen app (usually a game) gets no screenshots and no clipboard reads, and
+        // sampling slows to every five seconds. Focus and app time are still kept.
+        let fullscreen = current.1.as_ref().is_some_and(|focus| focus.fullscreen);
+        self.interval = if fullscreen { 5 } else { 1 };
         // Battery pauses the clipboard and slows screenshots, as on Linux.
-        if !battery {
+        if !battery && !fullscreen {
             self.sample_clipboard(now, current.1.is_some());
         }
         let interval = if battery { 300 } else { 60 };
         let due = self.last_screenshot.is_none_or(|last| now.saturating_sub(last) >= interval);
-        if self.screenshots_enabled && !current.2 && (due || (switched && !battery)) {
+        if self.screenshots_enabled && !fullscreen && !current.2 && (due || (switched && !battery)) {
             if let Some(focus) = &current.1 {
                 if !record.source_paused("screenshots")? {
                     self.last_screenshot = Some(now);
@@ -366,7 +402,8 @@ impl Source for WindowsFocus {
         }
         if let Some((start, focus, idle)) = self.previous.replace(current) {
             if let Some(focus) = focus {
-                self.moments.focus(start, now.min(start + 2), &focus.app, &focus.title, idle);
+                // A sample stands for the interval after it, plus a second of slack.
+                self.moments.focus(start, now.min(start + interval as i64 + 1), &focus.app, &focus.title, idle);
             }
         }
         let count = self.moments.flush_before(record, now)? as u64;
@@ -382,7 +419,11 @@ impl Source for WindowsFocus {
             enabled: self.enabled,
             captured: self.captured,
             last_capture: self.last_capture,
-            detail: Some("Windows foreground window, idle, clipboard and screenshots".into()),
+            detail: Some(if self.interval >= 5 {
+                "Windows foreground window; full-screen app in front, so no screenshots or clipboard".into()
+            } else {
+                "Windows foreground window, idle, clipboard and screenshots".into()
+            }),
         }
     }
 }

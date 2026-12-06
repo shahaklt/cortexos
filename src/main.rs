@@ -83,6 +83,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     let record = Record::open(&path)?;
     if let Some(query) = arguments.next() {
+        // Long-running capture yields to everything else, games included.
+        if query.to_str().is_some_and(|q| q.starts_with("--watch-") || q == "--capture-shell") {
+            cortexos::low_load::enter_background();
+        }
         if query == "--review-list" {
             let run: i64 = arguments.next().and_then(|arg| arg.into_string().ok())
                 .ok_or("Expected a run ID or zero")?.parse()?;
