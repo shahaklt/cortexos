@@ -2,6 +2,8 @@
 //! device has turned on, started at sign-in for the current user only.
 //!
 //! - Focus, idle and clipboard capture for this OS (Windows; Wayland, KDE/GNOME or X11 on Linux).
+//! - Browser and shell history, found where each browser and shell keeps it, read only when the
+//!   file changed and only past the last visit imported.
 //! - Google documents, when the user connected Google.
 //! - Device links: serves spokes when this device is a hub, syncs when it has a hub.
 //!
@@ -26,6 +28,7 @@ pub fn run_all(record: &Record) {
     crate::low_load::enter_background();
     std::thread::scope(|scope| {
         scope.spawn(|| focus_loop(record));
+        scope.spawn(|| history_loop(record));
         scope.spawn(|| google_loop(record));
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
@@ -86,6 +89,104 @@ fn focus_loop(record: &Record) {
     }
     // macOS has no focus capture yet; the other parts still run.
     let _ = record;
+}
+
+/// History files this user's browsers and shells keep, on this OS.
+pub fn history_files(home: &Path, app_data: &Path, local_app_data: &Path) -> Vec<(PathBuf, &'static str)> {
+    use std::fs::read_dir;
+    let mut found = Vec::new();
+    // Chromium browsers keep one History per profile ("Default", "Profile 1", ...).
+    let chromium_roots: Vec<PathBuf> = if cfg!(windows) {
+        ["Google/Chrome/User Data", "Microsoft/Edge/User Data", "BraveSoftware/Brave-Browser/User Data", "Chromium/User Data", "Vivaldi/User Data"]
+            .iter().map(|p| local_app_data.join(p)).collect()
+    } else if cfg!(target_os = "macos") {
+        ["Google/Chrome", "Microsoft Edge", "BraveSoftware/Brave-Browser", "Chromium", "Arc/User Data", "Vivaldi"]
+            .iter().map(|p| home.join("Library/Application Support").join(p)).collect()
+    } else {
+        ["google-chrome", "chromium", "microsoft-edge", "BraveSoftware/Brave-Browser", "vivaldi"]
+            .iter().map(|p| home.join(".config").join(p)).collect()
+    };
+    for root in chromium_roots {
+        for profile in read_dir(&root).into_iter().flatten().flatten() {
+            let history = profile.path().join("History");
+            if history.is_file() {
+                found.push((history, "chromium"));
+            }
+        }
+    }
+    let firefox_roots: Vec<PathBuf> = if cfg!(windows) {
+        vec![app_data.join("Mozilla/Firefox/Profiles")]
+    } else if cfg!(target_os = "macos") {
+        vec![home.join("Library/Application Support/Firefox/Profiles")]
+    } else {
+        vec![home.join(".mozilla/firefox"), home.join("snap/firefox/common/.mozilla/firefox")]
+    };
+    for root in firefox_roots {
+        for profile in read_dir(&root).into_iter().flatten().flatten() {
+            let places = profile.path().join("places.sqlite");
+            if places.is_file() {
+                found.push((places, "firefox"));
+            }
+        }
+    }
+    if cfg!(target_os = "macos") {
+        // Readable only with Full Disk Access; skipped quietly without it.
+        found.push((home.join("Library/Safari/History.db"), "safari"));
+    }
+    let shells = [
+        (app_data.join("Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt"), "powershell"),
+        (home.join(".local/share/powershell/PSReadLine/ConsoleHost_history.txt"), "powershell"),
+        (home.join(".bash_history"), "bash"),
+        (home.join(".zsh_history"), "zsh"),
+        (home.join(".local/share/fish/fish_history"), "fish"),
+    ];
+    found.extend(shells.into_iter().filter(|(path, _)| path.is_file()));
+    found
+}
+
+fn history_loop(record: &Record) {
+    use crate::source::Source;
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).unwrap_or_default();
+    let app_data = std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or_default();
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default();
+    let mut seen: std::collections::HashMap<PathBuf, std::time::SystemTime> = std::collections::HashMap::new();
+    loop {
+        for (path, format) in history_files(&home, &app_data, &local) {
+            let Ok(modified) = std::fs::metadata(&path).and_then(|m| m.modified()) else { continue };
+            if seen.get(&path) == Some(&modified) {
+                continue;
+            }
+            let result = if matches!(format, "chromium" | "firefox" | "safari") {
+                use crate::browser_capture::{BrowserFormat, BrowserSource};
+                let format = match format {
+                    "firefox" => BrowserFormat::Firefox,
+                    "safari" => BrowserFormat::Safari,
+                    _ => BrowserFormat::Chromium,
+                };
+                let mut source = BrowserSource::new(path.clone(), format);
+                source.enable().and_then(|()| source.backfill(record))
+            } else {
+                use crate::linux_capture::{HistoryFormat, ShellHistory};
+                use crate::shell_history::TextHistory;
+                let format = match format {
+                    "powershell" => TextHistory::PowerShell,
+                    "zsh" => TextHistory::Zsh,
+                    "fish" => TextHistory::Fish,
+                    _ => TextHistory::Bash,
+                };
+                let mut source = ShellHistory::new(path.clone(), HistoryFormat::Text(format));
+                source.enable().and_then(|()| source.backfill(record))
+            };
+            match result {
+                Ok(_) => {
+                    seen.insert(path, modified);
+                }
+                // Locked or unreadable this time (a browser mid-write, no permission): try later.
+                Err(error) => eprintln!("History {}: {error}", path.display()),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(120));
+    }
 }
 
 fn google_loop(record: &Record) {
@@ -335,6 +436,30 @@ mod tests {
         assert!(desktop.contains(r#"Exec="/opt/cortex \"os\"/bin/cortexos" --default-record --watch-all"#));
         let plist = macos_agent(Path::new("/Applications/cortexOS.app/Contents/MacOS/cortexos"));
         assert!(plist.contains("<string>/Applications/cortexOS.app/Contents/MacOS/cortexos</string>"));
+    }
+
+    #[test]
+    fn finds_browser_profiles_and_shell_histories() {
+        let root = tempfile::tempdir().unwrap();
+        let (home, app_data, local) = (root.path().join("home"), root.path().join("roaming"), root.path().join("local"));
+        let chromium = if cfg!(windows) {
+            local.join("Google/Chrome/User Data")
+        } else if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/Google/Chrome")
+        } else {
+            home.join(".config/google-chrome")
+        };
+        for profile in ["Default", "Profile 1", "System Profile"] {
+            std::fs::create_dir_all(chromium.join(profile)).unwrap();
+        }
+        std::fs::write(chromium.join("Default/History"), b"").unwrap();
+        std::fs::write(chromium.join("Profile 1/History"), b"").unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".bash_history"), b"ls
+").unwrap();
+        let found = history_files(&home, &app_data, &local);
+        let kinds: Vec<_> = found.iter().filter(|(_, kind)| *kind != "safari").map(|(_, kind)| *kind).collect();
+        assert_eq!(kinds, ["chromium", "chromium", "bash"]);
     }
 
     #[test]

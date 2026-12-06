@@ -206,21 +206,34 @@ impl Source for BrowserSource {
         history.backup(MAIN_DB, snapshot.path(), None)?;
         let snapshot =
             Connection::open_with_flags(snapshot.path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        // Only visits after the last one imported from this file are read. A history whose
+        // newest visit is older than the cursor was replaced (profile reset), so it starts over.
+        let cursor_key = format!("browser.cursor.{}", path.display());
+        let (visits_table, visit_id) = match self.format {
+            BrowserFormat::Firefox => ("moz_historyvisits", "id"),
+            BrowserFormat::Chromium => ("visits", "id"),
+            BrowserFormat::Safari => ("history_visits", "id"),
+        };
+        let newest: i64 = snapshot.query_row(&format!("SELECT coalesce(max({visit_id}), 0) FROM {visits_table}"), [], |row| row.get(0))?;
+        let mut cursor: i64 = record.setting(&cursor_key)?.and_then(|value| value.parse().ok()).unwrap_or(0);
+        if newest < cursor {
+            cursor = 0;
+        }
         let sql = match self.format {
             BrowserFormat::Firefox =>
                 "SELECT v.id, v.from_visit, v.visit_date / 1000000, p.url, coalesce(p.title, '')
-                 FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id ORDER BY v.id",
+                 FROM moz_historyvisits v JOIN moz_places p ON p.id = v.place_id WHERE v.id > ?1 ORDER BY v.id",
             BrowserFormat::Chromium =>
                 "SELECT v.id, v.from_visit, (v.visit_time - 11644473600000000) / 1000000, u.url, coalesce(u.title, '')
-                 FROM visits v JOIN urls u ON u.id = v.url ORDER BY v.id",
+                 FROM visits v JOIN urls u ON u.id = v.url WHERE v.id > ?1 ORDER BY v.id",
             BrowserFormat::Safari =>
                 "SELECT v.id, v.redirect_source, CAST(v.visit_time + 978307200 AS INTEGER), i.url, coalesce(v.title, '')
-                 FROM history_visits v JOIN history_items i ON i.id = v.history_item ORDER BY v.id",
+                 FROM history_visits v JOIN history_items i ON i.id = v.history_item WHERE v.id > ?1 ORDER BY v.id",
         };
         let mut statement = snapshot.prepare(sql)?;
         let mut visits = Vec::new();
         let policies = domain_policies(record)?;
-        let rows = statement.query_map([], |row| {
+        let rows = statement.query_map([cursor], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, Option<i64>>(1)?,
@@ -293,6 +306,10 @@ impl Source for BrowserSource {
             })
             .collect();
         record.link_browser_referrals(&links)?;
+        // An import that stopped early (a discard window) runs again from the same cursor.
+        if visits.is_empty() || ids.len() == visits.len() {
+            record.set_setting(&cursor_key, &newest.to_string())?;
+        }
         self.captured += count;
         if count > 0 {
             self.last_capture =
