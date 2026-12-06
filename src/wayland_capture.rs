@@ -186,6 +186,7 @@ pub struct WaylandFocus {
     moments: AmbientMoments,
     previous: Option<(i64, Option<Focus>, bool)>,
     games: crate::games::GameWatch,
+    triggers: crate::triggers::TriggerEngine,
     clipboard_enabled: bool,
     clipboard: Option<crate::clipboard_capture::ClipboardDigest>,
     captured: u64,
@@ -245,6 +246,7 @@ impl Source for WaylandFocus {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let current = desktop.focus()?;
         let idle = desktop.windows.idle;
+        self.triggers.tick(record, now, current.as_ref().map(|focus| (focus.app.as_str(), focus.title.as_str())), idle)?;
         let on_battery = crate::ambient::on_battery();
         if !on_battery && let Some(clipboard) = &mut self.clipboard {
             if let Some(text) = crate::clipboard_capture::read_wayland()? {

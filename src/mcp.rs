@@ -222,6 +222,18 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "triggers",
+            "The user's trigger rules ('when X, do Y'): id, when (app, title, game, focus minutes), then (private minutes, nudge text, context pack, resume) and when each last fired.",
+            json!({}),
+            vec![],
+        ),
+        (
+            "nudges",
+            "Nudges the user's triggers produced (a message, a project's context pack, where they left off), newest first. Unseen only unless all is true.",
+            json!({"all": {"type": "boolean", "default": false}, "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -683,6 +695,14 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let weeks = arguments["weeks"].as_i64().unwrap_or(8).clamp(1, 52);
             let hours = record.best_hours(now, weeks, crate::habits::local_utc_offset_minutes()).map_err(|err| err.to_string())?;
             Ok(serde_json::to_value(hours).map_err(|err| err.to_string())?)
+        }
+        "triggers" => {
+            Ok(json!({"triggers": record.triggers().map_err(|err| err.to_string())?}))
+        }
+        "nudges" => {
+            let all = arguments["all"].as_bool().unwrap_or(false);
+            let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
+            Ok(crate::triggers::nudges_json(&record.nudges(all, limit).map_err(|err| err.to_string())?))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

@@ -122,6 +122,7 @@ pub struct X11Focus {
     clipboard_enabled: bool,
     previous: Option<(i64, Option<Focus>, bool)>,
     games: crate::games::GameWatch,
+    triggers: crate::triggers::TriggerEngine,
     screenshots_enabled: bool,
     last_screenshot: Option<i64>,
     captured: u64,
@@ -192,6 +193,7 @@ impl Source for X11Focus {
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let current = (now, desktop.focus()?, desktop.idle());
+        self.triggers.tick(record, now, current.1.as_ref().map(|focus| (focus.app.as_str(), focus.title.as_str())), current.2)?;
         let on_battery = crate::ambient::on_battery();
         if !on_battery && let Some((clipboard, digest)) = &mut self.clipboard {
             if let Ok(text) = clipboard.get_text() {

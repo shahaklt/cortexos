@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent trigger add game private:120
 cortexos agent hours
 cortexos agent person "Dana"
 cortexos agent reading
@@ -57,6 +58,7 @@ cortexos agent call <tool> '<json arguments>'
 - `reading_queue` lists pages the user keeps reopening but never read.
 - `person` gives one person's card (last contact, channels, what about, mentions, promises); `people` lists contacts.
 - `best_hours` says when the user does deep, focused work, by weekday and hour, and how this week compares.
+- `triggers` lists the user's 'when X, do Y' rules and `nudges` what they produced. Rules are added by the user with `cortexos agent trigger add`.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

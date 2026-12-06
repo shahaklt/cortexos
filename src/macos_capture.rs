@@ -109,6 +109,7 @@ pub struct MacFocus {
     clipboard_enabled: bool,
     previous: Option<(i64, Option<(String, String)>, bool)>,
     games: crate::games::GameWatch,
+    triggers: crate::triggers::TriggerEngine,
     captured: u64,
     last_capture: Option<i64>,
 }
@@ -168,6 +169,7 @@ impl Source for MacFocus {
         }
         let focus = focus.map(|(app, title, _)| (app, title));
         let current = (now, focus, idle());
+        self.triggers.tick(record, now, current.1.as_ref().map(|(app, title)| (app.as_str(), title.as_str())), current.2)?;
         if let Some((clipboard, digest)) = &mut self.clipboard
             && current.1.is_some()
             && let Ok(text) = clipboard.get_text()

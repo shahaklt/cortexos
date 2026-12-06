@@ -396,6 +396,17 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", record.lab_action(request).map_err(std::io::Error::other)?);
             return Ok(());
         }
+        if query == "--nudges" {
+            // --nudges: unseen nudges for the desktop. --nudge-seen ID marks one seen.
+            println!("{}", cortexos::triggers::nudges_json(&record.nudges(false, 5)?));
+            return Ok(());
+        }
+        if query == "--nudge-seen" {
+            let id: i64 = arguments.next().and_then(|arg| arg.into_string().ok()).ok_or("Expected a nudge id")?.parse()?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", serde_json::json!({"seen": record.nudge_seen(id, now)?}));
+            return Ok(());
+        }
         if query == "--resume" {
             // --resume [MIN_BREAK_SECONDS]: where the user left off before their latest break.
             let min_break = arguments
@@ -1188,6 +1199,11 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  nudges [all]                       what your triggers told you
+  trigger [list]                     your trigger rules
+  trigger add <when> <then>          e.g. trigger add game private:120; trigger add title:Harbour context:Harbour;
+                                     trigger add focus:90 nudge:Stand up and stretch; trigger add app:zoom resume
+  trigger remove <id>                remove a rule
   hours [weeks]                      your best hours for focused work (default 8 weeks)
   person <name>|hide <name>|show <name>  one person's card, or hide them from cortexOS
   people                             who you talk to, most recent first
@@ -1253,6 +1269,22 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "nudges" => ("nudges", json!({"all": plain.first() == Some(&"all")})),
+        "trigger" => {
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            match plain.first().copied() {
+                Some("add") => {
+                    let when = plain.get(1).and_then(|w| cortexos::triggers::parse_when(w)).ok_or("Expected when: app:<name>, title:<words>, game or focus:<minutes>")?;
+                    let then = cortexos::triggers::parse_then(&plain[2.min(plain.len())..].join(" ")).ok_or("Expected then: private:<minutes>, nudge:<text>, context:<project> or resume")?;
+                    return print(json!({"id": record.add_trigger(&when, &then)?}));
+                }
+                Some("remove") => {
+                    let id: i64 = plain.get(1).ok_or("Expected a trigger id")?.parse()?;
+                    return print(json!({"removed": record.remove_trigger(id)?}));
+                }
+                _ => return print(json!({"triggers": record.triggers()?})),
+            }
+        }
         "hours" => ("best_hours", json!({"weeks": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(8)})),
         "person" => {
             if matches!(plain.first(), Some(&"hide") | Some(&"show")) {

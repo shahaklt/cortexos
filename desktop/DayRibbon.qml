@@ -199,6 +199,14 @@ ApplicationWindow {
             resumeCard.dismissed = true
         }
     }
+    NudgeCard {
+        id: nudgeCard
+        z: 41
+        anchors.right: parent.right
+        anchors.bottom: resumeCard.visible ? resumeCard.top : parent.bottom
+        anchors.rightMargin: 24
+        anchors.bottomMargin: resumeCard.visible ? 12 : 104
+    }
     LabDialog { id: labView }
     LearnDialog { id: learnView }
     FilesDialog { id: filesView; onVaultRequested: vault.open() }
@@ -318,6 +326,7 @@ ApplicationWindow {
     Component.onCompleted: {
         recordBackend.day(0)
         resumeCard.load()
+        nudgeCard.load()
         if (!recordBackend.isDemo)
             recordBackend.checkRecordEncryption()
         if (recordBackend.startWalkthrough)

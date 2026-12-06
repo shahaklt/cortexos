@@ -273,6 +273,7 @@ pub struct WindowsFocus {
     interval: u64,
     /// Games already noted in the record this run.
     games_noted: std::collections::HashSet<String>,
+    triggers: crate::triggers::TriggerEngine,
     captured: u64,
     last_capture: Option<i64>,
 }
@@ -383,6 +384,7 @@ impl Source for WindowsFocus {
         };
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
         let current = (now, foreground(), idle());
+        self.triggers.tick(record, now, current.1.as_ref().map(|focus| (focus.app.as_str(), focus.title.as_str())), current.2)?;
         let battery = on_battery();
         // A full-screen app (usually a game) gets no screenshots and no clipboard reads, and
         // sampling slows to every five seconds. Focus and app time are still kept.

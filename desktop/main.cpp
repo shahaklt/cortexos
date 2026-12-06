@@ -447,6 +447,17 @@ public:
                     [](const QString &) {});
     }
 
+    Q_INVOKABLE void loadNudges() {
+        canvasQuery(nudgesProcess, {QStringLiteral("--nudges")},
+                    [this](const QJsonDocument &document) { emit nudgesReady(document.toVariant()); },
+                    [](const QString &) {});
+    }
+
+    Q_INVOKABLE void markNudgeSeen(qint64 id) {
+        canvasQuery(nudgeSeenProcess, {QStringLiteral("--nudge-seen"), QString::number(id)},
+                    [](const QJsonDocument &) {}, [](const QString &) {});
+    }
+
     Q_INVOKABLE void loadYou(qint64 from, qint64 to) {
         canvasQuery(youProcess, {QStringLiteral("--you"), QString::number(from), QString::number(to)},
                     [this](const QJsonDocument &document) { emit youReady(document.toVariant()); },
@@ -639,6 +650,7 @@ signals:
     void timestampsReady(const QString &action, const QVariant &report);
     void timestampsFailed(const QString &reason);
     void resumeReady(const QVariant &report);
+    void nudgesReady(const QVariant &report);
     void youReady(const QVariant &report);
     void youFailed(const QString &reason);
     void labReady(const QString &action, const QVariant &response);
@@ -919,6 +931,8 @@ private:
     QProcess otsProcess;
     QProcess youProcess;
     QProcess resumeProcess;
+    QProcess nudgesProcess;
+    QProcess nudgeSeenProcess;
     QProcess labProcess;
     QProcess learnProcess;
     QProcess blurProcess;

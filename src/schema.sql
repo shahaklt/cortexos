@@ -407,3 +407,18 @@ CREATE TABLE IF NOT EXISTS people_hidden (
     person TEXT PRIMARY KEY,
     alias_of TEXT
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS triggers (
+    id INTEGER PRIMARY KEY,
+    when_json TEXT NOT NULL,
+    then_json TEXT NOT NULL,
+    last_fired INTEGER
+);
+CREATE TABLE IF NOT EXISTS nudges (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    rule_id INTEGER,
+    title TEXT NOT NULL,
+    lines_json TEXT NOT NULL,
+    seen_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS nudges_unseen ON nudges(seen_at, at);
