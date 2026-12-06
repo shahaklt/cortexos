@@ -19,6 +19,7 @@ pub mod git_capture;
 mod hosted_model;
 pub mod lifecycle;
 mod local_model;
+pub mod agent_kit;
 pub mod mcp;
 pub mod notes;
 pub mod numbers;
