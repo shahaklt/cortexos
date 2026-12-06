@@ -13,6 +13,7 @@ struct Focus {
     window: Window,
     app: String,
     title: String,
+    pid: Option<u32>,
 }
 
 struct Desktop {
@@ -20,6 +21,7 @@ struct Desktop {
     root: Window,
     active_window: Atom,
     window_name: Atom,
+    window_pid: Atom,
 }
 
 impl Desktop {
@@ -34,11 +36,16 @@ impl Desktop {
             .intern_atom(false, b"_NET_WM_NAME")?
             .reply()?
             .atom;
+        let window_pid = connection
+            .intern_atom(false, b"_NET_WM_PID")?
+            .reply()?
+            .atom;
         Ok(Self {
             connection,
             root,
             active_window,
             window_name,
+            window_pid,
         })
     }
 
@@ -84,10 +91,17 @@ impl Desktop {
         if !crate::ambient::focus_allowed(app, &title) {
             return Ok(None);
         }
+        let pid = self
+            .connection
+            .get_property(false, window, self.window_pid, AtomEnum::CARDINAL, 0, 1)?
+            .reply()
+            .ok()
+            .and_then(|reply| reply.value32().and_then(|mut values| values.next()));
         Ok(Some(Focus {
             window,
             app: app.to_owned(),
             title,
+            pid,
         }))
     }
 
@@ -107,6 +121,7 @@ pub struct X11Focus {
     clipboard: Option<(arboard::Clipboard, ClipboardDigest)>,
     clipboard_enabled: bool,
     previous: Option<(i64, Option<Focus>, bool)>,
+    games: crate::games::GameWatch,
     screenshots_enabled: bool,
     last_screenshot: Option<i64>,
     captured: u64,
@@ -200,6 +215,9 @@ impl Source for X11Focus {
                     self.moments.screenshot(now, id);
                 }
             }
+        }
+        if let Some(focus) = &current.1 {
+            self.games.observe(record, &focus.app, focus.pid)?;
         }
         if let Some((start, focus, idle)) = self.previous.replace(current) {
             if let Some(focus) = focus {

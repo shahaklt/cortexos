@@ -137,6 +137,12 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "game_sessions",
+            "Games played (recognised from their install folder, or marked by the user) between two Unix times: each session's game, device, start, end and active seconds, per-game totals and the longest session. Defaults to the last 7 days.",
+            json!({"start": {"type": "integer"}, "end": {"type": "integer"}}),
+            vec![],
+        ),
+        (
             "habits",
             "The user's routines learned from their activity: usual start/end and active hours, active hours of the day, busiest weekdays, top apps per part of day, focus session length, and how today compares (pace, unusual and new apps). Includes plain-sentence summary.",
             json!({"days": {"type": "integer", "minimum": 3, "maximum": 180, "default": 28},
@@ -434,6 +440,19 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
             let apps = record.app_usage(start, end, limit).map_err(|err| err.to_string())?;
             Ok(json!({"start": start, "end": end, "apps": apps}))
+        }
+        "game_sessions" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let end = arguments["end"].as_i64().unwrap_or(now);
+            let start = arguments["start"].as_i64().unwrap_or(end - 7 * 86_400);
+            if start >= end || end - start > 366 * 86_400 {
+                return Err("Expected start before end, at most a year apart".into());
+            }
+            let summary = record.game_sessions(start, end).map_err(|err| err.to_string())?;
+            Ok(json!({"start": start, "end": end, "summary": summary}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

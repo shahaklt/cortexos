@@ -139,6 +139,26 @@ Dialog {
                     }))
                 }
             }
+            Text {
+                readonly property var games: you.report && you.report.games ? you.report.games : null
+                function duration(seconds) {
+                    return seconds >= 3600
+                        ? qsTr("%1 h %2 min").arg(Math.floor(seconds / 3600)).arg(Math.round(seconds % 3600 / 60))
+                        : qsTr("%1 min").arg(Math.round(seconds / 60))
+                }
+                objectName: "gamingSummary"
+                Layout.fillWidth: true
+                visible: games !== null && games.total_seconds > 0
+                text: visible
+                    ? qsTr("Gaming: %1 across %2 sessions, longest %3, most played %4.")
+                        .arg(duration(games.total_seconds)).arg(games.sessions.length)
+                        .arg(duration(games.longest_session_seconds)).arg(games.games[0][0])
+                    : ""
+                color: Tokens.muted
+                font.family: Tokens.prose
+                font.pixelSize: 12
+                wrapMode: Text.WordWrap
+            }
             MonoLabel { text: qsTr("Idea connections"); color: Tokens.ink }
             VizFrame {
                 Layout.fillWidth: true

@@ -29,6 +29,7 @@ unsafe extern "C" {
     static kCGWindowOwnerName: CFStringRef;
     static kCGWindowName: CFStringRef;
     static kCGWindowLayer: CFStringRef;
+    static kCGWindowOwnerPID: CFStringRef;
     fn CGWindowListCopyWindowInfo(option: u32, relative_to: u32) -> CFArrayRef;
     fn CGEventSourceSecondsSinceLastEventType(state: i32, event_type: u32) -> f64;
 }
@@ -60,8 +61,8 @@ fn string(value: CFTypeRef) -> Option<String> {
     String::from_utf8(buffer).ok()
 }
 
-/// The frontmost app and its window title, if a normal window is on screen.
-fn frontmost() -> Option<(String, String)> {
+/// The frontmost app, its window title and its process id, if a normal window is on screen.
+fn frontmost() -> Option<(String, String, Option<u32>)> {
     unsafe {
         let windows = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP_ELEMENTS, 0);
         if windows.is_null() {
@@ -83,7 +84,12 @@ fn frontmost() -> Option<(String, String)> {
                 continue;
             }
             let title = string(CFDictionaryGetValue(window, kCGWindowName)).filter(|title| !title.is_empty());
-            found = Some((app.clone(), title.unwrap_or(app)));
+            let mut pid = 0i32;
+            let pid_value = CFDictionaryGetValue(window, kCGWindowOwnerPID);
+            let pid = (!pid_value.is_null() && CFNumberGetValue(pid_value, CF_NUMBER_SINT32, (&raw mut pid).cast()))
+                .then(|| u32::try_from(pid).ok())
+                .flatten();
+            found = Some((app.clone(), title.unwrap_or(app), pid));
             break;
         }
         CFRelease(windows);
@@ -102,6 +108,7 @@ pub struct MacFocus {
     clipboard: Option<(arboard::Clipboard, ClipboardDigest)>,
     clipboard_enabled: bool,
     previous: Option<(i64, Option<(String, String)>, bool)>,
+    games: crate::games::GameWatch,
     captured: u64,
     last_capture: Option<i64>,
 }
@@ -155,7 +162,11 @@ impl Source for MacFocus {
             return Ok(0);
         }
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() as i64;
-        let focus = frontmost().filter(|(app, title)| crate::ambient::focus_allowed(app, title));
+        let focus = frontmost().filter(|(app, title, _)| crate::ambient::focus_allowed(app, title));
+        if let Some((app, _, pid)) = &focus {
+            self.games.observe(record, app, *pid)?;
+        }
+        let focus = focus.map(|(app, title, _)| (app, title));
         let current = (now, focus, idle());
         if let Some((clipboard, digest)) = &mut self.clipboard
             && current.1.is_some()
@@ -192,7 +203,7 @@ mod tests {
     fn reads_focus_and_idle_without_crashing() {
         // CI runners have a window server but may have no normal window on screen.
         let focus = super::frontmost();
-        if let Some((app, title)) = focus {
+        if let Some((app, title, _pid)) = focus {
             assert!(!app.is_empty() && !title.is_empty());
         }
         let _ = super::idle();
