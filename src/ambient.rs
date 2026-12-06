@@ -7,6 +7,8 @@ const SECONDS: i64 = 300;
 #[derive(Default)]
 struct Bucket {
     apps: BTreeMap<String, i64>,
+    /// Like `apps`, without idle time: what was actually used.
+    active: BTreeMap<String, i64>,
     titles: BTreeMap<String, i64>,
     clipboard: Option<[u8; 32]>,
     screenshots: BTreeSet<i64>,
@@ -36,6 +38,9 @@ impl AmbientMoments {
             *bucket.apps.entry(app.to_owned()).or_default() += duration;
             if !title.is_empty() {
                 *bucket.titles.entry(title.to_owned()).or_default() += duration;
+            }
+            if !idle {
+                *bucket.active.entry(app.to_owned()).or_default() += duration;
             }
             if idle {
                 bucket.idle = bucket
@@ -71,6 +76,10 @@ impl AmbientMoments {
             let titles: Vec<_> = ranked(&bucket.titles).take(8).collect();
             let title = titles.first().copied().unwrap_or_default();
             let screenshots: Vec<_> = bucket.screenshots.iter().copied().collect();
+            let apps: Vec<(&str, i64)> = ranked(&bucket.active)
+                .take(16)
+                .map(|name| (name, bucket.active[name]))
+                .collect();
             let id = record.write_moment(&Moment {
                 start,
                 dominant_app: app,
@@ -80,6 +89,7 @@ impl AmbientMoments {
                 screenshot_ids: &screenshots,
                 keystrokes: bucket.keystrokes,
                 idle_seconds: bucket.idle,
+                apps: &apps,
                 attribution: Attribution {
                     window_title: Some(title),
                     ..Attribution::default()
@@ -100,6 +110,50 @@ fn ranked(activity: &BTreeMap<String, i64>) -> impl Iterator<Item = &str> {
             .then_with(|| left_name.cmp(right_name))
     });
     items.into_iter().map(|(name, _)| name.as_str())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct AppUsage {
+    pub app: String,
+    /// Active foreground seconds in the window.
+    pub seconds: i64,
+    /// Five-minute moments the app appeared in.
+    pub moments: i64,
+    pub first_seen: i64,
+    pub last_seen: i64,
+}
+
+impl Record {
+    /// Foreground time per app between `start` and `end`, most used first. Moments written
+    /// before per-app splits existed count their dominant app for the moment's active time.
+    pub fn app_usage(&self, start: i64, end: i64, limit: u32) -> Result<Vec<AppUsage>> {
+        self.read(|db| {
+            let mut statement = db.prepare_cached(
+                "WITH usage(app, seconds, at) AS (
+                     SELECT a.app, a.seconds, a.moment_start FROM moment_apps a
+                     WHERE a.moment_start >= ?1 AND a.moment_start < ?2
+                     UNION ALL
+                     SELECT m.dominant_app, 300 - m.idle_seconds, m.start FROM moments m
+                     WHERE m.start >= ?1 AND m.start < ?2 AND m.idle_seconds < 300
+                       AND m.dominant_app != ''
+                       AND NOT EXISTS (SELECT 1 FROM moment_apps a WHERE a.moment_start = m.start)
+                 )
+                 SELECT app, sum(seconds), count(*), min(at), max(at) + 300 FROM usage
+                 GROUP BY app ORDER BY sum(seconds) DESC, app LIMIT ?3",
+            )?;
+            statement
+                .query_map(params![start, end, limit], |row| {
+                    Ok(AppUsage {
+                        app: row.get(0)?,
+                        seconds: row.get(1)?,
+                        moments: row.get(2)?,
+                        first_seen: row.get(3)?,
+                        last_seen: row.get(4)?,
+                    })
+                })?
+                .collect()
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]

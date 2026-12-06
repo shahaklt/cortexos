@@ -65,6 +65,14 @@ CREATE TABLE IF NOT EXISTS moments (
     idle_seconds INTEGER NOT NULL CHECK(idle_seconds BETWEEN 0 AND 300),
     project_id INTEGER REFERENCES projects(id)
 );
+-- Foreground seconds per app within a moment: the per-app split behind dominant_app. Aggregates
+-- only (T3 keeps no raw events); deleted with its moment.
+CREATE TABLE IF NOT EXISTS moment_apps (
+    moment_start INTEGER NOT NULL REFERENCES moments(start) ON DELETE CASCADE,
+    app TEXT NOT NULL CHECK(length(app) BETWEEN 1 AND 128),
+    seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 300),
+    PRIMARY KEY (moment_start, app)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS folders (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES folders(id)
 );

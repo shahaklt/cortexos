@@ -18,6 +18,7 @@ cortexos agent find "words to look for"
 cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
+cortexos agent apps 24
 cortexos agent log "what you did" --project "<working directory>"
 cortexos agent call <tool> '<json arguments>'
 ```
@@ -31,6 +32,7 @@ cortexos agent call <tool> '<json arguments>'
   last time".
 - `search_web` finds visited pages and searches. `search_places` finds folders, projects and
   windows.
+- `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 
 Cite what you found by entry ID, so the user can open it in the app.
