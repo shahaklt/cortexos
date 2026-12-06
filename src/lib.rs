@@ -150,6 +150,17 @@ impl Record {
         if !has_device {
             writer.execute_batch("ALTER TABLE entries ADD COLUMN device TEXT")?;
         }
+        // Linked devices: cursors for edits, tags and folder filings.
+        let has_change_cursor: bool = writer.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('device_links') WHERE name = 'pushed_change')",
+            [], |row| row.get(0),
+        )?;
+        if !has_change_cursor {
+            writer.execute_batch(
+                "ALTER TABLE device_links ADD COLUMN pushed_change INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE device_links ADD COLUMN pulled_change INTEGER NOT NULL DEFAULT 0;",
+            )?;
+        }
         Ok(Self {
             writer: Mutex::new(writer),
             readers: Mutex::new(Vec::new()),
