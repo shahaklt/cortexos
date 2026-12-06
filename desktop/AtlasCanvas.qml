@@ -25,6 +25,13 @@ Item {
     property var recordFilter: null
     property alias brainFocused: canvas.brainFocused
     property alias neuronMode: canvas.neurons
+    // The atlas itself, for the forms builder and the View panel's motion controls.
+    readonly property alias atlas: canvas
+    readonly property alias forms: formsPanel
+    // Room the entry detail takes on the right, so corner controls can step aside.
+    readonly property real detailWidth: detail.visible ? detail.width + 12 : 0
+    property bool formsVisible: true
+    signal formsCloseRequested()
     property var folders: []
     readonly property bool treeVisible: appearance.form === "layout" && appearance.layout === "tree"
     onTreeVisibleChanged: if (treeVisible) recordBackend.loadCanvasFolders()
@@ -717,6 +724,21 @@ Item {
                 }
             }
         }
+    }
+
+    FormLabels {
+        anchors.fill: canvas
+        atlas: canvas
+    }
+
+    FormsPanel {
+        id: formsPanel
+        x: 12
+        y: 12
+        visible: surface.formsVisible
+        atlas: canvas
+        maxHeight: surface.height - 24
+        onCloseRequested: surface.formsCloseRequested()
     }
 
     // Entry detail: title, meta, body with changes against the previous version, and history

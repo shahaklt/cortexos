@@ -7,7 +7,7 @@ HEADERS = ../atlas/mesh.h ../atlas/atlasview.h
 RESOURCES = ../resources.qrc
 VIZ = palettestore vizstate vizcanvas vizregistry barsviz rungridviz kindslistviz healthdotsviz \
       palettewheelviz wavesviz sparklineviz dayribbonviz spinerungsviz tableviz foldertreeviz \
-      navigatorviz reviewlistviz versionstripviz sphereviz brainpointsviz brainmeshviz
+      navigatorviz reviewlistviz versionstripviz sphereviz brainpointsviz brainmeshviz formengine
 for(unit, VIZ) {
     SOURCES += ../viz/$${unit}.cpp
     HEADERS += ../viz/$${unit}.h

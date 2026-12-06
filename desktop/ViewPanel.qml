@@ -20,17 +20,16 @@ Pane {
     signal appearanceEdited(var patch)
     signal tableRequested()
     signal closeRequested()
+    // The atlas, for Motion: turning and its speed.
+    property var atlas: null
 
-    padding: 16
+    padding: 12
+    font.pixelSize: 11
     background: Rectangle {
         color: panel.activeTheme.panel
-        Rectangle {
-            anchors.top: parent.top
-            anchors.bottom: parent.bottom
-            anchors.left: parent.left
-            width: 1
-            color: panel.activeTheme.border
-        }
+        radius: 3
+        border.width: 1
+        border.color: panel.activeTheme.border
     }
 
     Settings {
@@ -233,6 +232,36 @@ Pane {
                 text: qsTr("Reduce motion")
                 checked: VizState.reducedMotion
                 onToggled: VizState.reducedMotion = checked
+            }
+            // Motion: the brain and the 3D forms turn slowly on their own.
+            Label {
+                text: qsTr("MOTION")
+                font.pixelSize: 9
+                font.letterSpacing: 0.9
+                color: "#8c8c8c"
+                Layout.topMargin: 4
+            }
+            CheckBox {
+                objectName: "turning"
+                Layout.fillWidth: true
+                text: qsTr("Turning")
+                enabled: !!panel.atlas && !VizState.reducedMotion
+                checked: !!panel.atlas && panel.atlas.turning
+                onToggled: if (panel.atlas) panel.atlas.turning = checked
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                enabled: !!panel.atlas && panel.atlas.turning
+                Label { text: qsTr("Speed"); color: "#8c8c8c" }
+                Slider {
+                    Layout.fillWidth: true
+                    from: 0.25
+                    to: 4
+                    value: panel.atlas ? panel.atlas.turnSpeed : 1
+                    Accessible.name: qsTr("Turning speed")
+                    onMoved: if (panel.atlas) panel.atlas.turnSpeed = value
+                }
+                Label { text: panel.atlas ? Math.round(panel.atlas.turnSpeed * 100) + "%" : ""; color: "#8c8c8c" }
             }
 
             // The palette wheel: hover previews across the app, leaving reverts, click applies.
