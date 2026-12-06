@@ -12,7 +12,7 @@ pub mod system_events;
 pub mod ambient;
 pub mod anatomy;
 pub mod browser_capture;
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 mod clipboard_capture;
 pub mod file_capture;
 pub mod git_capture;
@@ -516,6 +516,9 @@ pub mod terminal_capture;
 
 #[cfg(target_os = "windows")]
 pub mod windows_capture;
+
+#[cfg(target_os = "macos")]
+pub mod macos_capture;
 
 #[cfg(target_os = "windows")]
 mod windows_ocr;
