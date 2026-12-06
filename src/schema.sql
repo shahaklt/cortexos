@@ -73,6 +73,16 @@ CREATE TABLE IF NOT EXISTS moment_apps (
     seconds INTEGER NOT NULL CHECK(seconds BETWEEN 1 AND 300),
     PRIMARY KEY (moment_start, app)
 ) WITHOUT ROWID;
+-- Google documents synced into the record: the last modified time fetched, so unchanged
+-- documents are never exported again.
+CREATE TABLE IF NOT EXISTS google_docs (
+    file_id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    mime_type TEXT,
+    modified_time TEXT NOT NULL,
+    entry_id INTEGER REFERENCES entries(id),
+    synced_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS folders (
     id INTEGER PRIMARY KEY, name TEXT NOT NULL, parent_id INTEGER REFERENCES folders(id)
 );
