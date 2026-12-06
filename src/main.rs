@@ -6,6 +6,18 @@ fn main() -> Result<(), Box<dyn Error>> {
         let first: Vec<String> = std::env::args().skip(1).take(1).collect();
         match first.first().map(String::as_str) {
             Some("agent") => return agent(std::env::args().skip(2).collect()),
+            // `cortexos background install|uninstall|status`: record at every sign-in.
+            Some("background") => {
+                let action = std::env::args().nth(2).unwrap_or_else(|| "status".into());
+                let output = match action.as_str() {
+                    "install" => serde_json::json!({"installed": cortexos::background::install(&std::env::current_exe()?)?}),
+                    "uninstall" => serde_json::json!({"uninstalled": cortexos::background::uninstall()?}),
+                    "status" => serde_json::json!({"installed": cortexos::background::installed()}),
+                    _ => return Err("Usage: cortexos background install|uninstall|status".into()),
+                };
+                println!("{output}");
+                return Ok(());
+            }
             // `cortexos mcp`: the MCP server on the default record, for agents' configs.
             Some("mcp") => {
                 let record = Record::open(&cortexos::record_location::default_record_path()?)?;
@@ -86,6 +98,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         // Long-running capture yields to everything else, games included.
         if query.to_str().is_some_and(|q| q.starts_with("--watch-") || q == "--capture-shell" || q == "--link-serve") {
             cortexos::low_load::enter_background();
+        }
+        if query == "--watch-all" {
+            // Everything this device has turned on, at idle priority (see src/background.rs).
+            println!("Recording in the background");
+            cortexos::background::run_all(&record);
+            return Ok(());
         }
         if query == "--review-list" {
             let run: i64 = arguments.next().and_then(|arg| arg.into_string().ok())

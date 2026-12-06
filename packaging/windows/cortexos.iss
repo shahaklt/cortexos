@@ -40,5 +40,10 @@ Filename: "{app}\cortexos-desktop.exe"; Parameters: """{app}\cortexos.exe"""; De
 ; Codex, Cursor, VS Code, Windsurf, Gemini) and adds its skill. Per-user files only; untick to skip.
 Filename: "{app}\cortexos.exe"; Parameters: "agent install"; Description: "Connect coding agents (Claude Code, Codex, Cursor, VS Code, Gemini)"; Flags: runhidden postinstall
 
+; Records in the background from every sign-in (focus, idle, clipboard, Google documents if
+; connected, linked devices) at idle priority, as this user. Untick to keep recording manual.
+Filename: "{app}\cortexos.exe"; Parameters: "background install"; Description: "Record in the background (starts when you sign in)"; Flags: runhidden postinstall
+
 [UninstallRun]
+Filename: "{app}\cortexos.exe"; Parameters: "background uninstall"; Flags: runhidden; RunOnceId: "BackgroundUninstall"
 Filename: "{app}\cortexos.exe"; Parameters: "agent uninstall"; Flags: runhidden; RunOnceId: "AgentUninstall"

@@ -49,11 +49,12 @@ Pop-Location
   ```powershell
   cortexos.exe --default-record --watch-windows-focus --clipboard [--screenshots]
   ```
-  To run it at logon, register the per-user task:
-  ```powershell
-  schtasks /Create /TN "\cortexos\AmbientCapture" `
-      /XML "$env:LOCALAPPDATA\Programs\cortexos\cortexos-capture-task.xml" /F
-  ```
+  To record from every sign-in, run `cortexos.exe background install` (the installer offers it).
+  It registers the per-user task `\cortexos\Background`, falling back to the per-user Run key,
+  without elevation. The task runs `--watch-all`: focus, idle and clipboard capture, plus Google
+  documents and linked devices when those are set up, all at idle priority. Use
+  `background uninstall` to remove it and `background status` to check it. It replaces the older
+  `\cortexos\AmbientCapture` task.
   Pause, resume and status use the same switches as Linux (`--capture-pause ambient`, Capture panel).
 - **Global daily-note shortcut**: `Ctrl+Alt+D` registers via Win32 `RegisterHotKey` while a vault is connected.
 

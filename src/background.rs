@@ -1,0 +1,355 @@
+//! Background recording: one low-priority process (`--watch-all`) that runs everything this
+//! device has turned on, started at sign-in for the current user only.
+//!
+//! - Focus, idle and clipboard capture for this OS (Windows; Wayland, KDE/GNOME or X11 on Linux).
+//! - Google documents, when the user connected Google.
+//! - Device links: serves spokes when this device is a hub, syncs when it has a hub.
+//!
+//! Each part restarts itself after an error, so one failure (a compositor restart, a hub out of
+//! reach) never stops the others. Pausing capture or a source still works as everywhere else.
+//! `cortexos background install` registers it per user, without elevation: a scheduled task on
+//! Windows, an XDG autostart entry on Linux, a LaunchAgent on macOS. `uninstall` removes it.
+
+use crate::Record;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+const TASK: &str = r"\cortexos\Background";
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
+}
+
+/// Runs every enabled part until the process ends.
+pub fn run_all(record: &Record) {
+    crate::low_load::enter_background();
+    std::thread::scope(|scope| {
+        scope.spawn(|| focus_loop(record));
+        scope.spawn(|| google_loop(record));
+        scope.spawn(|| link_sync_loop(record));
+        scope.spawn(|| link_serve_loop(record));
+    });
+}
+
+fn retry(part: &str, error: impl std::fmt::Display) {
+    eprintln!("{part}: {error}; retrying in 30 s");
+    std::thread::sleep(Duration::from_secs(30));
+}
+
+#[allow(unreachable_code)]
+fn focus_loop(record: &Record) {
+    #[cfg(target_os = "windows")]
+    loop {
+        use crate::source::Source;
+        let mut source = crate::windows_capture::WindowsFocus::default().with_clipboard();
+        if let Err(error) = source.enable() {
+            retry("Focus capture", error);
+            continue;
+        }
+        // Capture until something fails, then start over with a fresh source.
+        loop {
+            if let Err(error) = source.live(record) {
+                retry("Focus capture", error);
+                break;
+            }
+        }
+    }
+    #[cfg(target_os = "linux")]
+    loop {
+        use crate::source::Source;
+        let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let result: Result<(), String> = (|| {
+            if wayland {
+                let mut source = crate::wayland_capture::WaylandFocus::default().with_clipboard();
+                if source.enable().is_ok() {
+                    loop {
+                        source.live(record).map_err(|e| e.to_string())?;
+                    }
+                }
+                // KDE and GNOME don't offer wlr toplevels; their extension reports focus instead.
+                let mut source = crate::compositor_capture::CompositorFocus::default();
+                source.enable().map_err(|e| e.to_string())?;
+                loop {
+                    source.live(record).map_err(|e| e.to_string())?;
+                }
+            }
+            let mut source = crate::x11_capture::X11Focus::default().with_clipboard();
+            source.enable().map_err(|e| e.to_string())?;
+            loop {
+                source.live(record).map_err(|e| e.to_string())?;
+            }
+        })();
+        if let Err(error) = result {
+            retry("Focus capture", error);
+        }
+    }
+    // macOS has no focus capture yet; the other parts still run.
+    let _ = record;
+}
+
+fn google_loop(record: &Record) {
+    let endpoints = crate::google::Endpoints::default();
+    loop {
+        if record.google_status().is_ok_and(|status| status.consent && status.connected) {
+            if let Err(error) = record.google_sync(&endpoints, now() - 600) {
+                eprintln!("Google sync: {error}");
+            }
+        }
+        std::thread::sleep(Duration::from_secs(300));
+    }
+}
+
+fn link_sync_loop(record: &Record) {
+    loop {
+        if let Ok(results) = record.link_sync() {
+            for error in results.into_iter().filter_map(Result::err) {
+                eprintln!("Hub not reachable: {error}");
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+fn link_serve_loop(record: &Record) {
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    loop {
+        let is_hub = record.link_list().is_ok_and(|links| links.iter().any(|link| link.role == "spoke"));
+        if is_hub {
+            match std::net::TcpListener::bind(("0.0.0.0", crate::link::DEFAULT_PORT)) {
+                Ok(listener) => {
+                    if let Err(error) = record.link_serve(listener, &stop) {
+                        retry("Link server", error);
+                    }
+                }
+                Err(error) => retry("Link server", error),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+fn xml_escape(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// The Windows scheduled task: at this user's sign-in, as this user, restarted on failure. Both
+/// the trigger and the principal name the user: an unnamed logon trigger means anyone's logon,
+/// which needs elevation. Task Scheduler reads the XML as UTF-16.
+pub fn windows_task_xml(executable: &Path, user: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>cortexOS background recording for this user: focus, idle, clipboard, Google documents and linked devices, at idle priority. Remove with: cortexos background uninstall</Description>
+    <URI>{TASK}</URI>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      <UserId>{user}</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <Priority>7</Priority>
+    <RestartOnFailure>
+      <Interval>PT1M</Interval>
+      <Count>999</Count>
+    </RestartOnFailure>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{command}</Command>
+      <Arguments>--default-record --watch-all</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#,
+        user = xml_escape(user),
+        command = xml_escape(&executable.display().to_string())
+    )
+}
+
+/// The Linux XDG autostart entry: started inside the graphical session, so it sees the display.
+pub fn linux_autostart(executable: &Path) -> String {
+    let quoted = format!("\"{}\"", executable.display().to_string().replace('\\', "\\\\").replace('"', "\\\""));
+    format!(
+        "[Desktop Entry]\nType=Application\nName=cortexOS background recording\nExec={quoted} --default-record --watch-all\n\
+         NoDisplay=true\nX-GNOME-Autostart-enabled=true\nX-KDE-autostart-phase=2\n"
+    )
+}
+
+/// The macOS LaunchAgent: at login, kept alive, background priority and throttled I/O.
+pub fn macos_agent(executable: &Path) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>org.cortexos.background</string>
+  <key>ProgramArguments</key>
+  <array><string>{}</string><string>--default-record</string><string>--watch-all</string></array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>10</integer>
+</dict>
+</plist>
+"#,
+        xml_escape(&executable.display().to_string())
+    )
+}
+
+fn home() -> std::io::Result<PathBuf> {
+    std::env::var_os("HOME").map(PathBuf::from).ok_or_else(|| std::io::Error::other("No HOME"))
+}
+
+fn run(program: &str, args: &[&str]) -> std::io::Result<bool> {
+    Ok(std::process::Command::new(program)
+        .args(args)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()?
+        .success())
+}
+
+/// Starts background recording at every sign-in, and now.
+pub fn install(executable: &Path) -> std::io::Result<String> {
+    if cfg!(windows) {
+        let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
+            (Ok(domain), Ok(name)) => format!(r"{domain}\{name}"),
+            (_, Ok(name)) => name,
+            _ => return Err(std::io::Error::other("No USERNAME")),
+        };
+        let file = std::env::temp_dir().join("cortexos-background-task.xml");
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(windows_task_xml(executable, &user).encode_utf16().flat_map(u16::to_le_bytes));
+        std::fs::write(&file, bytes)?;
+        // The earlier opt-in task captured focus only; this one replaces it.
+        let _ = run("schtasks", &["/Delete", "/TN", r"\cortexos\AmbientCapture", "/F"]);
+        let created = run("schtasks", &["/Create", "/TN", TASK, "/XML", &file.display().to_string(), "/F"])?;
+        let _ = std::fs::remove_file(&file);
+        if created {
+            run("schtasks", &["/Run", "/TN", TASK])?;
+            return Ok(format!("scheduled task {TASK}"));
+        }
+        // Some managed PCs forbid user tasks; the per-user Run key needs no rights at all.
+        let command = format!(r#""{}" --default-record --watch-all"#, executable.display());
+        if !run("reg", &["add", RUN_KEY, "/v", "cortexOS", "/t", "REG_SZ", "/d", &command, "/f"])? {
+            return Err(std::io::Error::other("Windows refused both the scheduled task and the Run key"));
+        }
+        std::process::Command::new(executable)
+            .args(["--default-record", "--watch-all"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()?;
+        Ok(format!(r"{RUN_KEY}\cortexOS"))
+    } else if cfg!(target_os = "macos") {
+        let file = home()?.join("Library/LaunchAgents/org.cortexos.background.plist");
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        let _ = run("launchctl", &["unload", &file.display().to_string()]);
+        std::fs::write(&file, macos_agent(executable))?;
+        run("launchctl", &["load", "-w", &file.display().to_string()])?;
+        Ok(file.display().to_string())
+    } else {
+        let directory = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).map_or_else(|| home().map(|h| h.join(".config")), Ok)?;
+        let file = directory.join("autostart/cortexos-background.desktop");
+        std::fs::create_dir_all(file.parent().unwrap())?;
+        std::fs::write(&file, linux_autostart(executable))?;
+        // Start now too, detached, so recording doesn't wait for the next sign-in.
+        if !running_elsewhere() {
+            std::process::Command::new(executable)
+                .args(["--default-record", "--watch-all"])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()?;
+        }
+        Ok(file.display().to_string())
+    }
+}
+
+fn running_elsewhere() -> bool {
+    run("pgrep", &["-f", "--watch-all"]).unwrap_or(false)
+}
+
+pub fn uninstall() -> std::io::Result<String> {
+    if cfg!(windows) {
+        let _ = run("schtasks", &["/End", "/TN", TASK]);
+        let _ = run("schtasks", &["/Delete", "/TN", TASK, "/F"]);
+        let _ = run("reg", &["delete", RUN_KEY, "/v", "cortexOS", "/f"]);
+        Ok("removed".into())
+    } else if cfg!(target_os = "macos") {
+        let file = home()?.join("Library/LaunchAgents/org.cortexos.background.plist");
+        let _ = run("launchctl", &["unload", "-w", &file.display().to_string()]);
+        let _ = std::fs::remove_file(file);
+        Ok("removed".into())
+    } else {
+        let directory = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).map_or_else(|| home().map(|h| h.join(".config")), Ok)?;
+        let _ = std::fs::remove_file(directory.join("autostart/cortexos-background.desktop"));
+        let _ = run("pkill", &["-f", "--default-record --watch-all"]);
+        Ok("removed".into())
+    }
+}
+
+pub fn installed() -> bool {
+    if cfg!(windows) {
+        run("schtasks", &["/Query", "/TN", TASK]).unwrap_or(false)
+            || run("reg", &["query", RUN_KEY, "/v", "cortexOS"]).unwrap_or(false)
+    } else if cfg!(target_os = "macos") {
+        home().is_ok_and(|h| h.join("Library/LaunchAgents/org.cortexos.background.plist").exists())
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home().ok().map(|h| h.join(".config")))
+            .is_some_and(|d| d.join("autostart/cortexos-background.desktop").exists())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registrations_point_at_this_executable_and_escape_it() {
+        let path = Path::new(r"C:\Users\A & B\AppData\Local\Programs\cortexos\cortexos.exe");
+        let task = windows_task_xml(path, r"PC\A & B");
+        assert_eq!(task.matches(r"<UserId>PC\A &amp; B</UserId>").count(), 2, "trigger and principal are this user's");
+        assert!(task.contains(r"<Command>C:\Users\A &amp; B\AppData\Local\Programs\cortexos\cortexos.exe</Command>"));
+        assert!(task.contains("<RunLevel>LeastPrivilege</RunLevel>") && task.contains("--watch-all"));
+        let desktop = linux_autostart(Path::new("/opt/cortex \"os\"/bin/cortexos"));
+        assert!(desktop.contains(r#"Exec="/opt/cortex \"os\"/bin/cortexos" --default-record --watch-all"#));
+        let plist = macos_agent(Path::new("/Applications/cortexOS.app/Contents/MacOS/cortexos"));
+        assert!(plist.contains("<string>/Applications/cortexOS.app/Contents/MacOS/cortexos</string>"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "registers (then deletes) a real scheduled task for this user"]
+    fn task_scheduler_accepts_the_task_without_elevation() {
+        let user = format!(r"{}\{}", std::env::var("USERDOMAIN").unwrap(), std::env::var("USERNAME").unwrap());
+        let file = std::env::temp_dir().join("cortexos-task-selftest.xml");
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend(windows_task_xml(Path::new(r"C:\Windows\System32\whoami.exe"), &user).encode_utf16().flat_map(u16::to_le_bytes));
+        std::fs::write(&file, bytes).unwrap();
+        let name = r"\cortexos\SelfTest";
+        assert!(run("schtasks", &["/Create", "/TN", name, "/XML", &file.display().to_string(), "/F"]).unwrap());
+        assert!(run("schtasks", &["/Query", "/TN", name]).unwrap());
+        assert!(run("schtasks", &["/Delete", "/TN", name, "/F"]).unwrap());
+        std::fs::remove_file(file).unwrap();
+    }
+}

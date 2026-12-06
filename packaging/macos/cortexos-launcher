@@ -1,12 +1,15 @@
 #!/bin/sh
 set -eu
 macos_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-# First run: connect installed coding agents to cortexOS once (set CORTEXOS_NO_AGENTS=1 to skip;
+# First run, once: connect installed coding agents (CORTEXOS_NO_AGENTS=1 skips it;
 # "cortexos agent uninstall" undoes it).
 marker="$HOME/Library/Preferences/cortexos/agents-connected"
 if [ ! -e "$marker" ] && [ -z "${CORTEXOS_NO_AGENTS:-}" ]; then
   mkdir -p "$(dirname -- "$marker")"
   "$macos_dir/cortexos" agent install >/dev/null 2>&1 || true
+  # Background recording at sign-in, once (CORTEXOS_NO_BACKGROUND=1 skips it; undo with
+  # "cortexos background uninstall").
+  [ -n "${CORTEXOS_NO_BACKGROUND:-}" ] || "$macos_dir/cortexos" background install >/dev/null 2>&1 || true
   : > "$marker"
 fi
 exec "$macos_dir/cortexos-desktop" "$macos_dir/cortexos" "$@"
