@@ -98,11 +98,16 @@ fn quote(value: &str) -> String {
 }
 
 impl Record {
-    fn setting(&self, key: &str) -> SourceResult<Option<String>> {
+    pub(crate) fn setting(&self, key: &str) -> SourceResult<Option<String>> {
         Ok(self.read(|db| db.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0)).optional())?)
     }
 
-    fn set_setting(&self, key: &str, value: &str) -> SourceResult<()> {
+    pub(crate) fn delete_setting(&self, key: &str) -> SourceResult<()> {
+        self.writer.lock().unwrap().execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        Ok(())
+    }
+
+    pub(crate) fn set_setting(&self, key: &str, value: &str) -> SourceResult<()> {
         let writer = self.writer.lock().unwrap();
         writer.execute(
             "INSERT INTO settings(key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

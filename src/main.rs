@@ -193,6 +193,66 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{output}");
             return Ok(());
         }
+        if query.to_str().is_some_and(|q| q.starts_with("--google-")) || query == "--watch-google" {
+            // --google-config CLIENT_ID (secret in CORTEXOS_GOOGLE_CLIENT_SECRET) | --google-consent on|off
+            // | --google-connect | --google-disconnect | --google-sync [MINUTES] | --google-status
+            // | --watch-google [MINUTES]
+            use cortexos::google::Endpoints;
+            let endpoints = Endpoints::default();
+            let values: Vec<String> = arguments.map(|arg| arg.to_string_lossy().into_owned()).collect();
+            let minutes = |default: i64| -> Result<i64, Box<dyn Error>> {
+                Ok(values.first().map(|v| v.parse::<i64>()).transpose()?.unwrap_or(default).clamp(1, 7 * 24 * 60))
+            };
+            let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
+            let output = match (query.to_str().unwrap_or_default(), values.as_slice()) {
+                ("--google-config", [client_id]) => {
+                    let secret = std::env::var("CORTEXOS_GOOGLE_CLIENT_SECRET").map_err(|_| "Set CORTEXOS_GOOGLE_CLIENT_SECRET for this run")?;
+                    record.google_configure(client_id, &secret).map_err(std::io::Error::other)?;
+                    serde_json::json!({"configured": true})
+                }
+                ("--google-consent", [state]) if state == "on" || state == "off" => {
+                    record.set_google_consent(state == "on").map_err(std::io::Error::other)?;
+                    serde_json::json!({"consent": state == "on", "scope": "drive.readonly",
+                        "reads": "the text of Google Docs, Sheets and Slides you had open, and nothing else"})
+                }
+                ("--google-connect", []) => {
+                    record.google_connect(&endpoints, |url| {
+                        eprintln!("Opening Google sign-in. If no browser opens, visit:
+{url}");
+                        open_in_browser(url);
+                    }).map_err(std::io::Error::other)?;
+                    serde_json::json!({"connected": true})
+                }
+                ("--google-disconnect", []) => {
+                    record.google_disconnect(&endpoints).map_err(std::io::Error::other)?;
+                    serde_json::json!({"connected": false})
+                }
+                ("--google-status", []) => serde_json::to_value(record.google_status().map_err(std::io::Error::other)?)?,
+                ("--google-sync", [] | [_]) => {
+                    let since = now() - minutes(60)? * 60;
+                    serde_json::to_value(record.google_sync(&endpoints, since).map_err(std::io::Error::other)?)?
+                }
+                ("--watch-google", [] | [_]) => {
+                    let interval = minutes(5)?;
+                    if !record.google_status().map_err(std::io::Error::other)?.connected {
+                        return Err("Google is not connected. Run --google-consent on, then --google-connect.".into());
+                    }
+                    println!("Watching Google documents every {interval} minutes");
+                    loop {
+                        // Look back two intervals, so a document open across a boundary is caught.
+                        match record.google_sync(&endpoints, now() - 2 * interval * 60) {
+                            Ok(report) if report.fetched > 0 || !report.failed.is_empty() => println!("{}", serde_json::to_string(&report)?),
+                            Ok(_) => {}
+                            Err(error) => eprintln!("Google sync failed: {error}"),
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(interval as u64 * 60));
+                    }
+                }
+                _ => return Err("Expected --google-config CLIENT_ID, --google-consent on|off, --google-connect, --google-disconnect, --google-sync [MINUTES], --google-status or --watch-google [MINUTES]".into()),
+            };
+            println!("{output}");
+            return Ok(());
+        }
         if query == "--import-notifications" {
             // --import-notifications [DATABASE]: Windows toasts (app and title only, T2).
             let database = arguments.next().map(PathBuf::from);
@@ -1088,4 +1148,18 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         Ok(value) => print(value),
         Err(message) => Err(message.into()),
     }
+}
+
+/// Opens a URL in the default browser without a shell parsing it.
+fn open_in_browser(url: &str) {
+    let mut command = if cfg!(windows) {
+        let mut command = std::process::Command::new("rundll32");
+        command.arg("url.dll,FileProtocolHandler");
+        command
+    } else if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let _ = command.arg(url).spawn();
 }
