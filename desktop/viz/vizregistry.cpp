@@ -26,7 +26,7 @@
 
 void registerVizTypes()
 {
-    constexpr auto module = "Corpusbrain";
+    constexpr auto module = "CortexOS";
     qmlRegisterUncreatableType<VizCanvas>(module, 1, 0, "VizCanvas", QStringLiteral("VizCanvas is a base class"));
     qmlRegisterType<BarsViz>(module, 1, 0, "BarsViz");
     qmlRegisterType<RunGridViz>(module, 1, 0, "RunGridViz");

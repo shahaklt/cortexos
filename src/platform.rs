@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn conformance_platform_report_never_requires_elevation() {
-        let report = platform_report(Path::new("/tmp/corpusbrain-conformance.db"));
+        let report = platform_report(Path::new("/tmp/cortexos-conformance.db"));
         assert!(!report.requires_elevation);
         assert!(!report.file_watcher_backend.is_empty());
         assert!(!report.encryption_backend.is_empty());

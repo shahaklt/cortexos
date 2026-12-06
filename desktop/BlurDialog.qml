@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Blur regions: pick a window from its latest screenshot, drag rectangles over what must never be
 // read, and save them for that window title. Future screenshots of matching windows have those

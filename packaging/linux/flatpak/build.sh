@@ -2,8 +2,8 @@
 set -eu
 
 repo=$(CDPATH='' cd -- "$(dirname -- "$0")/../../.." && pwd -P)
-manifest="$repo/packaging/linux/flatpak/org.corpusbrain.Desktop.yml"
-metainfo="$repo/packaging/linux/flatpak/org.corpusbrain.Desktop.metainfo.xml"
+manifest="$repo/packaging/linux/flatpak/org.cortexos.Desktop.yml"
+metainfo="$repo/packaging/linux/flatpak/org.cortexos.Desktop.metainfo.xml"
 
 if [ "${1:-}" = "--validate" ]; then
     test -f "$manifest"
@@ -32,4 +32,4 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
 flatpak-builder --force-clean --repo="$work/repo" "$work/build" "$manifest"
-flatpak build-bundle "$work/repo" "$output" org.corpusbrain.Desktop
+flatpak build-bundle "$work/repo" "$output" org.cortexos.Desktop

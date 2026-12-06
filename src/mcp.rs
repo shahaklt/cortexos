@@ -60,7 +60,7 @@ fn dispatch(record: &Record, session: &mut Session, message: &Value) -> Option<V
             json!({
                 "protocolVersion": VERSION,
                 "capabilities": {"tools": {}},
-                "serverInfo": {"name": "corpusbrain", "version": env!("CARGO_PKG_VERSION")}
+                "serverInfo": {"name": "cortexos", "version": env!("CARGO_PKG_VERSION")}
             })
         }
         "ping" => json!({}),

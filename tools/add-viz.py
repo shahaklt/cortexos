@@ -12,7 +12,7 @@ NEWLINE = chr(10)
 unit, cls = sys.argv[1], sys.argv[2]
 root = pathlib.Path(__file__).resolve().parent.parent / "desktop"
 
-pro = root / "corpusbrain-desktop.pro"
+pro = root / "cortexos-desktop.pro"
 text = pro.read_text().replace(chr(13), "")
 match = re.search(r"VIZ = (.*?)" + NEWLINE + r"for\(", text, re.S)
 raw = match.group(1).replace(BACKSLASH + "n", " ").replace(BACKSLASH, " ")

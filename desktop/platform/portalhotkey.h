@@ -1,5 +1,5 @@
-#ifndef CORPUSBRAIN_PORTALHOTKEY_H
-#define CORPUSBRAIN_PORTALHOTKEY_H
+#ifndef CORTEXOS_PORTALHOTKEY_H
+#define CORTEXOS_PORTALHOTKEY_H
 
 #include <QDBusObjectPath>
 #include <QObject>

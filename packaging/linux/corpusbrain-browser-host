@@ -1,4 +1,0 @@
-#!/bin/sh
-set -eu
-libdir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
-exec "$libdir/../../bin/corpusbrain" --default-record --browser-native-host

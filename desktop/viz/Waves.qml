@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls
-import Corpusbrain
+import CortexOS
 
 // Waves with its controls: scale and smoothing as two 120 px range inputs top right, a
 // full-height 1 px white rule under the pointer and a top-left readout of every value there.

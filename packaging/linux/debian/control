@@ -1,9 +1,9 @@
-Source: corpusbrain
+Source: cortexos
 Section: utils
 Priority: optional
-Maintainer: corpusbrain contributors <shahaklt@users.noreply.github.com>
+Maintainer: cortexos contributors <shahaklt@users.noreply.github.com>
 
-Package: corpusbrain
+Package: cortexos
 Section: utils
 Priority: optional
 Description: Local-first desktop record and activity explorer

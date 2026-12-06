@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Numbers: counts, words, growth, source and project breakdown, sparklines. Deterministic, no
 // model calls. `report` is the backend's --numbers output for the global period.

@@ -136,7 +136,7 @@ impl Record {
     }
 
     pub fn hosted_send(&self, request: Value, approval: &str) -> SourceResult<Value> {
-        if std::env::var("CORPUSBRAIN_HOSTED_ENABLED").as_deref() != Ok("1") {
+        if std::env::var("CORTEXOS_HOSTED_ENABLED").as_deref() != Ok("1") {
             return Err("Hosted routing is disabled".into());
         }
         let prepared = self.hosted_prepare(serde_json::from_value(request)?)?;
@@ -145,7 +145,7 @@ impl Record {
                 "Hosted preview changed. Review the exact payload before authorizing it.".into(),
             );
         }
-        let key = std::env::var("CORPUSBRAIN_HOSTED_API_KEY")
+        let key = std::env::var("CORTEXOS_HOSTED_API_KEY")
             .map_err(|_| "No hosted API key configured")?;
         if key.is_empty()
             || key.len() > 1024
@@ -181,7 +181,7 @@ impl Record {
                 "-",
             ])
             .arg(ENDPOINT)
-            .env_remove("CORPUSBRAIN_HOSTED_API_KEY")
+            .env_remove("CORTEXOS_HOSTED_API_KEY")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

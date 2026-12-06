@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Palette chooser: the wheel, the palette names (hover previews live across the app, leaving
 // reverts, click applies) and the one-line legend.

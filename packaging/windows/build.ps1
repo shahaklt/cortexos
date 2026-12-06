@@ -17,11 +17,11 @@ New-Item -ItemType Directory -Force -Path $stage,
     (Join-Path $stage "hooks"),
     (Join-Path $stage "doc") | Out-Null
 
-Copy-Item -Force $BackendBinary (Join-Path $stage "corpusbrain.exe")
-Copy-Item -Force $DesktopBinary (Join-Path $stage "corpusbrain-desktop.exe")
-Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-maintenance.ps1") (Join-Path $stage "corpusbrain-maintenance.ps1")
-Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-maintenance-task.xml") (Join-Path $stage "corpusbrain-maintenance-task.xml")
-Copy-Item -Force (Join-Path $repo "packaging\windows\corpusbrain-capture-task.xml") (Join-Path $stage "corpusbrain-capture-task.xml")
+Copy-Item -Force $BackendBinary (Join-Path $stage "cortexos.exe")
+Copy-Item -Force $DesktopBinary (Join-Path $stage "cortexos-desktop.exe")
+Copy-Item -Force (Join-Path $repo "packaging\windows\cortexos-maintenance.ps1") (Join-Path $stage "cortexos-maintenance.ps1")
+Copy-Item -Force (Join-Path $repo "packaging\windows\cortexos-maintenance-task.xml") (Join-Path $stage "cortexos-maintenance-task.xml")
+Copy-Item -Force (Join-Path $repo "packaging\windows\cortexos-capture-task.xml") (Join-Path $stage "cortexos-capture-task.xml")
 Copy-Item -Force (Join-Path $repo "browser-extension\*") (Join-Path $stage "browser-extension\")
 Copy-Item -Force (Join-Path $repo "hooks\*") (Join-Path $stage "hooks\")
 # Palettes ship beside the executable so they can be edited and hot-reloaded.
@@ -37,19 +37,19 @@ if (-not $SkipDeployQt) {
     if (-not $windeployqt) {
         throw "windeployqt6.exe not found on PATH. Install Qt 6 (Quick + WebEngine) or pass -SkipDeployQt."
     }
-    & $windeployqt.Source --release --qmldir (Join-Path $repo "desktop") (Join-Path $stage "corpusbrain-desktop.exe")
+    & $windeployqt.Source --release --qmldir (Join-Path $repo "desktop") (Join-Path $stage "cortexos-desktop.exe")
 }
 
 $versionLine = Select-String -Path (Join-Path $repo "Cargo.toml") -Pattern '^version = "([^"]+)"' | Select-Object -First 1
 $version = $versionLine.Matches[0].Groups[1].Value
-$zipPath = Join-Path $outAbs "corpusbrain-$version-windows-x64.zip"
+$zipPath = Join-Path $outAbs "cortexos-$version-windows-x64.zip"
 if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zipPath
 
 if (-not $SkipInstaller) {
     $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
     if ($iscc) {
-        & $iscc.Source "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=$outAbs" (Join-Path $repo "packaging\windows\corpusbrain.iss")
+        & $iscc.Source "/DAppVersion=$version" "/DStageDir=$stage" "/DOutputDir=$outAbs" (Join-Path $repo "packaging\windows\cortexos.iss")
     } else {
         Write-Warning "ISCC.exe (Inno Setup) not found; created portable archive at $zipPath only."
     }

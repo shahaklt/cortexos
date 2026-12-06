@@ -105,9 +105,9 @@ public:
     }
 
     QString vaultPath() const { return vaultRoot; }
-    bool startWalkthrough() const { return isDemo() && qEnvironmentVariableIntValue("CORPUSBRAIN_WALKTHROUGH") == 1; }
+    bool startWalkthrough() const { return isDemo() && qEnvironmentVariableIntValue("CORTEXOS_WALKTHROUGH") == 1; }
 
-    bool isDemo() const { return qEnvironmentVariableIntValue("CORPUSBRAIN_DEMO_WINDOW") == 1; }
+    bool isDemo() const { return qEnvironmentVariableIntValue("CORTEXOS_DEMO_WINDOW") == 1; }
 
     Q_INVOKABLE void openDemo(bool walkthrough = false) {
         if (isDemo() || demoWindow.state() != QProcess::NotRunning || demoSeed.state() != QProcess::NotRunning)
@@ -119,11 +119,11 @@ public:
         const auto demoDb = demoDirectory.filePath(QStringLiteral("demo.db"));
         const auto launch = [this, demoDb, walkthrough] {
             auto environment = QProcessEnvironment::systemEnvironment();
-            environment.insert(QStringLiteral("CORPUSBRAIN_DEMO_WINDOW"), QStringLiteral("1"));
+            environment.insert(QStringLiteral("CORTEXOS_DEMO_WINDOW"), QStringLiteral("1"));
             environment.insert(QStringLiteral("XDG_CONFIG_HOME"), demoDirectory.path());
-            environment.insert(QStringLiteral("CORPUSBRAIN_WALKTHROUGH"), walkthrough ? QStringLiteral("1") : QStringLiteral("0"));
-            environment.remove(QStringLiteral("CORPUSBRAIN_HOSTED_ENABLED"));
-            environment.remove(QStringLiteral("CORPUSBRAIN_HOSTED_API_KEY"));
+            environment.insert(QStringLiteral("CORTEXOS_WALKTHROUGH"), walkthrough ? QStringLiteral("1") : QStringLiteral("0"));
+            environment.remove(QStringLiteral("CORTEXOS_HOSTED_ENABLED"));
+            environment.remove(QStringLiteral("CORTEXOS_HOSTED_API_KEY"));
             demoWindow.setProcessEnvironment(environment);
             demoWindow.start(QCoreApplication::applicationFilePath(), {executable, demoDb});
         };
@@ -149,8 +149,8 @@ public:
     }
 
     bool hostedEnabled() const {
-        return qgetenv("CORPUSBRAIN_HOSTED_ENABLED") == "1"
-            && !qEnvironmentVariableIsEmpty("CORPUSBRAIN_HOSTED_API_KEY");
+        return qgetenv("CORTEXOS_HOSTED_ENABLED") == "1"
+            && !qEnvironmentVariableIsEmpty("CORTEXOS_HOSTED_API_KEY");
     }
     QString vaultStatus() const { return vaultMessage; }
     bool globalDailyShortcut() const { return dailyShortcutRegistered; }
@@ -967,9 +967,19 @@ int main(int argc, char *argv[])
     if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE"))
         QQuickStyle::setStyle(QStringLiteral("Fusion"));
     QGuiApplication app(argc, argv);
-    app.setDesktopFileName("corpusbrain");
-    app.setOrganizationName("corpusbrain");
-    app.setApplicationName("corpusbrain");
+    app.setDesktopFileName("cortexos");
+    app.setOrganizationName("cortexos");
+    app.setApplicationName("cortexos");
+    {
+        // Settings saved before the rename (as corpusbrain) carry over once.
+        QSettings current;
+        QSettings previous(QStringLiteral("corpusbrain"), QStringLiteral("corpusbrain"));
+        if (current.allKeys().isEmpty() && !previous.allKeys().isEmpty()) {
+            for (const auto &key : previous.allKeys())
+                current.setValue(key, previous.value(key));
+            current.sync();
+        }
+    }
     {
         QFont uiFont(QStringLiteral("Ubuntu"), 10);
         uiFont.setStyleHint(QFont::SansSerif);
@@ -994,7 +1004,7 @@ int main(int argc, char *argv[])
     }
     const auto args = app.arguments();
     if (args.size() < 2 || args.size() > 4) {
-        qCritical("Usage: corpusbrain-desktop <record executable> [database [atlas.json]]");
+        qCritical("Usage: cortexos-desktop <record executable> [database [atlas.json]]");
         return 2;
     }
 
@@ -1021,20 +1031,20 @@ int main(int argc, char *argv[])
     }
 
     RecordBackend backend(args.at(1), database);
-    qmlRegisterType<AtlasView>("Corpusbrain", 1, 0, "AtlasView");
+    qmlRegisterType<AtlasView>("CortexOS", 1, 0, "AtlasView");
     registerVizTypes();
     QQmlApplicationEngine engine;
-    engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/corpusbrain.json")));
+    engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/cortexos.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
-    engine.rootContext()->setContextProperty("galleryPage", qEnvironmentVariable("CORPUSBRAIN_VIZ_PAGE"));
-    engine.rootContext()->setContextProperty("startupView", qEnvironmentVariable("CORPUSBRAIN_OPEN_VIEW"));
-    // Developer: open on one form (CORPUSBRAIN_FORM=wheel), or play the scripted tour that walks
-    // through every form, answer, palette and page (CORPUSBRAIN_TOUR=1), for screenshots and video.
-    engine.rootContext()->setContextProperty("devForm", qEnvironmentVariable("CORPUSBRAIN_FORM"));
-    // CORPUSBRAIN_TOUR=2 plays the tour without captions, for music edits.
-    engine.rootContext()->setContextProperty("devTour", qEnvironmentVariableIntValue("CORPUSBRAIN_TOUR") >= 1);
-    engine.rootContext()->setContextProperty("devTourCaptions", qEnvironmentVariableIntValue("CORPUSBRAIN_TOUR") == 1);
-    engine.load(QUrl(qEnvironmentVariableIntValue("CORPUSBRAIN_VIZ_GALLERY") == 1
+    engine.rootContext()->setContextProperty("galleryPage", qEnvironmentVariable("CORTEXOS_VIZ_PAGE"));
+    engine.rootContext()->setContextProperty("startupView", qEnvironmentVariable("CORTEXOS_OPEN_VIEW"));
+    // Developer: open on one form (CORTEXOS_FORM=wheel), or play the scripted tour that walks
+    // through every form, answer, palette and page (CORTEXOS_TOUR=1), for screenshots and video.
+    engine.rootContext()->setContextProperty("devForm", qEnvironmentVariable("CORTEXOS_FORM"));
+    // CORTEXOS_TOUR=2 plays the tour without captions, for music edits.
+    engine.rootContext()->setContextProperty("devTour", qEnvironmentVariableIntValue("CORTEXOS_TOUR") >= 1);
+    engine.rootContext()->setContextProperty("devTourCaptions", qEnvironmentVariableIntValue("CORTEXOS_TOUR") == 1);
+    engine.load(QUrl(qEnvironmentVariableIntValue("CORTEXOS_VIZ_GALLERY") == 1
                          ? QStringLiteral("qrc:/viz/VizGallery.qml")
                          : QStringLiteral("qrc:/DayRibbon.qml")));
     if (engine.rootObjects().isEmpty())
@@ -1043,7 +1053,7 @@ int main(int argc, char *argv[])
     QTimer benchOrbit;
     QTimer benchReport;
     int benchFrames = 0;
-    if (qEnvironmentVariableIntValue("CORPUSBRAIN_BENCH") == 1) {
+    if (qEnvironmentVariableIntValue("CORTEXOS_BENCH") == 1) {
         if (auto *root = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst())) {
             QObject::connect(root, &QQuickWindow::frameSwapped, &app, [&benchFrames] { ++benchFrames; });
             QObject::connect(&benchOrbit, &QTimer::timeout, &app, [root] {
@@ -1057,7 +1067,7 @@ int main(int argc, char *argv[])
             benchOrbit.start(8);
             benchReport.start(1000);
             // Measure with a filter applied: one folder selected dims the rest of the record.
-            if (qEnvironmentVariableIntValue("CORPUSBRAIN_BENCH_FILTER") == 1)
+            if (qEnvironmentVariableIntValue("CORTEXOS_BENCH_FILTER") == 1)
                 VizState::instance()->select(QStringLiteral("folder:1"), false);
         }
     }

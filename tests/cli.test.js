@@ -9,21 +9,21 @@ beforeAll(() => {
 }, 120_000);
 
 let directory;
-beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'corpusbrain-cli-')); });
+beforeEach(() => { directory = mkdtempSync(join(tmpdir(), 'cortexos-cli-')); });
 afterEach(() => { rmSync(directory, { recursive: true, force: true }); });
 
 test('opens and searches a new record through the executable', () => {
   const database = join(directory, 'record.db');
-  const run = (...args) => execFileSync('./target/debug/corpusbrain', args, { encoding: 'utf8' });
+  const run = (...args) => execFileSync('./target/debug/cortexos', args, { encoding: 'utf8' });
   expect(run(database)).toBe('Record ready\n');
   expect(run(database, 'missing')).toBe('');
 });
 
 test.runIf(process.platform === 'linux')('protects the managed record directory and rejects known sync paths', () => {
-  const env = { ...process.env, XDG_DATA_HOME: directory, PATH: directory, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '0' };
-  const executable = './target/debug/corpusbrain';
+  const env = { ...process.env, XDG_DATA_HOME: directory, PATH: directory, CORTEXOS_ALLOW_SYNCED_RECORD: '0' };
+  const executable = './target/debug/cortexos';
   const run = (...args) => execFileSync(executable, args, { encoding: 'utf8', env });
-  const managed = join(directory, 'corpusbrain');
+  const managed = join(directory, 'cortexos');
   const database = join(managed, 'record.db');
   expect(JSON.parse(run('--record-path'))).toBe(database);
   expect(statSync(managed).mode & 0o777).toBe(0o700);
@@ -42,7 +42,7 @@ test.runIf(process.platform === 'linux')('protects the managed record directory 
   expect(rejected.stderr).toContain('cloud-synced');
   expect(existsSync(join(synced, 'example.db'))).toBe(false);
   expect(execFileSync(executable, [join(alias, 'example.db')], {
-    encoding: 'utf8', env: { ...env, CORPUSBRAIN_ALLOW_SYNCED_RECORD: '1' },
+    encoding: 'utf8', env: { ...env, CORTEXOS_ALLOW_SYNCED_RECORD: '1' },
   })).toBe('Record ready\n');
 });
 
@@ -58,10 +58,10 @@ case "$2" in
 esac
 `, { mode: 0o700 });
   const env = { ...process.env, XDG_DATA_HOME: directory, PATH: `${bin}:${process.env.PATH}`, BALOO_LOG: log };
-  const run = (...args) => execFileSync('./target/debug/corpusbrain', args, { encoding: 'utf8', env });
+  const run = (...args) => execFileSync('./target/debug/cortexos', args, { encoding: 'utf8', env });
   const database = JSON.parse(run('--record-path'));
   run('--record-path');
-  expect(readFileSync(log, 'utf8')).toBe(`    ${join(directory, 'corpusbrain')}/\n`);
+  expect(readFileSync(log, 'utf8')).toBe(`    ${join(directory, 'cortexos')}/\n`);
   expect(JSON.parse(run(database, '--record-encryption'))).toMatchObject({
     gnome_marker: true, baloo_excluded: true,
   });
@@ -73,7 +73,7 @@ test.runIf(process.platform === 'linux')('imports repeated shell commands and de
   const database = join(directory, 'record.db');
   const history = join(directory, 'bash_history');
   writeFileSync(history, '#1700000000\ncargo test\n#1700000010\ncargo test\n');
-  const run = (...args) => execFileSync('./target/debug/corpusbrain', [database, ...args], { encoding: 'utf8' });
+  const run = (...args) => execFileSync('./target/debug/cortexos', [database, ...args], { encoding: 'utf8' });
   expect(run('--import-shell-history', 'bash', history)).toBe('Imported 2 shell commands\n');
   expect(run('--import-shell-history', 'bash', history)).toBe('Imported 0 shell commands\n');
   expect(run('cargo').trim().split('\n')).toEqual(['1', '2']);
@@ -90,7 +90,7 @@ test.runIf(process.platform === 'linux')('backfills Git commits across refs with
   git('commit', '--allow-empty', '-m', 'tide logger');
   git('switch', 'main');
 
-  const run = (...args) => execFileSync('./target/debug/corpusbrain', [database, ...args], { encoding: 'utf8' });
+  const run = (...args) => execFileSync('./target/debug/cortexos', [database, ...args], { encoding: 'utf8' });
   expect(run('--import-git', directory)).toBe('Imported 2 Git commits\n');
   git('switch', 'experiment');
   expect(run('--import-git', directory)).toBe('Imported 0 Git commits\n');
@@ -104,7 +104,7 @@ test.runIf(process.platform === 'linux')('runs Bash in a PTY and captures the se
   const shell = join(directory, 'fixture-shell');
   writeFileSync(rc, 'source "$FIXTURE_HOOK"\nHISTFILE=/dev/null\nPS1="fixture> "\n');
   writeFileSync(shell, '#!/bin/sh\nexec bash --noprofile --rcfile "$FIXTURE_RC" "$@"\n', { mode: 0o700 });
-  const binary = join(process.cwd(), 'target/debug/corpusbrain');
+  const binary = join(process.cwd(), 'target/debug/cortexos');
   const output = execFileSync(binary, ['shell', database], {
     input: 'printf "ptymarker\\n"\nexit\n',
     encoding: 'utf8',
@@ -114,7 +114,7 @@ test.runIf(process.platform === 'linux')('runs Bash in a PTY and captures the se
       SHELL: shell,
       FIXTURE_RC: rc,
       FIXTURE_HOOK: join(process.cwd(), 'hooks/bash.sh'),
-      CORPUSBRAIN_BIN: binary,
+      CORTEXOS_BIN: binary,
     },
   });
   expect(output).toMatch(/\r?\nptymarker\r?\n/);
@@ -123,17 +123,17 @@ test.runIf(process.platform === 'linux')('runs Bash in a PTY and captures the se
 });
 
 const shells = [
-  ['zsh', process.env.CORPUSBRAIN_TEST_ZSH ?? 'zsh', ['-dfi'], 'hooks/zsh.zsh'],
-  ['fish', process.env.CORPUSBRAIN_TEST_FISH ?? 'fish', ['--no-config', '-i'], 'hooks/fish.fish'],
+  ['zsh', process.env.CORTEXOS_TEST_ZSH ?? 'zsh', ['-dfi'], 'hooks/zsh.zsh'],
+  ['fish', process.env.CORTEXOS_TEST_FISH ?? 'fish', ['--no-config', '-i'], 'hooks/fish.fish'],
 ];
 
 for (const [name, executable, args, hook] of shells) {
   const available = process.platform === 'linux' && spawnSync(executable, ['--version']).status === 0;
   test.runIf(available)(`captures an interactive ${name} command`, async () => {
     const database = join(directory, 'record.db');
-    const binary = join(process.cwd(), 'target/debug/corpusbrain');
-    const extra = name === 'zsh' && process.env.CORPUSBRAIN_TEST_ZSH_MODULES
-      ? 'module_path=("$CORPUSBRAIN_TEST_ZSH_MODULES" $module_path)\n'
+    const binary = join(process.cwd(), 'target/debug/cortexos');
+    const extra = name === 'zsh' && process.env.CORTEXOS_TEST_ZSH_MODULES
+      ? 'module_path=("$CORTEXOS_TEST_ZSH_MODULES" $module_path)\n'
       : '';
     const launcher = join(directory, 'launch-shell');
     writeFileSync(launcher, `#!/bin/sh\nexec "$FIXTURE_EXECUTABLE" ${args.join(' ')}\n`, { mode: 0o700 });
@@ -149,8 +149,8 @@ for (const [name, executable, args, hook] of shells) {
         FIXTURE_LAUNCHER: launcher,
         FIXTURE_EXECUTABLE: executable,
         FIXTURE_HOOK: join(process.cwd(), hook),
-        CORPUSBRAIN_DB: database,
-        CORPUSBRAIN_BIN: binary,
+        CORTEXOS_DB: database,
+        CORTEXOS_BIN: binary,
       },
     });
     let output = '';
@@ -174,9 +174,9 @@ for (const [name, executable, args, hook] of shells) {
 
 test.runIf(process.platform === 'linux')('Git post-commit hook records a new commit', () => {
   const database = join(directory, 'record.db');
-  const binary = join(process.cwd(), 'target/debug/corpusbrain');
+  const binary = join(process.cwd(), 'target/debug/cortexos');
   const git = (...args) => execFileSync('git', ['-C', directory, ...args], {
-    env: { ...process.env, CORPUSBRAIN_DB: database, CORPUSBRAIN_BIN: binary },
+    env: { ...process.env, CORTEXOS_DB: database, CORTEXOS_BIN: binary },
     encoding: 'utf8',
   });
   git('init', '-b', 'main');
@@ -190,7 +190,7 @@ test.runIf(process.platform === 'linux')('Git post-commit hook records a new com
 
 test('renders an empty local day ribbon as hourly bins', () => {
   const database = join(directory, 'record.db');
-  const output = execFileSync('./target/debug/corpusbrain',
+  const output = execFileSync('./target/debug/cortexos',
     [database, '--day-ribbon', '0', '82800'], { encoding: 'utf8' });
   const hours = JSON.parse(output);
   expect(hours).toHaveLength(23);
@@ -199,7 +199,7 @@ test('renders an empty local day ribbon as hourly bins', () => {
 
 test('daily maintenance reports digest IDs and expiry counts', () => {
   const database = join(directory, 'record.db');
-  const output = execFileSync('./target/debug/corpusbrain',
+  const output = execFileSync('./target/debug/cortexos',
     [database, '--daily-maintenance', '0', '86400', '100800'], { encoding: 'utf8' });
   expect(JSON.parse(output)).toEqual({
     digest_ids: [],
@@ -209,7 +209,7 @@ test('daily maintenance reports digest IDs and expiry counts', () => {
 
 test('pause status reports retained sources and changes only the selected source', () => {
   const database = join(directory, 'record.db');
-  const run = (...args) => JSON.parse(execFileSync('./target/debug/corpusbrain',
+  const run = (...args) => JSON.parse(execFileSync('./target/debug/cortexos',
     [database, ...args], { encoding: 'utf8' }));
   const paused = run('--capture-pause', 'shell-live');
   expect(paused.paused).toBe(false);
@@ -222,7 +222,7 @@ test('pause status reports retained sources and changes only the selected source
 
 test.runIf(process.platform === 'linux')('shell capture indexes the command but keeps a fixture secret out of the record', () => {
   const database = join(directory, 'record.db');
-  const binary = './target/debug/corpusbrain';
+  const binary = './target/debug/cortexos';
   const fixtureSecret = 'generatedcredentialfixture';
   execFileSync(binary, [database, '--capture-shell', '0', directory, '1700000000', '1700000001'], {
     input: `API_KEY=${fixtureSecret} printf marker\n`,

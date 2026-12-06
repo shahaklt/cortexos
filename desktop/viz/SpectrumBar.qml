@@ -1,5 +1,5 @@
 import QtQuick
-import Corpusbrain
+import CortexOS
 
 // The spectrum, red to magenta. Only for the wordmark bar, active-figure underrules and job
 // progress fills; `fill` clips it for progress.

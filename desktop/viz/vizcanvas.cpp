@@ -657,7 +657,7 @@ void VizCanvas::exportPng(const QUrl &file, const QVariant &grabbed)
     font.setLetterSpacing(QFont::PercentageSpacing, 108);
     painter.setFont(font);
     painter.setPen(QColor(255, 255, 255, 140));
-    const auto text = QStringLiteral("CORPUSBRAIN  ·  ") + VizState::instance()->filterSummary();
+    const auto text = QStringLiteral("CORTEXOS  ·  ") + VizState::instance()->filterSummary();
     painter.drawText(QRectF(12 * scale, image.height(), out.width() - 24 * scale, footer),
                      Qt::AlignVCenter | Qt::AlignLeft, text);
     painter.end();

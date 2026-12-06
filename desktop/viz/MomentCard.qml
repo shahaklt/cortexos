@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // A five-minute T3 rollup, read-only: focus, window titles, clipboard, screenshots, idle time and
 // the shell commands run in the window. `moment` is the backend's --moment-at output. Promote

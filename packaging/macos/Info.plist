@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>corpusbrain</string>
+    <string>cortexOS</string>
     <key>CFBundleExecutable</key>
-    <string>corpusbrain-launcher</string>
+    <string>cortexos-launcher</string>
     <key>CFBundleIdentifier</key>
-    <string>org.corpusbrain.Desktop</string>
+    <string>org.cortexos.Desktop</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>corpusbrain</string>
+    <string>cortexOS</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -27,8 +27,8 @@
     <key>NSRequiresAquaSystemAppearance</key>
     <false/>
     <key>NSAppleEventsUsageDescription</key>
-    <string>corpusbrain uses Apple Events only when opted-in active window metadata capture is enabled.</string>
+    <string>cortexos uses Apple Events only when opted-in active window metadata capture is enabled.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>corpusbrain captures local screenshots only when ambient screenshot capture is explicitly enabled.</string>
+    <string>cortexos captures local screenshots only when ambient screenshot capture is explicitly enabled.</string>
 </dict>
 </plist>

@@ -4,7 +4,7 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Dialogs as FileDialogs
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 ApplicationWindow {
     id: window
@@ -308,7 +308,7 @@ ApplicationWindow {
             recordBackend.checkRecordEncryption()
         if (recordBackend.startWalkthrough)
             walkthrough.start()
-        // Developer aid for screenshots: CORPUSBRAIN_OPEN_VIEW opens one view after load.
+        // Developer aid for screenshots: CORTEXOS_OPEN_VIEW opens one view after load.
         if (typeof startupView !== "undefined" && startupView.length && !startupView.startsWith("entry:"))
             startupTimer.start()
     }

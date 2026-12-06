@@ -254,7 +254,7 @@ pub fn parse_ots_file(bytes: &[u8]) -> SourceResult<([u8; 32], Timestamp)> {
 }
 
 fn calendars() -> Vec<String> {
-    match std::env::var("CORPUSBRAIN_OTS_CALENDARS") {
+    match std::env::var("CORTEXOS_OTS_CALENDARS") {
         Ok(list) if !list.trim().is_empty() => list.split(',').map(|url| url.trim().trim_end_matches('/').to_owned()).collect(),
         _ => DEFAULT_CALENDARS.iter().map(|url| (*url).to_owned()).collect(),
     }
@@ -272,7 +272,7 @@ fn read_limited(response: ureq::Response) -> SourceResult<Vec<u8>> {
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(20))
-        .user_agent("corpusbrain-ots")
+        .user_agent("cortexos-ots")
         .build()
 }
 
@@ -310,7 +310,7 @@ impl Record {
     pub fn checkpoint_digest(&self) -> SourceResult<[u8; 32]> {
         Ok(self.read(|db| {
             let mut hash = Sha256::new();
-            hash.update(b"corpusbrain checkpoint v1\0");
+            hash.update(b"cortexos checkpoint v1\0");
             let mut entries = db.prepare("SELECT id, content_hash, tombstoned FROM entries ORDER BY id")?;
             let mut rows = entries.query([])?;
             while let Some(row) = rows.next()? {
@@ -516,7 +516,7 @@ mod tests {
             }
         });
         // SAFETY (test only): this test owns the variable for its duration.
-        unsafe { std::env::set_var("CORPUSBRAIN_OTS_CALENDARS", &address) };
+        unsafe { std::env::set_var("CORTEXOS_OTS_CALENDARS", &address) };
         let directory = tempfile::tempdir().unwrap();
         let record = Record::open(&directory.path().join("record.db")).unwrap();
         assert!(record.ots_stamp().is_err(), "no consent, nothing sent");
@@ -528,6 +528,6 @@ mod tests {
         assert_eq!(upgraded.bitcoin, vec![840_123]);
         let (digest, _) = parse_ots_file(&record.ots_proof(stamped.id).unwrap()).unwrap();
         assert_eq!(digest, record.checkpoint_digest().unwrap());
-        unsafe { std::env::remove_var("CORPUSBRAIN_OTS_CALENDARS") };
+        unsafe { std::env::remove_var("CORTEXOS_OTS_CALENDARS") };
     }
 }

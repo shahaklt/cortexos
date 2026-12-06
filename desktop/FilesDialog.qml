@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Files: imported documents with previews and provenance (origin, hash, versions, editor, links).
 // Import brings text documents in as T1 entries; changed files become new versions, binaries and

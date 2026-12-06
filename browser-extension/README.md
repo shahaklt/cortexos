@@ -1,15 +1,15 @@
-# corpusbrain browser capture
+# cortexOS browser capture
 
 Load this folder as an unpacked extension in Chromium-family browsers. For Firefox, stage a copy with `manifest.firefox.json` renamed to `manifest.json`, then load it through `about:debugging`. The extension starts paused each browser session. Click its toolbar icon to start or stop capture. The badge shows ON while capture is enabled and ! when the native host reports an error.
 
-Register a native messaging host named `org.corpusbrain.capture` with your browser. Its executable can be a local script along these lines:
+Register a native messaging host named `org.cortexos.capture` with your browser. Its executable can be a local script along these lines:
 
 ```sh
 #!/bin/sh
-exec /absolute/path/to/corpusbrain /absolute/path/to/record.db --browser-native-host
+exec /absolute/path/to/cortexos /absolute/path/to/record.db --browser-native-host
 ```
 
-The host manifest requires the name above, a description, the absolute path to the executable script, and `"type": "stdio"`. In Chromium, set `allowed_origins` to an array containing `chrome-extension://YOUR_EXTENSION_ID/`. In Firefox, set `allowed_extensions` to `["capture@corpusbrain.local"]`. Place the manifest in the browser's native messaging host directory as `org.corpusbrain.capture.json`.
+The host manifest requires the name above, a description, the absolute path to the executable script, and `"type": "stdio"`. In Chromium, set `allowed_origins` to an array containing `chrome-extension://YOUR_EXTENSION_ID/`. In Firefox, set `allowed_extensions` to `["capture@cortexos.local"]`. Place the manifest in the browser's native messaging host directory as `org.cortexos.capture.json`.
 
 Dwell ends when you switch tabs, navigate, lose browser focus, or turn capture off. Closing the whole browser abruptly can leave the final visit unsent. The extension communicates with the local host via stdio.
 

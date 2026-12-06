@@ -17,7 +17,7 @@ const auto daily = QStringLiteral("daily-note");
 
 QString token()
 {
-    return QStringLiteral("corpusbrain_") + QUuid::createUuid().toString(QUuid::Id128);
+    return QStringLiteral("cortexos_") + QUuid::createUuid().toString(QUuid::Id128);
 }
 
 void closeObject(const QString &path, const QString &interface)

@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
     <key>Label</key>
-    <string>org.corpusbrain.maintenance</string>
+    <string>org.cortexos.maintenance</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Applications/corpusbrain.app/Contents/MacOS/corpusbrain-maintenance</string>
+        <string>/Applications/cortexos.app/Contents/MacOS/cortexos-maintenance</string>
     </array>
     <key>StartCalendarInterval</key>
     <dict>
@@ -16,8 +16,8 @@
         <integer>0</integer>
     </dict>
     <key>StandardOutPath</key>
-    <string>/tmp/corpusbrain-maintenance.out.log</string>
+    <string>/tmp/cortexos-maintenance.out.log</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/corpusbrain-maintenance.err.log</string>
+    <string>/tmp/cortexos-maintenance.err.log</string>
 </dict>
 </plist>

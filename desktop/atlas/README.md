@@ -12,7 +12,7 @@ environment with `blender-asset-tracer==1.23`, run:
 
 ```sh
 python desktop/atlas/export_sdna.py /path/to/Startup.blend /path/to/atlas.json
-desktop/build/corpusbrain-desktop --check-atlas /path/to/atlas.json
+desktop/build/cortexos-desktop --check-atlas /path/to/atlas.json
 ```
 
 This reader targets the pinned Blender 3.05 file. It extracts stored mesh
@@ -20,7 +20,7 @@ layers without evaluating modifiers or scripts. It reports unsupported blocks
 and rejects shapes with invalid indices. The desktop checker validates the
 result's structure. Inspect the visible atlas before shipping it.
 
-The bundle in `corpusbrain.json` is the export from the pinned archive using
+The bundle in `cortexos.json` is the export from the pinned archive using
 `export_sdna.py` and the documented parser version. Its upstream credits are
 retained in `Z-Anatomy-LICENSE.txt`. The Qt desktop loads this bundled copy by
 default and accepts a local atlas path as an override.

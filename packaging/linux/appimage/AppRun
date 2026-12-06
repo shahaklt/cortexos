@@ -29,17 +29,17 @@ fi
 case "${1:-}" in
     --backend)
         shift
-        exec "$HERE/usr/bin/corpusbrain" "$@"
+        exec "$HERE/usr/bin/cortexos" "$@"
         ;;
     --maintenance)
         shift
-        exec "$HERE/usr/lib/corpusbrain/corpusbrain-maintenance" "$@"
+        exec "$HERE/usr/lib/cortexos/cortexos-maintenance" "$@"
         ;;
     --browser-host)
         shift
-        exec "$HERE/usr/lib/corpusbrain/corpusbrain-browser-host" "$@"
+        exec "$HERE/usr/lib/cortexos/cortexos-browser-host" "$@"
         ;;
     *)
-        exec "$HERE/usr/bin/corpusbrain-desktop" "$@"
+        exec "$HERE/usr/bin/cortexos-desktop" "$@"
         ;;
 esac

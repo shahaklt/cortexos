@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Navigator: the cluster minimap with its viewport, group jump, and the orphans tray listing
 // unattributed items (no folder and no project) so they are never lost off-screen.

@@ -1,7 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
-import Corpusbrain
+import CortexOS
 
 // Numbers for the global period: counts, words, growth, source and project breakdown and
 // sparklines. Deterministic; no model calls.

@@ -30,9 +30,9 @@ fi
 
 "$repo/packaging/linux/stage.sh" "$appdir" "$backend" "$desktop"
 install -Dm755 "$repo/packaging/linux/appimage/AppRun" "$appdir/AppRun"
-install -Dm644 "$repo/packaging/linux/corpusbrain.desktop" "$appdir/corpusbrain.desktop"
-install -Dm644 "$repo/packaging/linux/corpusbrain.svg" "$appdir/corpusbrain.svg"
-ln -sf corpusbrain.svg "$appdir/.DirIcon"
+install -Dm644 "$repo/packaging/linux/cortexos.desktop" "$appdir/cortexos.desktop"
+install -Dm644 "$repo/packaging/linux/cortexos.svg" "$appdir/cortexos.svg"
+ln -sf cortexos.svg "$appdir/.DirIcon"
 
 # Bundle Qt WebEngine resources and process when qmake6 is present and BUNDLE_QT_WEBENGINE=1.
 if [ "${BUNDLE_QT_WEBENGINE:-0}" = "1" ] && command -v qmake6 >/dev/null 2>&1; then
@@ -56,9 +56,9 @@ fi
 if [ "${RUN_LINUXDEPLOY:-0}" = "1" ]; then
     linuxdeploy_bin=${LINUXDEPLOY:-linuxdeploy}
     "$linuxdeploy_bin" --appdir "$appdir" \
-        --executable "$appdir/usr/lib/corpusbrain/corpusbrain-desktop" \
-        --desktop-file "$appdir/corpusbrain.desktop" \
-        --icon-file "$appdir/corpusbrain.svg" \
+        --executable "$appdir/usr/lib/cortexos/cortexos-desktop" \
+        --desktop-file "$appdir/cortexos.desktop" \
+        --icon-file "$appdir/cortexos.svg" \
         --plugin qt
 fi
 

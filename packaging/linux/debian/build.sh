@@ -18,7 +18,7 @@ cp "$repo/packaging/linux/debian/control" "$work/debian/control"
 # Resolve ELF dependencies against the Debian packages on the build host.
 dependencies=$(
     cd "$work"
-    dpkg-shlibdeps -O -e package/usr/bin/corpusbrain -e package/usr/lib/corpusbrain/corpusbrain-desktop
+    dpkg-shlibdeps -O -e package/usr/bin/cortexos -e package/usr/lib/cortexos/cortexos-desktop
 )
 case "$dependencies" in
     shlibs:Depends=*) dependencies=${dependencies#shlibs:Depends=} ;;

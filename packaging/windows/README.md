@@ -13,21 +13,21 @@ Build natively on Windows 10 2004+ (build 19041+) or Windows 11 x64 with:
 cargo build --locked --release
 New-Item -ItemType Directory -Force desktop\build | Out-Null
 Push-Location desktop\build
-qmake6 ..\corpusbrain-desktop.pro
+qmake6 ..\cortexos-desktop.pro
 nmake release
 Pop-Location
 
 .\packaging\windows\build.ps1 `
     -OutDir dist\windows `
-    -BackendBinary target\release\corpusbrain.exe `
-    -DesktopBinary desktop\build\release\corpusbrain-desktop.exe
+    -BackendBinary target\release\cortexos.exe `
+    -DesktopBinary desktop\build\release\cortexos-desktop.exe
 ```
 
 ## No elevation for the base app
 
-- Installs per-user under `%LOCALAPPDATA%\Programs\corpusbrain` (`PrivilegesRequired=lowest`).
-- Managed record path: `%LOCALAPPDATA%\corpusbrain\record.db`.
-- Cloud-sync guard rejects OneDrive, Dropbox, Google Drive, iCloud Drive, and Nextcloud paths unless `CORPUSBRAIN_ALLOW_SYNCED_RECORD=1`.
+- Installs per-user under `%LOCALAPPDATA%\Programs\cortexos` (`PrivilegesRequired=lowest`).
+- Managed record path: `%LOCALAPPDATA%\cortexos\record.db`.
+- Cloud-sync guard rejects OneDrive, Dropbox, Google Drive, iCloud Drive, and Nextcloud paths unless `CORTEXOS_ALLOW_SYNCED_RECORD=1`.
 - Windows Search exclusion sets `FILE_ATTRIBUTE_NOT_CONTENT_INDEXED` via `attrib +I` without requiring admin rights.
 - BitLocker inspection tries `manage-bde -status` and falls back to the non-elevated `Shell.Application` `System.Volume.BitLockerProtection` extended property.
 
@@ -36,23 +36,23 @@ Pop-Location
 - **Files and Markdown vault**: native `ReadDirectoryChangesW` via `notify`.
 - **PowerShell PSReadLine backfill**:
   ```powershell
-  corpusbrain.exe --default-record --import-shell-history powershell `
+  cortexos.exe --default-record --import-shell-history powershell `
       "$env:APPDATA\Microsoft\Windows\PowerShell\PSReadLine\ConsoleHost_history.txt"
   ```
 - **Live PowerShell hook**: dot-source `hooks\powershell.ps1` from your `$PROFILE`.
 - **Browsers**: Chromium/Edge/Brave/Chrome/Firefox SQLite read-only snapshot backfill and optional browser extension.
-- **Platform diagnostics**: run `corpusbrain.exe --default-record --platform-status` to check PSReadLine, Windows Search exclusion, and BitLocker status.
+- **Platform diagnostics**: run `cortexos.exe --default-record --platform-status` to check PSReadLine, Windows Search exclusion, and BitLocker status.
 - **Ambient capture (opt-in)**: foreground window and title through a WinEvent hook, idle time,
   clipboard (plain text under 4 KB, secret-screened, skipped when a password manager marks it
   `ExcludeClipboardContentFromMonitorProcessing`) and, with `--screenshots`, a PrintWindow capture
   every 60 s or on window change that is stored only after OCR secret screening:
   ```powershell
-  corpusbrain.exe --default-record --watch-windows-focus --clipboard [--screenshots]
+  cortexos.exe --default-record --watch-windows-focus --clipboard [--screenshots]
   ```
   To run it at logon, register the per-user task:
   ```powershell
-  schtasks /Create /TN "\corpusbrain\AmbientCapture" `
-      /XML "$env:LOCALAPPDATA\Programs\corpusbrain\corpusbrain-capture-task.xml" /F
+  schtasks /Create /TN "\cortexos\AmbientCapture" `
+      /XML "$env:LOCALAPPDATA\Programs\cortexos\cortexos-capture-task.xml" /F
   ```
   Pause, resume and status use the same switches as Linux (`--capture-pause ambient`, Capture panel).
 - **Global daily-note shortcut**: `Ctrl+Alt+D` registers via Win32 `RegisterHotKey` while a vault is connected.
@@ -62,6 +62,6 @@ Pop-Location
 Register the per-user task (`LeastPrivilege`, 04:00 local) without elevation:
 
 ```powershell
-schtasks /Create /TN "\corpusbrain\NightlyMaintenance" `
-    /XML "$env:LOCALAPPDATA\Programs\corpusbrain\corpusbrain-maintenance-task.xml" /F
+schtasks /Create /TN "\cortexos\NightlyMaintenance" `
+    /XML "$env:LOCALAPPDATA\Programs\cortexos\cortexos-maintenance-task.xml" /F
 ```

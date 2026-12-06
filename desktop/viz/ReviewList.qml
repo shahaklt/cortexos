@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Review: the list with bulk actions and undo. Decisions go out through `decide`; the owner sends
 // them to the review API (the same path MCP review_decide uses) and feeds the refreshed items back.

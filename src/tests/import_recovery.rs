@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const CHILD_PATH: &str = "CORPUSBRAIN_IMPORT_RECOVERY_FIXTURE";
+const CHILD_PATH: &str = "CORTEXOS_IMPORT_RECOVERY_FIXTURE";
 
 fn entry(content: &str, tier: Tier) -> Entry<'_> {
     Entry {

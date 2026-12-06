@@ -32,7 +32,7 @@ AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
             updateTurning();
         }
     });
-    // Set here rather than in QML: the "Corpusbrain 1.0" registration hides QQuickItem's
+    // Set here rather than in QML: the "CortexOS 1.0" registration hides QQuickItem's
     // revisioned activeFocusOnTab, which made AtlasCanvas.qml fail to load on Qt 6.8.
     setActiveFocusOnTab(true);
     impulseTimer.setInterval(33);

@@ -4,7 +4,7 @@ function sendFocus() {
     const window = current;
     const app = window ? window.desktopFileName || String(window.resourceClass) : '';
     const title = window ? window.caption : '';
-    callDBus('org.corpusbrain.Focus', '/org/corpusbrain/Focus', 'org.corpusbrain.Focus',
+    callDBus('org.cortexos.Focus', '/org/cortexos/Focus', 'org.cortexos.Focus',
         'Update', app, title);
 }
 

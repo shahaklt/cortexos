@@ -31,19 +31,19 @@ jobs:
           cargo test --locked
           cargo build --locked --release
           mkdir -p desktop/build
-          (cd desktop/build && qmake6 ../corpusbrain-desktop.pro && make -j$(nproc))
+          (cd desktop/build && qmake6 ../cortexos-desktop.pro && make -j$(nproc))
       - name: Package Debian, AppDir, and validate Flatpak
         run: |
           mkdir -p dist/linux
-          packaging/linux/debian/build.sh dist/linux/corpusbrain.deb \
-            target/release/corpusbrain desktop/build/corpusbrain-desktop
-          packaging/linux/appimage/build.sh --stage-only dist/linux/corpusbrain.AppDir \
-            target/release/corpusbrain desktop/build/corpusbrain-desktop
+          packaging/linux/debian/build.sh dist/linux/cortexos.deb \
+            target/release/cortexos desktop/build/cortexos-desktop
+          packaging/linux/appimage/build.sh --stage-only dist/linux/cortexos.AppDir \
+            target/release/cortexos desktop/build/cortexos-desktop
           packaging/linux/flatpak/build.sh --validate
       - uses: actions/upload-artifact@v4
         with:
           name: linux-packages
-          path: dist/linux/corpusbrain.deb
+          path: dist/linux/cortexos.deb
 
   macos:
     if: ${{ !inputs.windows_only }}
@@ -60,17 +60,17 @@ jobs:
           cargo test --locked
           cargo build --locked --release
           mkdir -p desktop/build
-          (cd desktop/build && qmake ../corpusbrain-desktop.pro && make -j$(sysctl -n hw.ncpu))
+          (cd desktop/build && qmake ../cortexos-desktop.pro && make -j$(sysctl -n hw.ncpu))
       - name: Package DMG
         run: |
           mkdir -p dist/macos
-          packaging/macos/build-dmg.sh dist/macos/corpusbrain-macos-arm64.dmg \
-            target/release/corpusbrain \
-            desktop/build/corpusbrain-desktop.app/Contents/MacOS/corpusbrain-desktop
+          packaging/macos/build-dmg.sh dist/macos/cortexos-macos-arm64.dmg \
+            target/release/cortexos \
+            desktop/build/cortexos-desktop.app/Contents/MacOS/cortexos-desktop
       - uses: actions/upload-artifact@v4
         with:
           name: macos-dmg
-          path: dist/macos/corpusbrain-macos-arm64.dmg
+          path: dist/macos/cortexos-macos-arm64.dmg
 
   windows:
     runs-on: windows-2022
@@ -89,7 +89,7 @@ jobs:
           cargo build --locked --release
           New-Item -ItemType Directory -Force desktop\build | Out-Null
           Push-Location desktop\build
-          qmake ..\corpusbrain-desktop.pro
+          qmake ..\cortexos-desktop.pro
           nmake release
           Pop-Location
       - name: Package Windows archive and installer
@@ -97,8 +97,8 @@ jobs:
         run: |
           .\packaging\windows\build.ps1 `
             -OutDir dist\windows `
-            -BackendBinary target\release\corpusbrain.exe `
-            -DesktopBinary desktop\build\release\corpusbrain-desktop.exe
+            -BackendBinary target\release\cortexos.exe `
+            -DesktopBinary desktop\build\release\cortexos-desktop.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-packages

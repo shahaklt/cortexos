@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Job dossier: shown beside every tagging run and import. A definition grid (78 px mono label
 // column) whose rows fade in as the job reaches their stage, a spectrum progress fill, and the run

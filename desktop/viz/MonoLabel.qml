@@ -1,5 +1,5 @@
 import QtQuick
-import Corpusbrain
+import CortexOS
 
 // Inter 400/500, 10-11 px, uppercase, .08em tracking: every label, tick, unit and count.
 Text {

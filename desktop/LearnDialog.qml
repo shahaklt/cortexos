@@ -2,7 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Corpusbrain
+import CortexOS
 
 // Learn: study sets built from what you promoted. Each card blanks a distinctive word from the
 // entry; grading schedules the next review. Review state never edits the entry.

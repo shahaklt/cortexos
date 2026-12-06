@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import QtWebEngine
 import QtWebChannel
-import Corpusbrain 1.0
+import CortexOS 1.0
 
 Item {
     id: surface
@@ -744,7 +744,7 @@ Item {
     // Entry detail: title, meta, body with changes against the previous version, and history
     // with restore (as a new version). Edit and the daily note stay as shell actions above it.
     property var detailVersions: []
-    // Developer aid for screenshots: CORPUSBRAIN_OPEN_VIEW=entry:ID selects that entry.
+    // Developer aid for screenshots: CORTEXOS_OPEN_VIEW=entry:ID selects that entry.
     Timer {
         running: typeof startupView !== "undefined" && startupView.startsWith("entry:")
         interval: 2500

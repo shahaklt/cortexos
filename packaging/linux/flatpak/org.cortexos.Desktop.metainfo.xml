@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>org.corpusbrain.Desktop</id>
-  <name>corpusbrain</name>
+  <id>org.cortexos.Desktop</id>
+  <name>cortexOS</name>
   <summary>Local-first personal record and anatomical activity explorer</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>CC-BY-SA-4.0 AND MIT</project_license>
-  <launchable type="desktop-id">org.corpusbrain.Desktop.desktop</launchable>
+  <launchable type="desktop-id">org.cortexos.Desktop.desktop</launchable>
   <description>
     <p>
-      corpusbrain records authored notes and opted-in machine activity in a local SQLite record,
+      cortexos records authored notes and opted-in machine activity in a local SQLite record,
       renders authored work and activity on an interactive anatomical graph, and exposes read and
       review workflows locally over stdio MCP.
     </p>
