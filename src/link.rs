@@ -59,6 +59,53 @@ pub struct SyncReport {
     pub pushed_deletions: u64,
     pub pulled_entries: u64,
     pub pulled_deletions: u64,
+    /// Edits, tags and folder filings.
+    pub pushed_changes: u64,
+    pub pulled_changes: u64,
+}
+
+/// A folder's name path ("Projects/Harbour"), or None when it no longer exists. A slash inside
+/// a name travels as U+2215 (division slash).
+fn folder_path(db: &rusqlite::Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    let mut names = Vec::new();
+    let mut current = Some(id);
+    while let Some(folder) = current {
+        if names.len() > 32 {
+            break; // A parent cycle; real folders are never that deep.
+        }
+        let row: Option<(String, Option<i64>)> = db
+            .query_row("SELECT name, parent_id FROM folders WHERE id = ?1", [folder], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
+        let Some((name, parent)) = row else { return Ok(None) };
+        names.push(name.replace('/', "\u{2215}"));
+        current = parent;
+    }
+    names.reverse();
+    Ok(Some(names.join("/")))
+}
+
+/// The folder at a name path, created along the way when `create` is set.
+fn resolve_folder(db: &rusqlite::Connection, path: &str, create: bool) -> rusqlite::Result<Option<i64>> {
+    let mut parent: Option<i64> = None;
+    for name in path.split('/').filter(|name| !name.is_empty()).take(32) {
+        let name = name.replace('\u{2215}', "/");
+        let found: Option<i64> = db
+            .query_row(
+                "SELECT id FROM folders WHERE name = ?1 AND parent_id IS ?2 ORDER BY id LIMIT 1",
+                params![name, parent],
+                |row| row.get(0),
+            )
+            .optional()?;
+        parent = Some(match found {
+            Some(id) => id,
+            None if create => {
+                db.execute("INSERT INTO folders (name, parent_id) VALUES (?1, ?2)", params![name, parent])?;
+                db.last_insert_rowid()
+            }
+            None => return Ok(None),
+        });
+    }
+    Ok(parent)
 }
 
 fn now() -> i64 {
@@ -303,6 +350,120 @@ impl Record {
         })?)
     }
 
+    /// Logged edits, tags and folder filings after `after`. A spoke sends only its own (`device`
+    /// None); the hub sends a spoke everything that didn't come from that spoke.
+    fn changes_after(&self, after: i64, device: Option<&str>, exclude: Option<&str>) -> SourceResult<(Vec<Value>, i64)> {
+        Ok(self.read(|db| {
+            let mut statement = db.prepare_cached(
+                "SELECT id, entry_hash, change, CAST(value AS BLOB), device FROM link_changes WHERE id > ?1 ORDER BY id LIMIT ?2",
+            )?;
+            let rows: Vec<(i64, Vec<u8>, String, Vec<u8>, Option<String>)> = statement
+                .query_map(params![after, BATCH], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))?
+                .collect::<Result<_, _>>()?;
+            let last = rows.last().map_or(after, |row| row.0);
+            let mut out = Vec::new();
+            for (_, hash, change, value, origin) in rows {
+                let skip = match device {
+                    None => origin.is_some(),
+                    Some(_) => origin.as_deref() == exclude,
+                };
+                if skip {
+                    continue;
+                }
+                let value = if change.ends_with("folder") {
+                    let id: i64 = String::from_utf8_lossy(&value).parse().unwrap_or_default();
+                    match folder_path(db, id)? {
+                        Some(path) => path.into_bytes(),
+                        None => continue, // The folder was deleted since.
+                    }
+                } else {
+                    value
+                };
+                out.push(json!({
+                    "hash": hex(&hash), "change": change, "value": base64(&value),
+                    "device": origin.as_deref().or(device),
+                }));
+            }
+            Ok((out, last))
+        })?)
+    }
+
+    /// Applies changes from a linked device. Entries this device doesn't have (deleted, or not
+    /// synced) are skipped. Each applied change is logged under its origin device, so the hub
+    /// relays it to the other spokes and nobody sends it back.
+    fn receive_changes(&self, changes: &[Value], forced_device: Option<&str>) -> SourceResult<u64> {
+        let mut writer = self.writer.lock().unwrap();
+        let transaction = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        transaction.execute("INSERT OR IGNORE INTO link_applying (one) VALUES (1)", [])?;
+        let mut applied = 0;
+        for change in changes {
+            let hash = unhex(change["hash"].as_str().unwrap_or_default())?;
+            let value = unbase64(change["value"].as_str().unwrap_or_default())?;
+            let kind = change["change"].as_str().unwrap_or_default();
+            let device = forced_device.or(change["device"].as_str()).ok_or("Change without a device")?;
+            if hash.len() != 32 || !matches!(kind, "version" | "tag" | "untag" | "folder" | "unfolder") {
+                return Err("Malformed change from linked device".into());
+            }
+            let entry: Option<i64> = transaction
+                .query_row("SELECT id FROM entries WHERE content_hash = ?1 AND tombstoned = 0", [&hash], |row| row.get(0))
+                .optional()?;
+            let Some(entry) = entry else { continue };
+            let text = || String::from_utf8(value.clone()).map_err(|_| "Tag or folder name is not UTF-8");
+            let (changed, logged): (bool, Vec<u8>) = match kind {
+                "version" => {
+                    let current: Vec<u8> = transaction.query_row(
+                        "SELECT coalesce((SELECT content FROM entry_versions WHERE entry_id = ?1 ORDER BY id DESC LIMIT 1),
+                                         (SELECT content FROM entries WHERE id = ?1))",
+                        [entry],
+                        |row| row.get(0),
+                    )?;
+                    let new = current != value;
+                    if new {
+                        transaction.execute(
+                            "INSERT INTO entry_versions (entry_id, content, editor) VALUES (?1, ?2, ?3)",
+                            params![entry, value, format!("linked:{device}")],
+                        )?;
+                    }
+                    (new, value.clone())
+                }
+                "tag" | "untag" => {
+                    let name = text()?;
+                    if name.is_empty() || name.len() > 200 {
+                        return Err("Malformed tag from linked device".into());
+                    }
+                    transaction.execute("INSERT OR IGNORE INTO tags (name) VALUES (?1)", [&name])?;
+                    let tag: i64 = transaction.query_row("SELECT id FROM tags WHERE name = ?1", [&name], |row| row.get(0))?;
+                    let rows = if kind == "tag" {
+                        transaction.execute("INSERT OR IGNORE INTO entry_tags (entry_id, tag_id) VALUES (?1, ?2)", [entry, tag])?
+                    } else {
+                        transaction.execute("DELETE FROM entry_tags WHERE entry_id = ?1 AND tag_id = ?2", [entry, tag])?
+                    };
+                    (rows > 0, value.clone())
+                }
+                _ => {
+                    let path = text()?;
+                    let Some(folder) = resolve_folder(&transaction, &path, kind == "folder")? else { continue };
+                    let rows = if kind == "folder" {
+                        transaction.execute("INSERT OR IGNORE INTO entry_folders (entry_id, folder_id) VALUES (?1, ?2)", [entry, folder])?
+                    } else {
+                        transaction.execute("DELETE FROM entry_folders WHERE entry_id = ?1 AND folder_id = ?2", [entry, folder])?
+                    };
+                    (rows > 0, folder.to_string().into_bytes())
+                }
+            };
+            if changed {
+                transaction.execute(
+                    "INSERT INTO link_changes (entry_hash, change, value, device) VALUES (?1, ?2, ?3, ?4)",
+                    params![hash, kind, logged, device],
+                )?;
+                applied += 1;
+            }
+        }
+        transaction.execute("DELETE FROM link_applying", [])?;
+        transaction.commit()?;
+        Ok(applied)
+    }
+
     fn own_moments(&self, after: i64) -> SourceResult<(Vec<Value>, i64)> {
         let finished = now() - 300;
         Ok(self.read(|db| {
@@ -447,6 +608,18 @@ impl Record {
             self.set_cursor(id, "pushed_deletion", deletion_cursor)?;
         }
 
+        // Changes go after all entries, so the entries they refer to are already there.
+        loop {
+            let after = self.cursor(id, "pushed_change")?;
+            let (changes, next) = self.changes_after(after, None, None)?;
+            if next == after {
+                break;
+            }
+            channel.request(&json!({"push_changes": changes}))?;
+            report.pushed_changes += changes.len() as u64;
+            self.set_cursor(id, "pushed_change", next)?;
+        }
+
         loop {
             let (after_entry, after_deletion) = (self.cursor(id, "pulled_entry")?, self.cursor(id, "pulled_deletion")?);
             let reply = channel.request(&json!({"pull": {"after_entry": after_entry, "after_deletion": after_deletion}}))?;
@@ -459,6 +632,17 @@ impl Record {
             self.set_cursor(id, "pulled_entry", next_entry)?;
             self.set_cursor(id, "pulled_deletion", next_deletion)?;
             if next_entry == after_entry && next_deletion == after_deletion {
+                break;
+            }
+        }
+        loop {
+            let after = self.cursor(id, "pulled_change")?;
+            let reply = channel.request(&json!({"pull_changes": after}))?;
+            let changes = reply["changes"].as_array().cloned().unwrap_or_default();
+            report.pulled_changes += self.receive_changes(&changes, None)?;
+            let next = reply["next"].as_i64().unwrap_or(after);
+            self.set_cursor(id, "pulled_change", next)?;
+            if next == after {
                 break;
             }
         }
@@ -517,6 +701,12 @@ impl Record {
                 let (entries, next_entry) = self.own_entries(after_entry, Some(&hub), Some(&link.name))?;
                 let (deletions, next_deletion) = self.deletions_after(after_deletion)?;
                 json!({"entries": entries, "deletions": deletions, "next_entry": next_entry, "next_deletion": next_deletion})
+            } else if let Some(changes) = message.get("push_changes") {
+                let changes = changes.as_array().cloned().unwrap_or_default();
+                json!({"applied": self.receive_changes(&changes, Some(&link.name))?})
+            } else if let Some(after) = message.get("pull_changes") {
+                let (changes, next) = self.changes_after(after.as_i64().unwrap_or(0), Some(&hub), Some(&link.name))?;
+                json!({"changes": changes, "next": next})
             } else if message.get("bye").is_some() {
                 self.set_cursor(&link.id, "last_sync", now())?;
                 return Ok(());
@@ -769,6 +959,49 @@ mod tests {
             assert!(!texts(&hub).iter().any(|(text, _)| text == "laptop note"));
             work.link_sync().unwrap().remove(0).unwrap();
             assert!(!texts(&work).iter().any(|(text, _)| text == "laptop note"));
+
+            // Edits, tags and folder filings on one spoke reach the hub, then the other spoke.
+            let hub_note = |record: &Record| -> i64 {
+                record.read(|db| db.query_row("SELECT id FROM entries WHERE CAST(content AS TEXT) = 'hub note'", [], |row| row.get(0))).unwrap()
+            };
+            {
+                let writer = laptop.writer.lock().unwrap();
+                let id = hub_note(&laptop);
+                writer.execute("INSERT INTO entry_versions (entry_id, content, editor) VALUES (?1, CAST('hub note, edited' AS BLOB), 'user')", [id]).unwrap();
+                writer.execute("INSERT INTO tags (name) VALUES ('harbour')", []).unwrap();
+                writer.execute("INSERT INTO entry_tags (entry_id, tag_id) SELECT ?1, id FROM tags WHERE name = 'harbour'", [id]).unwrap();
+                writer.execute("INSERT INTO folders (name) VALUES ('Projects')", []).unwrap();
+                writer.execute("INSERT INTO folders (name, parent_id) SELECT 'Sensors', id FROM folders WHERE name = 'Projects'", []).unwrap();
+                writer.execute("INSERT INTO entry_folders (entry_id, folder_id) SELECT ?1, id FROM folders WHERE name = 'Sensors'", [id]).unwrap();
+            }
+            let report = laptop.link_sync().unwrap().remove(0).unwrap();
+            assert_eq!(report.pushed_changes, 3);
+            let report = work.link_sync().unwrap().remove(0).unwrap();
+            assert_eq!(report.pulled_changes, 3);
+            for record in [&hub, &work] {
+                let (latest, tag, folder): (String, String, String) = record
+                    .read(|db| {
+                        db.query_row(
+                            "SELECT (SELECT CAST(content AS TEXT) FROM entry_versions WHERE entry_id = ?1 ORDER BY id DESC LIMIT 1),
+                                    (SELECT t.name FROM entry_tags et JOIN tags t ON t.id = et.tag_id WHERE et.entry_id = ?1),
+                                    (SELECT p.name || '/' || f.name FROM entry_folders ef JOIN folders f ON f.id = ef.folder_id
+                                     JOIN folders p ON p.id = f.parent_id WHERE ef.entry_id = ?1)",
+                            [hub_note(record)],
+                            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                        )
+                    })
+                    .unwrap();
+                assert_eq!((latest.as_str(), tag.as_str(), folder.as_str()), ("hub note, edited", "harbour", "Projects/Sensors"));
+            }
+            // Nothing echoes back: the laptop gets none of its own changes, and a second pass is empty.
+            let report = laptop.link_sync().unwrap().remove(0).unwrap();
+            assert_eq!((report.pushed_changes, report.pulled_changes), (0, 0));
+            // Untagging on the work PC follows to the hub and the laptop.
+            work.writer.lock().unwrap().execute("DELETE FROM entry_tags", []).unwrap();
+            assert_eq!(work.link_sync().unwrap().remove(0).unwrap().pushed_changes, 1);
+            assert_eq!(laptop.link_sync().unwrap().remove(0).unwrap().pulled_changes, 1);
+            let tags: i64 = laptop.read(|db| db.query_row("SELECT count(*) FROM entry_tags", [], |row| row.get(0))).unwrap();
+            assert_eq!(tags, 0);
 
             // A removed link can no longer connect.
             assert!(hub.link_remove("work-pc").unwrap());

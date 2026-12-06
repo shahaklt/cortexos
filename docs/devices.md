@@ -44,6 +44,9 @@ only works for the device you named, and `--link-remove laptop` on the hub revok
   events. Screenshots don't travel.
 - Each entry keeps the device it came from. The hub sets that from the authenticated link, not
   from what the spoke claims.
+- Edits, tags and folder filings follow the entry to every device. An edit adds a version, so
+  history is kept everywhere. Folders are matched by their name path and created where missing.
+  A change made on one spoke reaches the hub, then the other spokes, and is never sent back.
 - Deleting an entry on any device deletes it everywhere, and a deleted entry is never synced back.
   The same goes for retention clean-up and discarded time windows.
 - Each session uses a fresh X25519 key exchange combined with the pairing secret, and both devices
@@ -53,5 +56,5 @@ only works for the device you named, and `--link-remove laptop` on the hub revok
 
 ## Not yet
 
-Edits to notes made after they synced, tags, folders and saved views stay on the device where
-they were made.
+Saved views, spaces and settings stay on the device where they were made. Renaming or deleting
+a folder doesn't travel; filings into it already did.

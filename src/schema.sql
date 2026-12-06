@@ -96,6 +96,8 @@ CREATE TABLE IF NOT EXISTS device_links (
     pushed_deletion INTEGER NOT NULL DEFAULT 0,
     pulled_entry INTEGER NOT NULL DEFAULT 0,
     pulled_deletion INTEGER NOT NULL DEFAULT 0,
+    pushed_change INTEGER NOT NULL DEFAULT 0,
+    pulled_change INTEGER NOT NULL DEFAULT 0,
     last_sync INTEGER
 );
 -- Every deleted entry's hash, so deletions reach linked devices and deleted entries never return.
@@ -313,4 +315,47 @@ END;
 CREATE TRIGGER IF NOT EXISTS link_log_delete AFTER DELETE ON entries
 BEGIN
     INSERT OR IGNORE INTO deleted_hashes (content_hash) VALUES (OLD.content_hash);
+END;
+-- Edits, tags and folder filings made here, for linked devices. Entries are matched across
+-- devices by their original content hash; folders travel as name paths. Changes applied from a
+-- linked device are logged with that device's name (so the hub relays them) while
+-- link_applying holds its row, which keeps the triggers from logging them a second time.
+CREATE TABLE IF NOT EXISTS link_changes (
+    id INTEGER PRIMARY KEY,
+    entry_hash BLOB NOT NULL CHECK(length(entry_hash) = 32),
+    change TEXT NOT NULL CHECK(change IN ('version', 'tag', 'untag', 'folder', 'unfolder')),
+    value BLOB NOT NULL,
+    device TEXT
+);
+CREATE TABLE IF NOT EXISTS link_applying (one INTEGER PRIMARY KEY CHECK(one = 1));
+CREATE TRIGGER IF NOT EXISTS link_log_version AFTER INSERT ON entry_versions
+WHEN NOT EXISTS (SELECT 1 FROM link_applying)
+BEGIN
+    INSERT INTO link_changes (entry_hash, change, value)
+    SELECT content_hash, 'version', NEW.content FROM entries WHERE id = NEW.entry_id;
+END;
+CREATE TRIGGER IF NOT EXISTS link_log_tag AFTER INSERT ON entry_tags
+WHEN NOT EXISTS (SELECT 1 FROM link_applying)
+BEGIN
+    INSERT INTO link_changes (entry_hash, change, value)
+    SELECT e.content_hash, 'tag', t.name FROM entries e, tags t WHERE e.id = NEW.entry_id AND t.id = NEW.tag_id;
+END;
+CREATE TRIGGER IF NOT EXISTS link_log_untag AFTER DELETE ON entry_tags
+WHEN NOT EXISTS (SELECT 1 FROM link_applying)
+BEGIN
+    INSERT INTO link_changes (entry_hash, change, value)
+    SELECT e.content_hash, 'untag', t.name FROM entries e, tags t WHERE e.id = OLD.entry_id AND t.id = OLD.tag_id;
+END;
+-- Folder changes keep the folder id; it becomes a name path when sent.
+CREATE TRIGGER IF NOT EXISTS link_log_folder AFTER INSERT ON entry_folders
+WHEN NOT EXISTS (SELECT 1 FROM link_applying)
+BEGIN
+    INSERT INTO link_changes (entry_hash, change, value)
+    SELECT content_hash, 'folder', CAST(NEW.folder_id AS TEXT) FROM entries WHERE id = NEW.entry_id;
+END;
+CREATE TRIGGER IF NOT EXISTS link_log_unfolder AFTER DELETE ON entry_folders
+WHEN NOT EXISTS (SELECT 1 FROM link_applying)
+BEGIN
+    INSERT INTO link_changes (entry_hash, change, value)
+    SELECT content_hash, 'unfolder', CAST(OLD.folder_id AS TEXT) FROM entries WHERE id = OLD.entry_id;
 END;
