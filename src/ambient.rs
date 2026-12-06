@@ -306,7 +306,7 @@ impl Record {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "windows"))]
+#[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
 pub(crate) fn focus_allowed(app: &str, title: &str) -> bool {
     let app = app.to_ascii_lowercase();
     let title = title.to_ascii_lowercase();

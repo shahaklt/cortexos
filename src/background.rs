@@ -97,8 +97,21 @@ fn focus_loop(record: &Record) {
             retry("Focus capture", error);
         }
     }
-    // macOS has no focus capture yet; the other parts still run.
-    let _ = record;
+    #[cfg(target_os = "macos")]
+    loop {
+        use crate::source::Source;
+        let mut source = crate::macos_capture::MacFocus::default().with_clipboard();
+        if let Err(error) = source.enable() {
+            retry("Focus capture", error);
+            continue;
+        }
+        loop {
+            if let Err(error) = source.live(record) {
+                retry("Focus capture", error);
+                break;
+            }
+        }
+    }
 }
 
 /// History files this user's browsers and shells keep, on this OS.
