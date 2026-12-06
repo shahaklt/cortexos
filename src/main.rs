@@ -396,6 +396,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", record.lab_action(request).map_err(std::io::Error::other)?);
             return Ok(());
         }
+        if query == "--resume" {
+            // --resume [MIN_BREAK_SECONDS]: where the user left off before their latest break.
+            let min_break = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .map(|text| text.parse::<i64>())
+                .transpose()?
+                .unwrap_or(1200)
+                .clamp(300, 86_400);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", record.resume(now, min_break)?.unwrap_or(serde_json::Value::Null));
+            return Ok(());
+        }
         if query == "--you" {
             // --you FROM TO: recurring themes, first-raised dates and idea connections, from the
             // author's own words. Deterministic; no model calls.
@@ -1152,6 +1165,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  resume                             where you left off before your latest break
   habits [days]                      routines learned from activity (default 28 days)
   log <summary> [--project PATH]     record what an agent just did
   call <tool> [json]                 any MCP tool, e.g. call timeline '{\"start\":0,\"end\":9}'";
@@ -1200,6 +1214,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "resume" => ("where_did_i_leave_off", json!({})),
         "apps" => {
             let hours = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(24);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;

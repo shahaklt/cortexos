@@ -9,6 +9,7 @@
     <file>SpaceDialog.qml</file>
     <file>NumbersDialog.qml</file>
     <file>YouDialog.qml</file>
+    <file>ResumeCard.qml</file>
     <file>LabDialog.qml</file>
     <file>LearnDialog.qml</file>
     <file>FilesDialog.qml</file>

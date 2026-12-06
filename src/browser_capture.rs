@@ -259,6 +259,7 @@ impl Source for BrowserSource {
             } else {
                 None
             };
+            let raw_url = without_credentials(&url);
             let content = if mode == DomainMode::Metadata {
                 url.host_str().unwrap_or_default().to_owned()
             } else if let Some(query) = &query {
@@ -329,6 +330,52 @@ impl Source for BrowserSource {
             last_capture: self.last_capture,
             detail: Some(self.path.display().to_string()),
         }
+    }
+}
+
+/// The URL without sign-in codes, tokens, keys or signatures. Sign-in redirects and signed links
+/// carry these in the query or fragment, and they must never be stored.
+pub(crate) fn without_credentials(url: &Url) -> String {
+    let secret = |name: &str| {
+        let name = name.to_ascii_lowercase();
+        matches!(
+            name.as_str(),
+            "code" | "state" | "token" | "auth" | "key" | "api_key" | "apikey" | "sig" | "signature"
+                | "password" | "session" | "sessionid" | "ticket" | "otp" | "nonce"
+        ) || name.starts_with("x-amz-")
+            || name.ends_with("token")
+            || name.ends_with("secret")
+    };
+    let mut clean = url.clone();
+    if url.query().is_some() {
+        let kept: Vec<(String, String)> = url
+            .query_pairs()
+            .filter(|(name, _)| !secret(name))
+            .map(|(name, value)| (name.into_owned(), value.into_owned()))
+            .collect();
+        if kept.is_empty() {
+            clean.set_query(None);
+        } else {
+            clean.query_pairs_mut().clear().extend_pairs(kept);
+        }
+    }
+    // Implicit-flow sign-ins put the token in the fragment.
+    if url.fragment().is_some_and(|fragment| ["token=", "code=", "secret="].iter().any(|key| fragment.contains(key))) {
+        clean.set_fragment(None);
+    }
+    clean.to_string()
+}
+
+#[cfg(test)]
+mod credential_tests {
+    #[test]
+    fn sign_in_codes_and_tokens_are_removed_but_ordinary_queries_stay() {
+        let clean = |text: &str| super::without_credentials(&url::Url::parse(text).unwrap());
+        assert_eq!(clean("http://localhost:56336/callback?code=abc&state=xyz"), "http://localhost:56336/callback");
+        assert_eq!(clean("https://example.org/search?q=rust+sqlite&page=2&api_key=123"), "https://example.org/search?q=rust+sqlite&page=2");
+        assert_eq!(clean("https://app.example/#access_token=abc&expires_in=3600"), "https://app.example/");
+        assert_eq!(clean("https://bucket.example/f.pdf?X-Amz-Signature=abc&X-Amz-Date=1"), "https://bucket.example/f.pdf");
+        assert_eq!(clean("https://docs.rs/url/latest/url/"), "https://docs.rs/url/latest/url/");
     }
 }
 
@@ -411,6 +458,7 @@ fn capture_native_visit(record: &Record, message: &serde_json::Value) -> SourceR
     } else {
         None
     };
+    let raw_url = without_credentials(&url);
     let content = if mode == DomainMode::Metadata {
         format!("{}\nDwell: {dwell} ms", url.host_str().unwrap_or_default())
     } else {

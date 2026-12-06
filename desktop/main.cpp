@@ -439,6 +439,12 @@ public:
                     QJsonDocument::fromVariant(request).toJson(QJsonDocument::Compact));
     }
 
+    Q_INVOKABLE void loadResume() {
+        canvasQuery(resumeProcess, {QStringLiteral("--resume")},
+                    [this](const QJsonDocument &document) { emit resumeReady(document.toVariant()); },
+                    [](const QString &) {});
+    }
+
     Q_INVOKABLE void loadYou(qint64 from, qint64 to) {
         canvasQuery(youProcess, {QStringLiteral("--you"), QString::number(from), QString::number(to)},
                     [this](const QJsonDocument &document) { emit youReady(document.toVariant()); },
@@ -630,6 +636,7 @@ signals:
     void dataPaletteChanged();
     void timestampsReady(const QString &action, const QVariant &report);
     void timestampsFailed(const QString &reason);
+    void resumeReady(const QVariant &report);
     void youReady(const QVariant &report);
     void youFailed(const QString &reason);
     void labReady(const QString &action, const QVariant &response);
@@ -909,6 +916,7 @@ private:
     QProcess fileProcess;
     QProcess otsProcess;
     QProcess youProcess;
+    QProcess resumeProcess;
     QProcess labProcess;
     QProcess learnProcess;
     QProcess blurProcess;

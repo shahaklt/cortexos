@@ -35,6 +35,7 @@ cortexos agent call <tool> '<json arguments>'
   windows.
 - `habits` describes the user's routines: usual hours, apps per part of day, focus session
   length, and what is unusual today. Use it to answer "what do I usually..." and to plan around them.
+- `where_did_i_leave_off` lists what the user was in the middle of before their last break.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

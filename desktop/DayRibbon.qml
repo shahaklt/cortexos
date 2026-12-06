@@ -186,6 +186,19 @@ ApplicationWindow {
     SpaceDialog { id: spaces }
     NumbersDialog { id: numbers }
     YouDialog { id: youView }
+    ResumeCard {
+        id: resumeCard
+        z: 40
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 24
+        anchors.bottomMargin: 104
+        onEntryRequested: id => {
+            window.navigate("brain")
+            if (brainCanvas.item) brainCanvas.item.atlas.selected = id
+            resumeCard.dismissed = true
+        }
+    }
     LabDialog { id: labView }
     LearnDialog { id: learnView }
     FilesDialog { id: filesView; onVaultRequested: vault.open() }
@@ -304,6 +317,7 @@ ApplicationWindow {
 
     Component.onCompleted: {
         recordBackend.day(0)
+        resumeCard.load()
         if (!recordBackend.isDemo)
             recordBackend.checkRecordEncryption()
         if (recordBackend.startWalkthrough)

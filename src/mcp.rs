@@ -130,6 +130,12 @@ fn tools() -> Vec<Value> {
             vec!["text"],
         ),
         (
+            "where_did_i_leave_off",
+            "What the user was in the middle of before their latest break of at least min_break_minutes (default 20): files edited, pages read, commands run with their folder, agent conversations, notes and windows, newest first. Null when there was no break in the last week.",
+            json!({"min_break_minutes": {"type": "integer", "minimum": 5, "maximum": 1440, "default": 20}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -434,6 +440,14 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
             let apps = record.app_usage(start, end, limit).map_err(|err| err.to_string())?;
             Ok(json!({"start": start, "end": end, "apps": apps}))
+        }
+        "where_did_i_leave_off" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let minutes = arguments["min_break_minutes"].as_i64().unwrap_or(20).clamp(5, 1440);
+            Ok(record.resume(now, minutes * 60).map_err(|err| err.to_string())?.unwrap_or(Value::Null))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

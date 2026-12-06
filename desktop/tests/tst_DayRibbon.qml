@@ -59,6 +59,8 @@ TestCase {
         signal momentPinned(real timestamp, bool success)
         signal timestampsReady(string action, var report)
         signal timestampsFailed(string reason)
+        signal resumeReady(var report)
+        function loadResume() {}
         signal youReady(var report)
         signal youFailed(string reason)
         signal labReady(string action, var response)
@@ -122,6 +124,27 @@ TestCase {
         compare(window.currentMoment, null)
         testCase.parent = originalParent
     }
+    function test_resumeCardShowsAfterABreakAndDismisses() {
+        const window = createTemporaryObject(ribbonWindow, testCase)
+        verify(window)
+        const card = findChild(window, "resumeCard")
+        verify(card)
+        compare(card.visible, false)
+        const now = Math.floor(Date.now() / 1000)
+        // An old break is not worth a card.
+        backend.resumeReady({ break_start: now - 90000, break_end: now - 86400, away_seconds: 3600, returning_now: false,
+                              items: [{ kind: "note", label: "Plan", entry_id: 7, at: now - 90000 }] })
+        compare(card.visible, false)
+        backend.resumeReady({ break_start: now - 3600, break_end: now, away_seconds: 3600, returning_now: true,
+                              items: [{ kind: "note", label: "Harbour plan", entry_id: 7, at: now - 3600 }] })
+        tryCompare(card, "visible", true)
+        let opened = -1
+        card.entryRequested.connect(id => opened = id)
+        card.open(card.items[0])
+        compare(opened, 7)
+        compare(card.visible, false)
+    }
+
     function test_encryptionWarningAndAcknowledgment() {
         const window = createTemporaryObject(ribbonWindow, testCase)
         verify(window)

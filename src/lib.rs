@@ -24,6 +24,7 @@ pub mod background;
 pub mod low_load;
 pub mod google;
 pub mod habits;
+pub mod resume;
 pub mod link;
 pub mod mcp;
 pub mod notes;
