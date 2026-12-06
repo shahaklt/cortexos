@@ -62,6 +62,8 @@ pub struct SyncReport {
     /// Edits, tags and folder filings.
     pub pushed_changes: u64,
     pub pulled_changes: u64,
+    /// This device took the hub's whole-capture pause (it changed more recently).
+    pub pause_adopted: bool,
 }
 
 /// A folder's name path ("Projects/Harbour"), or None when it no longer exists. A slash inside
@@ -581,7 +583,11 @@ impl Record {
         let mut channel = Channel::client(stream, &link)?;
         let mut report = SyncReport::default();
 
-        let hello = channel.request(&json!({"hello": device_name(self)?}))?;
+        // The whole-capture pause travels with the greeting; an older hub ignores it.
+        let hello = channel.request(&json!({"hello": device_name(self)?, "pause": self.pause_state()?}))?;
+        if let Ok(pause) = serde_json::from_value::<crate::source::PauseState>(hello["pause"].clone()) {
+            report.pause_adopted = self.adopt_pause_state(&pause)?;
+        }
         let hub = hello["device"].as_str().unwrap_or("hub").chars().take(64).collect::<String>();
         if hub != link.name {
             self.writer.lock().unwrap().execute("UPDATE device_links SET name = ?2 WHERE id = ?1", params![link.id, hub])?;
@@ -686,7 +692,10 @@ impl Record {
         loop {
             let Ok(message) = channel.receive() else { return Ok(()) };
             let reply = if message.get("hello").is_some() {
-                json!({"device": hub})
+                if let Ok(pause) = serde_json::from_value::<crate::source::PauseState>(message["pause"].clone()) {
+                    self.adopt_pause_state(&pause)?;
+                }
+                json!({"device": hub, "pause": self.pause_state()?})
             } else if let Some(push) = message.get("push") {
                 let entries = push["entries"].as_array().cloned().unwrap_or_default();
                 let deletions = push["deletions"].as_array().cloned().unwrap_or_default();
@@ -1002,6 +1011,20 @@ mod tests {
             assert_eq!(laptop.link_sync().unwrap().remove(0).unwrap().pulled_changes, 1);
             let tags: i64 = laptop.read(|db| db.query_row("SELECT count(*) FROM entry_tags", [], |row| row.get(0))).unwrap();
             assert_eq!(tags, 0);
+
+            // Private mode on the laptop reaches the hub, then the work PC; nothing echoes back.
+            laptop.pause_capture_for(30).unwrap();
+            assert!(laptop.capture_paused().unwrap());
+            assert!(!laptop.link_sync().unwrap().remove(0).unwrap().pause_adopted);
+            assert!(hub.capture_paused().unwrap());
+            assert!(work.link_sync().unwrap().remove(0).unwrap().pause_adopted);
+            assert!(work.capture_paused().unwrap());
+            assert_eq!(work.pause_state().unwrap(), laptop.pause_state().unwrap());
+            assert!(!work.link_sync().unwrap().remove(0).unwrap().pause_adopted);
+            // A pause stamped far in the future (a wrong clock) is refused.
+            let mut wrong = laptop.pause_state().unwrap();
+            wrong.changed_at += 10 * 86_400;
+            assert!(!work.adopt_pause_state(&wrong).unwrap());
 
             // A removed link can no longer connect.
             assert!(hub.link_remove("work-pc").unwrap());

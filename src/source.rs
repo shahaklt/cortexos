@@ -20,7 +20,9 @@ pub trait Source: Send {
 
 pub(crate) fn capture_paused(db: &rusqlite::Connection) -> rusqlite::Result<bool> {
     db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = 'capture.paused' AND value = '1')",
+        // Paused outright, or in private mode until a time that hasn't come yet.
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = 'capture.paused' AND value = '1')
+             OR EXISTS(SELECT 1 FROM settings WHERE key = 'capture.paused-until' AND CAST(value AS INTEGER) > unixepoch())",
         [],
         |row| row.get(0),
     )
@@ -79,11 +81,53 @@ impl crate::Record {
     }
 
     pub fn set_capture_paused(&self, paused: bool) -> rusqlite::Result<()> {
-        self.writer.lock().unwrap().execute(
-            "INSERT INTO settings(key, value) VALUES ('capture.paused', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [if paused { "1" } else { "0" }],
-        )?;
+        self.set_pause_state(PauseState { paused, until: 0, changed_at: unix_now() })
+    }
+
+    /// Private mode: no capture for `minutes`, then capture resumes by itself.
+    pub fn pause_capture_for(&self, minutes: i64) -> rusqlite::Result<()> {
+        let now = unix_now();
+        self.set_pause_state(PauseState { paused: false, until: now + minutes.clamp(1, 24 * 60) * 60, changed_at: now })
+    }
+
+    /// The whole-capture pause, as linked devices exchange it.
+    pub fn pause_state(&self) -> rusqlite::Result<PauseState> {
+        self.read(|db| {
+            let setting = |key: &str| -> rusqlite::Result<i64> {
+                db.query_row("SELECT coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = ?1), 0)", [key], |row| row.get(0))
+            };
+            Ok(PauseState {
+                paused: setting("capture.paused")? == 1,
+                until: setting("capture.paused-until")?,
+                changed_at: setting("capture.paused-changed-at")?,
+            })
+        })
+    }
+
+    /// Takes a linked device's pause if it changed more recently than ours. True if it was taken.
+    pub fn adopt_pause_state(&self, theirs: &PauseState) -> rusqlite::Result<bool> {
+        let ours = self.pause_state()?;
+        // Never more than a day ahead, so a device with a wrong clock can't pause the others for good.
+        if theirs.changed_at <= ours.changed_at || theirs.changed_at > unix_now() + 86_400 {
+            return Ok(false);
+        }
+        self.set_pause_state(PauseState { until: theirs.until.min(unix_now() + 86_400), ..*theirs })?;
+        Ok(true)
+    }
+
+    fn set_pause_state(&self, state: PauseState) -> rusqlite::Result<()> {
+        let writer = self.writer.lock().unwrap();
+        for (key, value) in [
+            ("capture.paused", i64::from(state.paused)),
+            ("capture.paused-until", state.until),
+            ("capture.paused-changed-at", state.changed_at),
+        ] {
+            writer.execute(
+                "INSERT INTO settings(key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                rusqlite::params![key, value.to_string()],
+            )?;
+        }
         Ok(())
     }
 }
@@ -91,7 +135,24 @@ impl crate::Record {
 #[derive(serde::Serialize)]
 pub struct CaptureStatus {
     pub paused: bool,
+    /// When private mode ends, if it is on.
+    pub paused_until: Option<i64>,
     pub sources: Vec<CaptureCount>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct PauseState {
+    pub paused: bool,
+    /// Private mode ends at this time (0 when off).
+    pub until: i64,
+    pub changed_at: i64,
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_secs() as i64)
+        .unwrap_or_default()
 }
 
 #[derive(serde::Serialize)]
@@ -132,7 +193,12 @@ impl crate::Record {
                     id, paused: source_paused(db, id)?, count: row.get(0)?, last_capture: row.get(1)?,
                 }))?);
             }
-            Ok(CaptureStatus { paused, sources })
+            let until: i64 = db.query_row(
+                "SELECT coalesce((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'capture.paused-until'), 0)",
+                [],
+                |row| row.get(0),
+            )?;
+            Ok(CaptureStatus { paused, paused_until: (until > unix_now()).then_some(until), sources })
         })
     }
 }
@@ -151,5 +217,28 @@ pub(crate) fn capture_discarded(
 impl crate::Record {
     pub(crate) fn capture_discarded(&self, timestamp: i64) -> rusqlite::Result<bool> {
         self.read(|db| capture_discarded(db, timestamp))
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    #[test]
+    fn private_mode_ends_by_itself_and_resume_clears_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = crate::Record::open(&directory.path().join("record.db")).unwrap();
+        assert!(!record.capture_paused().unwrap());
+        record.pause_capture_for(30).unwrap();
+        assert!(record.capture_paused().unwrap());
+        assert!(record.source_paused("ambient").unwrap());
+        let until = record.capture_status().unwrap().paused_until.expect("private mode end");
+        assert!(until > super::unix_now() + 29 * 60);
+        // Once the end has passed, capture is back on without anyone resuming it.
+        record.writer.lock().unwrap().execute("UPDATE settings SET value = '1' WHERE key = 'capture.paused-until'", []).unwrap();
+        assert!(!record.capture_paused().unwrap());
+        assert_eq!(record.capture_status().unwrap().paused_until, None);
+        // Resume ends private mode early.
+        record.pause_capture_for(30).unwrap();
+        record.set_capture_paused(false).unwrap();
+        assert!(!record.capture_paused().unwrap());
     }
 }
