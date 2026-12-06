@@ -476,7 +476,10 @@ mod tests {
         assert!(project_root(std::path::Path::new("C:/Users/me/AppData/Local/Temp/x"), None).is_none());
         // Tool calls name the files they touch.
         let paths = mentioned_paths(&format!("Edit · t1\n{{\"file_path\":\"{}\"}}", harbour.join("src").join("main.rs").display().to_string().replace('\\', "\\\\")), None);
-        assert_eq!(paths.first().and_then(|path| project_root(path, None)), Some(harbour.clone()));
+        // Only home-folder and drive paths are mined (CI containers check out under /__w/).
+        if cfg!(windows) || harbour.starts_with("/home") || harbour.starts_with("/Users") {
+            assert_eq!(paths.first().and_then(|path| project_root(path, None)), Some(harbour.clone()));
+        }
         assert_eq!(mentioned_paths("cd ~/lowcord && go build", Some(std::path::Path::new("/home/me"))), vec![std::path::PathBuf::from("/home/me/lowcord")]);
     }
 
