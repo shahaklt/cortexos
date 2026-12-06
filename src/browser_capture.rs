@@ -379,7 +379,7 @@ mod credential_tests {
     }
 }
 
-fn search_query(url: &Url) -> Option<String> {
+pub(crate) fn search_query(url: &Url) -> Option<String> {
     let host = url
         .host_str()?
         .strip_prefix("www.")

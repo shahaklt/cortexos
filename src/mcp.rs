@@ -192,6 +192,18 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "reading_queue",
+            "Pages the user opened on three or more occasions in the last 60 days but never read (under three minutes on the page and never the main window for ten minutes), most reopened first. Searches, sign-in, mail, chat, video and AI chat sites are left out.",
+            json!({"limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
+            vec![],
+        ),
+        (
+            "reading_dismiss",
+            "Take a page off the reading queue for good. Only when the user asked for it.",
+            json!({"url": {"type": "string", "minLength": 8, "maxLength": 4096}, "user_authorized": {"const": true}}),
+            vec!["url", "user_authorized"],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -610,6 +622,24 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             }
             let sheet = record.timesheet(start, end, crate::habits::local_utc_offset_minutes()).map_err(|err| err.to_string())?;
             Ok(serde_json::to_value(sheet).map_err(|err| err.to_string())?)
+        }
+        "reading_queue" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as usize;
+            let queue = record.reading_queue(now, limit).map_err(|err| err.to_string())?;
+            Ok(json!({"queue": queue}))
+        }
+        "reading_dismiss" => {
+            require_user_authorization(arguments)?;
+            let url = arguments["url"].as_str().ok_or("Expected a URL")?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            Ok(json!({"dismissed": record.dismiss_reading(url, now).map_err(|err| err.to_string())?}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

@@ -20,7 +20,7 @@ fn first_url(text: &str) -> Option<&str> {
 }
 
 /// Sign-in steps and local callbacks are never something to go back to.
-fn sign_in_page(url: &url::Url) -> bool {
+pub(crate) fn sign_in_page(url: &url::Url) -> bool {
     let host = url.host_str().unwrap_or_default();
     let path = url.path().to_ascii_lowercase();
     matches!(host, "localhost" | "127.0.0.1" | "[::1]")

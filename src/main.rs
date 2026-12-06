@@ -1188,6 +1188,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  reading [dismiss <url>]            pages you keep reopening but never read
   timesheet [days] [--csv]           time per project per day, by device and app (default 7 days)
   copies [days]                      what you copied, from where, and where it went
   source <text>                      where a paragraph came from (or pipe it in)
@@ -1249,6 +1250,15 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "reading" => {
+            if plain.first() == Some(&"dismiss") {
+                let url = plain.get(1).ok_or("Usage: cortexos agent reading dismiss <url>")?;
+                let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+                return print(json!({"dismissed": record.dismiss_reading(url, now)?}));
+            }
+            ("reading_queue", json!({}))
+        }
         "timesheet" => {
             let days = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(7).clamp(1, 366);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
