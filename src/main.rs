@@ -1188,6 +1188,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  hours [weeks]                      your best hours for focused work (default 8 weeks)
   person <name>|hide <name>|show <name>  one person's card, or hide them from cortexOS
   people                             who you talk to, most recent first
   reading [dismiss <url>]            pages you keep reopening but never read
@@ -1252,6 +1253,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "hours" => ("best_hours", json!({"weeks": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(8)})),
         "person" => {
             if matches!(plain.first(), Some(&"hide") | Some(&"show")) {
                 let who = plain[1..].join(" ");

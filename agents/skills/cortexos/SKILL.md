@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent hours
 cortexos agent person "Dana"
 cortexos agent reading
 cortexos agent timesheet 7 --csv > week.csv
@@ -55,6 +56,7 @@ cortexos agent call <tool> '<json arguments>'
 - `timesheet` gives time per project per day, split by device and app.
 - `reading_queue` lists pages the user keeps reopening but never read.
 - `person` gives one person's card (last contact, channels, what about, mentions, promises); `people` lists contacts.
+- `best_hours` says when the user does deep, focused work, by weekday and hour, and how this week compares.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

@@ -216,6 +216,12 @@ fn tools() -> Vec<Value> {
             vec!["who"],
         ),
         (
+            "best_hours",
+            "When the user does focused work, learned from their history: deep-focus minutes per week and app switching for each weekday and local hour, the best slots (deep focus in at least two weeks), and this week against a usual week. Use it to answer 'when should I schedule the hard thing'.",
+            json!({"weeks": {"type": "integer", "minimum": 1, "maximum": 52, "default": 8}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -668,6 +674,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .unwrap_or_default();
             let who = arguments["who"].as_str().ok_or("Expected a name or address")?;
             Ok(serde_json::to_value(record.person_card(who, now).map_err(|err| err.to_string())?).map_err(|err| err.to_string())?)
+        }
+        "best_hours" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let weeks = arguments["weeks"].as_i64().unwrap_or(8).clamp(1, 52);
+            let hours = record.best_hours(now, weeks, crate::habits::local_utc_offset_minutes()).map_err(|err| err.to_string())?;
+            Ok(serde_json::to_value(hours).map_err(|err| err.to_string())?)
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),
