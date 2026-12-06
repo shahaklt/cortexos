@@ -186,6 +186,12 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "timesheet",
+            "Active time per project per day, split by device and app, between two Unix times (default the last 7 days). Each five-minute moment goes to the project capture attributed it to, else the project most of its entries belong to, else a project named in its window title, else '(no project)'. Days are local.",
+            json!({"start": {"type": "integer"}, "end": {"type": "integer"}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -591,6 +597,19 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let limit = arguments["limit"].as_u64().unwrap_or(30).clamp(1, 200) as u32;
             let copies = record.copy_trail(now - days * 86_400, limit).map_err(|err| err.to_string())?;
             Ok(json!({"copies": copies}))
+        }
+        "timesheet" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let end = arguments["end"].as_i64().unwrap_or(now);
+            let start = arguments["start"].as_i64().unwrap_or(end - 7 * 86_400);
+            if start >= end || end - start > 366 * 86_400 {
+                return Err("Expected start before end, at most a year apart".into());
+            }
+            let sheet = record.timesheet(start, end, crate::habits::local_utc_offset_minutes()).map_err(|err| err.to_string())?;
+            Ok(serde_json::to_value(sheet).map_err(|err| err.to_string())?)
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

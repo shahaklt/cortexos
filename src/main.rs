@@ -1188,6 +1188,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  timesheet [days] [--csv]           time per project per day, by device and app (default 7 days)
   copies [days]                      what you copied, from where, and where it went
   source <text>                      where a paragraph came from (or pipe it in)
   fix <command>                      how you fixed this command's last failure
@@ -1248,6 +1249,17 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "timesheet" => {
+            let days = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(7).clamp(1, 366);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            if rest.contains(&"--csv") {
+                let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+                let sheet = record.timesheet(now - days * 86_400, now, cortexos::habits::local_utc_offset_minutes())?;
+                print!("{}", sheet.csv());
+                return Ok(());
+            }
+            ("timesheet", json!({"start": now - days * 86_400, "end": now}))
+        }
         "copies" => ("copy_trail", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(1)})),
         "source" => {
             use std::io::Read;
