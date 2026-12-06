@@ -936,6 +936,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
+        if query == "--private" {
+            // --private MINUTES: pause all capture, here and on linked devices, then resume by itself.
+            let minutes = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .ok_or("Expected --private MINUTES")?
+                .parse::<i64>()?;
+            if !(1..=1440).contains(&minutes) {
+                return Err("Private mode lasts 1 to 1440 minutes".into());
+            }
+            record.pause_capture_for(minutes)?;
+            println!("{}", serde_json::to_string(&record.capture_status()?)?);
+            return Ok(());
+        }
         if query == "--capture-status" || query == "--capture-pause" || query == "--capture-resume"
         {
             let source = arguments

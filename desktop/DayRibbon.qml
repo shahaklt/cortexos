@@ -330,6 +330,12 @@ ApplicationWindow {
         context: Qt.ApplicationShortcut
         onActivated: panic.open()
     }
+    // Private mode for 30 minutes, on every linked device.
+    Shortcut {
+        sequence: "Ctrl+Alt+Shift+P"
+        context: Qt.ApplicationShortcut
+        onActivated: recordBackend.captureStatus(3, "30")
+    }
 
     Dialog {
         id: licences
@@ -420,6 +426,22 @@ ApplicationWindow {
                 text: capturePanel.report && capturePanel.report.paused
                     ? qsTr("Resume capture") : qsTr("Pause capture")
                 onClicked: recordBackend.captureStatus(capturePanel.report.paused ? 2 : 1, "")
+            }
+            Button {
+                objectName: "privateMode"
+                visible: Boolean(capturePanel.report) && !capturePanel.report.paused
+                text: qsTr("Private for 30 minutes")
+                onClicked: recordBackend.captureStatus(3, "30")
+            }
+            Label {
+                objectName: "privateUntil"
+                visible: Boolean(capturePanel.report && capturePanel.report.paused_until)
+                text: visible
+                    ? qsTr("Private until %1, on every linked device. Capture resumes by itself.")
+                        .arg(Qt.formatTime(new Date(capturePanel.report.paused_until * 1000), Qt.locale().timeFormat(Locale.ShortFormat)))
+                    : ""
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
             Button { text: qsTr("Discard recent capture…"); onClicked: panic.open() }
             Button { text: qsTr("Retention…"); onClicked: retention.open() }

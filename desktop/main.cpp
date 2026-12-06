@@ -223,7 +223,9 @@ public:
             if (error == QProcess::FailedToStart)
                 emit queryFailed(captureProcess.errorString());
         });
-        const auto flag = action == 1 ? "--capture-pause" : action == 2 ? "--capture-resume" : "--capture-status";
+        // Action 3 is private mode: source carries the minutes.
+        const auto flag = action == 1 ? "--capture-pause" : action == 2 ? "--capture-resume"
+            : action == 3 ? "--private" : "--capture-status";
         QStringList arguments{database, flag};
         if (!source.isEmpty())
             arguments.append(source);
