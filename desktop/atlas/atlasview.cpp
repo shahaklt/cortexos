@@ -19,9 +19,17 @@ AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
             orbitAnimation.stop();
             filingAnimation.stop();
             filingProgress = 1;
+            if (morphAnimation.state() == QAbstractAnimation::Running) {
+                morphAnimation.stop();
+                morphProgress = 1;
+                emit morphingChanged();
+            }
+            updateTurning();
             refresh();
-        } else if (neuronMode) {
-            impulseTimer.start();
+        } else {
+            if (neuronMode)
+                impulseTimer.start();
+            updateTurning();
         }
     });
     // Set here rather than in QML: the "Corpusbrain 1.0" registration hides QQuickItem's
@@ -50,6 +58,44 @@ AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
         const auto delta = orbitTravel * (progress - orbitProgress);
         orbitProgress = progress;
         orbit(delta.x(), delta.y());
+    });
+    connect(VizState::instance(), &VizState::periodChanged, this, [this] {
+        if (formName == QStringLiteral("anatomy"))
+            return;
+        beginMorph();
+        computeForm();
+        recolour();
+        emit pointsChanged();
+        refresh();
+    });
+    morphAnimation.setStartValue(0.0);
+    morphAnimation.setEndValue(1.0);
+    morphAnimation.setDuration(1500);
+    connect(&morphAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        morphProgress = value.toReal();
+        refresh();
+    });
+    connect(&morphAnimation, &QVariantAnimation::finished, this, [this] {
+        morphProgress = 1;
+        emit morphingChanged();
+        refresh();
+    });
+    faceAnimation.setStartValue(0.0);
+    faceAnimation.setEndValue(1.0);
+    faceAnimation.setDuration(1100);
+    faceAnimation.setEasingCurve(QEasingCurve::InOutCubic);
+    connect(&faceAnimation, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        const auto t = value.toReal();
+        yaw = faceFromYaw + (faceToYaw - faceFromYaw) * t;
+        pitch = faceFromPitch + (faceToPitch - faceFromPitch) * t;
+        refresh();
+    });
+    turnTimer.setInterval(16);
+    connect(&turnTimer, &QTimer::timeout, this, [this] {
+        if (faceAnimation.state() == QAbstractAnimation::Running)
+            return;
+        yaw = std::remainder(yaw + 0.12 * turnSpeedValue, 360.0);
+        refresh();
     });
     cameraAnimation.setStartValue(0.0);
     cameraAnimation.setEndValue(1.0);
@@ -146,7 +192,7 @@ void AtlasView::paint(QPainter *painter)
         QHash<qint64, QPointF> somas;
         for (const auto &point : points) {
             if (pointVisible(point))
-                somas.insert(point.id, project(animatedPosition(point), matrix));
+                somas.insert(point.id, project(displayPosition(point), matrix));
         }
         for (const auto &[from, to] : links) {
             if (!somas.contains(from) || !somas.contains(to))
@@ -162,7 +208,7 @@ void AtlasView::paint(QPainter *painter)
         }
     }
 
-    if (dayEnd > dayStart && !focused && !clusterLayout) {
+    if (dayEnd > dayStart && !focused && !clusterLayout && (formName == QStringLiteral("anatomy") || arrangementValue < 0.3)) {
         for (const auto &rung : rungs) {
             const auto fraction = std::clamp(qreal(rung.time - dayStart) / (dayEnd - dayStart), 0.0, 1.0);
             const auto screen = project(spinePosition(fraction), matrix);
@@ -185,7 +231,7 @@ void AtlasView::paint(QPainter *painter)
     for (const auto &point : points) {
         if (!pointVisible(point))
             continue;
-        const auto screen = project(animatedPosition(point), matrix);
+        const auto screen = project(displayPosition(point), matrix);
         if (!boundingRect().contains(screen))
             continue;
         painter->setPen(Qt::NoPen);
@@ -366,7 +412,7 @@ void AtlasView::setRecords(const QVariantList &incoming)
     refresh();
 }
 
-const QVector<qsizetype> &AtlasView::folderPatch(qint64 folder, const QVector<QVector3D> &vertices)
+const QVector<qsizetype> &AtlasView::folderPatch(qint64 folder, const QVector<QVector3D> &vertices, float share)
 {
     const auto cached = folderPatches.constFind(folder);
     if (cached != folderPatches.constEnd())
@@ -374,7 +420,8 @@ const QVector<qsizetype> &AtlasView::folderPatch(qint64 folder, const QVector<QV
 
     const auto anchorIndex = qsizetype(stableMix(quint64(folder)) % vertices.size());
     const auto anchor = vertices[anchorIndex];
-    const auto radius = extent * 0.055f;
+    // Bigger folders claim more cortex, so a full record lights the whole brain.
+    const auto radius = extent * (0.055f + 0.2f * std::sqrt(std::clamp(share, 0.0f, 1.0f)));
     const auto stride = std::max<qsizetype>(1, vertices.size() / 20000);
     QVector<qsizetype> patch{anchorIndex};
     for (qsizetype index = 0; index < vertices.size(); index += stride) {
@@ -403,6 +450,12 @@ void AtlasView::placeRecords()
             inboxOrigins.insert(point.id, point.position);
     }
     points.clear();
+    formInputs.clear();
+    folderPatches.clear();
+    QHash<qint64, int> folderSizes;
+    for (const auto &value : records)
+        folderSizes[value.toMap().value(QStringLiteral("folder_id")).toLongLong()]++;
+    const auto recordCount = float(std::max<qsizetype>(1, records.size()));
     const auto cortex = atlas.constFind(QStringLiteral("cortex"));
     const auto cord = atlas.constFind(QStringLiteral("cord"));
     if (cortex == atlas.constEnd())
@@ -448,7 +501,7 @@ void AtlasView::placeRecords()
             position.setY(cordBottom.y() + (position.y() - cordBottom.y()) * 0.16f);
         } else {
             const auto &vertices = cortex->vertices;
-            const auto &patch = folderPatch(folder, vertices);
+            const auto &patch = folderPatch(folder, vertices, folderSizes.value(folder) / recordCount);
             position = vertices[patch[stableMix(quint64(id)) % patch.size()]];
         }
         auto colour = recordColour(QStringLiteral("folder"), QString::number(folder), dataPalette);
@@ -460,9 +513,23 @@ void AtlasView::placeRecords()
         const auto degree = item.value(QStringLiteral("links")).toDouble();
         const auto radius = std::min(3.0, 0.75 + std::min(1.25, std::log1p(words) / 5)
                                      + std::min(1.0, std::log1p(degree) / 4));
-        points.append({id, position, colour, radius,
-                       item.value(QStringLiteral("review_pending")).toBool(), unfiled, folder,
-                       item.value(QStringLiteral("folder_name")).toString(), qint64(time)});
+        RecordPoint point{id, position, colour, radius,
+                          item.value(QStringLiteral("review_pending")).toBool(), unfiled, folder,
+                          item.value(QStringLiteral("folder_name")).toString(), qint64(time)};
+        point.alpha = float(colour.alphaF());
+        points.append(point);
+        forms::Input input;
+        input.id = id;
+        input.time = time;
+        input.added = item.value(QStringLiteral("added_at"), time).toLongLong();
+        input.folder = unfiled ? 0 : folder;
+        input.folderName = point.folderName;
+        input.source = item.value(QStringLiteral("source")).toString();
+        input.kind = item.value(QStringLiteral("kind")).toString();
+        input.project = item.value(QStringLiteral("project")).toString();
+        input.words = int(words);
+        input.links = int(degree);
+        formInputs.append(input);
     }
     filingAnimation.stop();
     filingOrigins.clear();
@@ -479,6 +546,8 @@ void AtlasView::placeRecords()
         filingProgress = 0;
         filingAnimation.start();
     }
+    computeForm();
+    recolour();
     emit pointsChanged();
 }
 
@@ -501,7 +570,7 @@ qint64 AtlasView::pointAt(qreal x, qreal y) const
     for (const auto &point : points) {
         if (!pointVisible(point))
             continue;
-        const auto delta = project(animatedPosition(point), matrix) - cursor;
+        const auto delta = project(displayPosition(point), matrix) - cursor;
         const auto distance = QPointF::dotProduct(delta, delta);
         if (distance < nearest) {
             nearest = distance;
@@ -581,7 +650,294 @@ void AtlasView::setLinks(const QVariantList &incoming)
 
 bool AtlasView::pointVisible(const RecordPoint &point) const
 {
+    if (hideUnsortedValue && point.unfiled && formName != QStringLiteral("anatomy"))
+        return false;
     return !neuronMode || (!point.unfiled && point.folder == neuronFolder);
+}
+
+// ----- Forms -----------------------------------------------------------------------------------
+
+static float easeInOutCubic(float t)
+{
+    return t < 0.5f ? 4 * t * t * t : 1 - std::pow(-2 * t + 2, 3.0f) / 2;
+}
+
+QVector3D AtlasView::formWorld(const QVector3D &normalised) const
+{
+    return center + normalised * (extent * 0.3f);
+}
+
+QVector3D AtlasView::displayPosition(const RecordPoint &point) const
+{
+    const auto anatomy = animatedPosition(point);
+    QVector3D target = anatomy;
+    if (formName != QStringLiteral("anatomy") && arrangementValue > 0) {
+        const auto a = float(arrangementValue);
+        const auto blend = a * a * (3 - 2 * a);
+        target = anatomy + (formWorld(point.layout) - anatomy) * blend;
+    }
+    if (morphProgress >= 1)
+        return target;
+    // Each point leaves on its own beat (left to right, with a little noise) and arcs towards
+    // the viewer mid-flight, so a change of form reads as one flowing sweep.
+    const float t = std::clamp((float(morphProgress) - point.delay) / 0.6f, 0.0f, 1.0f);
+    const float e = easeInOutCubic(t);
+    const float lift = std::sin(e * 3.14159265f) * extent * 0.06f;
+    return point.from + (target - point.from) * e + QVector3D(0, 0, lift);
+}
+
+void AtlasView::computeForm()
+{
+    if (formName == QStringLiteral("anatomy") || formInputs.isEmpty()) {
+        formResult = {};
+        emit formChanged();
+        return;
+    }
+    spec.form = formName;
+    // Forms use the global time window: only entries inside it are arranged (the rest are not
+    // drawn), so the answers speak for the window too.
+    const auto *state = VizState::instance();
+    QVector<forms::Input> chosen;
+    QVector<qsizetype> slot(points.size(), -1);
+    chosen.reserve(formInputs.size());
+    for (qsizetype i = 0; i < formInputs.size(); ++i) {
+        if (state->inPeriod(formInputs[i].time)) {
+            slot[i] = chosen.size();
+            chosen.append(formInputs[i]);
+        }
+    }
+    formResult = forms::layout(chosen, spec);
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        auto &point = points[i];
+        const auto k = slot.value(i, -1);
+        point.layout = k >= 0 ? formResult.positions.value(k) : QVector3D();
+        point.formGroup = k >= 0 ? formResult.group.value(k) : 0;
+        const auto jitter = float(stableMix(quint64(point.id) ^ 0x5bd1e995u) & 0xffff) / 65536.0f;
+        const auto across = std::clamp((point.layout.x() + 1.6f) / 3.2f, 0.0f, 1.0f);
+        point.delay = 0.4f * (0.7f * across + 0.3f * jitter);
+    }
+    emit formChanged();
+}
+
+void AtlasView::beginMorph()
+{
+    for (auto &point : points)
+        point.from = displayPosition(point);
+    if (VizState::instance()->reducedMotion()) {
+        morphProgress = 1;
+        return;
+    }
+    morphAnimation.stop();
+    morphProgress = 0;
+    emit morphingChanged();
+    morphAnimation.start();
+}
+
+void AtlasView::recolour()
+{
+    if (colourMode == QStringLiteral("folder") && formName == QStringLiteral("anatomy"))
+        return;
+    for (qsizetype i = 0; i < points.size(); ++i) {
+        auto &point = points[i];
+        QColor colour;
+        const auto &input = formInputs.value(i);
+        if (colourMode == QStringLiteral("form"))
+            colour = formName == QStringLiteral("anatomy") ? recordColour(QStringLiteral("folder"), QString::number(point.folder), dataPalette)
+                                                           : recordColour(QStringLiteral("group"), QString::number(point.formGroup + 1), dataPalette);
+        else if (colourMode == QStringLiteral("source"))
+            colour = recordColour(QStringLiteral("source"), input.source, dataPalette);
+        else if (colourMode == QStringLiteral("kind"))
+            colour = recordColour(QStringLiteral("kind"), input.kind, dataPalette);
+        else if (colourMode == QStringLiteral("project"))
+            colour = recordColour(QStringLiteral("tag"), input.project, dataPalette);
+        else if (colourMode == QStringLiteral("none"))
+            colour = QColor(Qt::white);
+        else
+            colour = recordColour(QStringLiteral("folder"), QString::number(point.unfiled ? 0 : point.folder), dataPalette);
+        // Arranged points glow brighter than the anatomy's aged ones, like the reference.
+        colour.setAlphaF(formName == QStringLiteral("anatomy") ? point.alpha : std::min(1.0f, 0.35f + point.alpha));
+        point.colour = colour;
+    }
+}
+
+void AtlasView::setLayoutForm(const QString &form)
+{
+    const auto next = form.isEmpty() ? QStringLiteral("anatomy") : form;
+    if (next == formName)
+        return;
+    beginMorph();
+    formName = next;
+    computeForm();
+    recolour();
+    if (formName != QStringLiteral("anatomy") && arrangementValue <= 0) {
+        arrangementValue = 1;
+        emit arrangementChanged();
+    }
+    faceCamera();
+    updateTurning();
+    emit pointsChanged();
+    refresh();
+}
+
+void AtlasView::setFormSpec(const QVariantMap &incoming)
+{
+    if (incoming == specMap)
+        return;
+    specMap = incoming;
+    spec.axisA = incoming.value(QStringLiteral("axisA")).toString();
+    spec.orderA = incoming.value(QStringLiteral("orderA"), QStringLiteral("date")).toString();
+    spec.axisB = incoming.value(QStringLiteral("axisB")).toString();
+    spec.orderB = incoming.value(QStringLiteral("orderB"), QStringLiteral("count")).toString();
+    spec.swap = incoming.value(QStringLiteral("swap")).toBool();
+    spec.counts = incoming.value(QStringLiteral("counts")).toBool();
+    spec.threeD = incoming.value(QStringLiteral("threeD")).toBool();
+    spec.tree = incoming.value(QStringLiteral("tree")).toBool();
+    spec.ownPeak = incoming.value(QStringLiteral("ownPeak")).toBool();
+    spec.keep = incoming.value(QStringLiteral("keep"), 24).toInt();
+    if (formName == QStringLiteral("anatomy")) {
+        emit formChanged();
+        return;
+    }
+    beginMorph();
+    computeForm();
+    recolour();
+    faceCamera();
+    updateTurning();
+    emit pointsChanged();
+    refresh();
+}
+
+void AtlasView::setArrangement(qreal value)
+{
+    value = std::clamp(value, 0.0, 1.0);
+    if (qFuzzyCompare(value + 1, arrangementValue + 1))
+        return;
+    const bool crossed = (value > 0.5) != (arrangementValue > 0.5);
+    arrangementValue = value;
+    emit arrangementChanged();
+    if (crossed) {
+        faceCamera();
+        updateTurning();
+    }
+    emit pointsChanged();
+    refresh();
+}
+
+void AtlasView::faceCamera()
+{
+    // Flat forms turn to face the viewer; anatomy and 3D forms return to the three-quarter view.
+    const bool flat = formName != QStringLiteral("anatomy") && arrangementValue > 0.5 && formResult.flat;
+    faceToYaw = flat ? 0 : -27;
+    faceToPitch = flat ? 0 : 12;
+    if (qFuzzyCompare(yaw + 1000, faceToYaw + 1000) && qFuzzyCompare(pitch + 1000, faceToPitch + 1000))
+        return;
+    faceFromYaw = std::remainder(yaw, 360.0);
+    faceFromPitch = pitch;
+    if (VizState::instance()->reducedMotion()) {
+        yaw = faceToYaw;
+        pitch = faceToPitch;
+        refresh();
+        return;
+    }
+    faceAnimation.stop();
+    faceAnimation.start();
+}
+
+void AtlasView::setTurning(bool enabled)
+{
+    if (turningOn == enabled)
+        return;
+    turningOn = enabled;
+    emit motionChanged();
+    updateTurning();
+}
+
+void AtlasView::setTurnSpeed(qreal speed)
+{
+    speed = std::clamp(speed, 0.1, 4.0);
+    if (qFuzzyCompare(speed, turnSpeedValue))
+        return;
+    turnSpeedValue = speed;
+    emit motionChanged();
+}
+
+void AtlasView::updateTurning()
+{
+    // Turning only spins things with depth: the anatomy and the 3D forms.
+    const bool flat = formName != QStringLiteral("anatomy") && arrangementValue > 0.5 && formResult.flat;
+    const bool run = turningOn && !flat && !VizState::instance()->reducedMotion();
+    if (run && !turnTimer.isActive())
+        turnTimer.start();
+    else if (!run)
+        turnTimer.stop();
+}
+
+void AtlasView::setColourBy(const QString &mode)
+{
+    if (colourMode == mode)
+        return;
+    colourMode = mode;
+    if (mode == QStringLiteral("folder"))
+        placeRecords();
+    else
+        recolour();
+    emit formChanged();
+    emit pointsChanged();
+    refresh();
+}
+
+void AtlasView::setHideUnsorted(bool hide)
+{
+    if (hideUnsortedValue == hide)
+        return;
+    hideUnsortedValue = hide;
+    emit formChanged();
+    emit pointsChanged();
+    refresh();
+}
+
+QVariantList AtlasView::formLabels() const
+{
+    QVariantList out;
+    for (const auto &label : formResult.labels) {
+        const auto world = formWorld(label.at);
+        out.append(QVariantMap{{QStringLiteral("text"), label.text},
+                               {QStringLiteral("x"), world.x()}, {QStringLiteral("y"), world.y()}, {QStringLiteral("z"), world.z()},
+                               {QStringLiteral("angle"), label.angle}, {QStringLiteral("align"), label.align},
+                               {QStringLiteral("boxed"), label.boxed}, {QStringLiteral("weight"), label.weight}});
+    }
+    return out;
+}
+
+QPointF AtlasView::projectForm(qreal x, qreal y, qreal z) const
+{
+    return project(QVector3D(float(x), float(y), float(z)), orientation());
+}
+
+bool AtlasView::formAnimating() const
+{
+    return morphProgress < 1 || faceAnimation.state() == QAbstractAnimation::Running || turnTimer.isActive() || filingProgress < 1;
+}
+
+QVector<AtlasView::GpuGuide> AtlasView::guidePoints() const
+{
+    QVector<GpuGuide> out;
+    if (!guidesShown || formName == QStringLiteral("anatomy") || arrangementValue <= 0.02)
+        return out;
+    const auto a = float(arrangementValue);
+    const float fade = a * a * (3 - 2 * a) * float(morphProgress * morphProgress);
+    if (fade <= 0.01f)
+        return out;
+    out.reserve(formResult.guides.size());
+    for (const auto &guide : formResult.guides) {
+        QColor colour = guide.group < 0 ? QColor(Qt::white)
+                                        : recordColour(QStringLiteral("group"), QString::number(guide.group + 1), dataPalette);
+        if (guide.group >= 0 && colourMode == QStringLiteral("none"))
+            colour = QColor(Qt::white);
+        colour.setAlphaF(std::clamp(guide.alpha * fade, 0.0f, 1.0f));
+        out.append({formWorld(guide.at), colour});
+    }
+    return out;
 }
 
 void AtlasView::setNeurons(bool enabled)
@@ -708,7 +1064,7 @@ QVector<AtlasView::GpuPoint> AtlasView::gpuPoints() const
     QVector<GpuPoint> out;
     out.reserve(points.size());
     for (const auto &point : points) {
-        out.append({point.id, animatedPosition(point), point.colour, float(point.radius), point.reviewPending,
+        out.append({point.id, displayPosition(point), point.colour, float(point.radius), point.reviewPending,
                     pointVisible(point), point.folder, point.unfiled, point.time});
     }
     return out;
@@ -738,11 +1094,13 @@ AtlasView::MeshState AtlasView::meshState() const
     // Same rules as paint(): level of detail from zoom and the quality cap, body fades in below
     // zoom 0.68, the cord follows the spine opacity, the cortex dims in neuron mode.
     MeshState state;
-    state.visible = !clusterLayout && !atlas.isEmpty();
+    // The anatomy fades out as the record is arranged into a form.
+    const float arranged = formName == QStringLiteral("anatomy") ? 0.0f : float(arrangementValue);
+    state.visible = !clusterLayout && !atlas.isEmpty() && arranged < 0.98f;
     state.lod = std::min(quality, zoom < 0.52 ? 1 : zoom < 0.82 ? 2 : 3);
     state.bodyOpacity = float(std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0));
     state.spineOpacity = float(spineOpacity);
     state.neuronMode = neuronMode;
-    state.brightness = float(brightness);
+    state.brightness = float(brightness) * (1 - arranged);
     return state;
 }

@@ -26,10 +26,12 @@ void BrainPointsViz::setAtlas(AtlasView *atlas)
         source->setDrawPoints(false);
         connect(source, &AtlasView::viewChanged, this, [this] {
             followCamera();
-            // Filing migrations move points every frame for 900 ms; rebuild while they run.
-            if (source->filingInProgress())
+            // Filing, morphs between forms and the guides' fade move points every frame.
+            if (source->filingInProgress() || source->morphing())
                 invalidate();
         });
+        connect(source, &AtlasView::formChanged, this, [this] { invalidate(); });
+        connect(source, &AtlasView::arrangementChanged, this, [this] { invalidate(); });
         connect(source, &AtlasView::pointsChanged, this, [this] { invalidate(); });
         connect(source, &AtlasView::neuronsChanged, this, [this] { invalidate(); });
         connect(source, &AtlasView::selectedChanged, this, [this] {
@@ -76,7 +78,7 @@ void BrainPointsViz::followCamera()
 
 bool BrainPointsViz::animating() const
 {
-    return source && source->filingInProgress();
+    return source && source->formAnimating();
 }
 
 void BrainPointsViz::hoverAt(qreal x, qreal y)
@@ -160,6 +162,21 @@ void BrainPointsViz::buildMarks(QVector<Mark> &out, QStringList &keys, QStringLi
         folderOf.insert(key, point.unfiled ? 0 : point.folder);
         if (point.reviewPending)
             reviewKeys.insert(key);
+        out.append(mark);
+    }
+    // Form guides: axes, outlines, chords and tree branches, as fine dots under the points.
+    const auto guides = source->guidePoints();
+    for (const auto &guide : guides) {
+        Mark mark;
+        mark.shape = Circle;
+        mark.x = guide.position.x();
+        mark.y = guide.position.y();
+        mark.z = guide.position.z();
+        mark.width = mark.height = 1.6f;
+        paint(mark, guide.colour);
+        mark.id = float(keys.size());
+        keys.append(QStringLiteral("guide:0"));
+        tips.append(QString());
         out.append(mark);
     }
     followCamera();

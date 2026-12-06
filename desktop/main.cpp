@@ -1028,6 +1028,12 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("recordBackend", &backend);
     engine.rootContext()->setContextProperty("galleryPage", qEnvironmentVariable("CORPUSBRAIN_VIZ_PAGE"));
     engine.rootContext()->setContextProperty("startupView", qEnvironmentVariable("CORPUSBRAIN_OPEN_VIEW"));
+    // Developer: open on one form (CORPUSBRAIN_FORM=wheel), or play the scripted tour that walks
+    // through every form, answer, palette and page (CORPUSBRAIN_TOUR=1), for screenshots and video.
+    engine.rootContext()->setContextProperty("devForm", qEnvironmentVariable("CORPUSBRAIN_FORM"));
+    // CORPUSBRAIN_TOUR=2 plays the tour without captions, for music edits.
+    engine.rootContext()->setContextProperty("devTour", qEnvironmentVariableIntValue("CORPUSBRAIN_TOUR") >= 1);
+    engine.rootContext()->setContextProperty("devTourCaptions", qEnvironmentVariableIntValue("CORPUSBRAIN_TOUR") == 1);
     engine.load(QUrl(qEnvironmentVariableIntValue("CORPUSBRAIN_VIZ_GALLERY") == 1
                          ? QStringLiteral("qrc:/viz/VizGallery.qml")
                          : QStringLiteral("qrc:/DayRibbon.qml")));

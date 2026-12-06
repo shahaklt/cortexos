@@ -12,6 +12,13 @@ pub struct BrainPoint {
     pub words: usize,
     pub links: u64,
     pub review_pending: bool,
+    /// Where the entry came from (import, claude-code, chatgpt, email...): an axis in the forms.
+    pub source: String,
+    /// What the entry is (document, conversation, note...): an axis in the forms.
+    pub kind: String,
+    /// When it entered the record, as opposed to when it happened.
+    pub added_at: i64,
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -37,7 +44,7 @@ impl Record {
         self.read(|db| {
             let mut query = db.prepare_cached(
                 "WITH visible AS (
-                    SELECT id, occurred_at, content FROM entries WHERE tier = 1 AND tombstoned = 0
+                    SELECT id, occurred_at, content, source, kind, ingested_at, project_id FROM entries WHERE tier = 1 AND tombstoned = 0
                  ), degrees AS (
                     SELECT id, count(*) AS n FROM (
                         SELECT from_entry AS id FROM links JOIN entries ON to_entry = entries.id WHERE tombstoned = 0
@@ -54,8 +61,10 @@ impl Record {
                  )
                  SELECT visible.id, folders_by_entry.folder_id, visible.occurred_at,
                         coalesce(entry_versions.content, visible.content), coalesce(degrees.n, 0),
-                        pending.entry_id IS NOT NULL, folders.name
+                        pending.entry_id IS NOT NULL, folders.name,
+                        visible.source, visible.kind, visible.ingested_at, projects.name
                  FROM visible
+                 LEFT JOIN projects ON projects.id = visible.project_id
                  LEFT JOIN folders_by_entry ON folders_by_entry.entry_id = visible.id
                  LEFT JOIN folders ON folders.id = folders_by_entry.folder_id
                  LEFT JOIN degrees ON degrees.id = visible.id
@@ -76,6 +85,10 @@ impl Record {
                     words: text.split_whitespace().count(),
                     links: row.get(4)?,
                     review_pending: row.get(5)?,
+                    source: row.get(7)?,
+                    kind: row.get(8)?,
+                    added_at: row.get(9)?,
+                    project: row.get(10)?,
                 })
             })?.collect()
         })

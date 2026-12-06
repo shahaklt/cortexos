@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mesh.h"
+#include "../viz/formengine.h"
 #include <QQuickPaintedItem>
 #include <QVariantList>
 #include <QMatrix4x4>
@@ -36,6 +37,23 @@ class AtlasView : public QQuickPaintedItem
     Q_PROPERTY(bool drawPoints READ drawPoints WRITE setDrawPoints NOTIFY viewChanged)
     // False when a BrainMeshViz draws the anatomy vertices on the GPU.
     Q_PROPERTY(bool drawMesh READ drawMesh WRITE setDrawMesh NOTIFY viewChanged)
+    // Forms: "anatomy" or one of forms::formKeys()/answerKeys(). The points morph between them.
+    Q_PROPERTY(QString layoutForm READ layoutForm WRITE setLayoutForm NOTIFY formChanged)
+    // {axisA, orderA, axisB, orderB, swap, counts, threeD, tree, ownPeak, keep}
+    Q_PROPERTY(QVariantMap formSpec READ formSpec WRITE setFormSpec NOTIFY formChanged)
+    // 0 = anatomy, 1 = the chosen layout; values between blend the two.
+    Q_PROPERTY(qreal arrangement READ arrangement WRITE setArrangement NOTIFY arrangementChanged)
+    Q_PROPERTY(bool turning READ turning WRITE setTurning NOTIFY motionChanged)
+    Q_PROPERTY(qreal turnSpeed READ turnSpeed WRITE setTurnSpeed NOTIFY motionChanged)
+    // folder, form (the layout's own groups), source, kind, project or none.
+    Q_PROPERTY(QString colourBy READ colourBy WRITE setColourBy NOTIFY formChanged)
+    Q_PROPERTY(bool hideUnsorted READ hideUnsorted WRITE setHideUnsorted NOTIFY formChanged)
+    Q_PROPERTY(QVariantList formLabels READ formLabels NOTIFY formChanged)
+    Q_PROPERTY(QString formQuestion READ formQuestion NOTIFY formChanged)
+    Q_PROPERTY(QString formAnswer READ formAnswer NOTIFY formChanged)
+    Q_PROPERTY(QStringList formGroups READ formGroups NOTIFY formChanged)
+    Q_PROPERTY(bool morphing READ morphing NOTIFY morphingChanged)
+    Q_PROPERTY(bool showGuides READ showGuides WRITE setShowGuides NOTIFY formChanged)
 
 public:
     struct GpuPoint {
@@ -49,6 +67,42 @@ public:
         bool unfiled;
         qint64 time;
     };
+    struct GpuGuide {
+        QVector3D position;
+        QColor colour;
+    };
+
+    QString layoutForm() const { return formName; }
+    void setLayoutForm(const QString &form);
+    QVariantMap formSpec() const { return specMap; }
+    void setFormSpec(const QVariantMap &spec);
+    qreal arrangement() const { return arrangementValue; }
+    void setArrangement(qreal value);
+    bool turning() const { return turningOn; }
+    void setTurning(bool enabled);
+    qreal turnSpeed() const { return turnSpeedValue; }
+    void setTurnSpeed(qreal speed);
+    QString colourBy() const { return colourMode; }
+    void setColourBy(const QString &mode);
+    bool hideUnsorted() const { return hideUnsortedValue; }
+    void setHideUnsorted(bool hide);
+    QVariantList formLabels() const;
+    QString formQuestion() const { return formResult.question; }
+    QString formAnswer() const { return formResult.answer; }
+    QStringList formGroups() const { return formResult.groupNames; }
+    bool morphing() const { return morphProgress < 1; }
+    bool showGuides() const { return guidesShown; }
+    void setShowGuides(bool shown) { if (guidesShown == shown) return; guidesShown = shown; emit formChanged(); emit pointsChanged(); refresh(); }
+    // True while anything moves on its own: morphs, facing the camera, turning, filing.
+    bool formAnimating() const;
+    QVector<GpuGuide> guidePoints() const;
+    Q_INVOKABLE QPointF projectForm(qreal x, qreal y, qreal z) const;
+    Q_INVOKABLE QStringList axisRoles(const QString &form) const { return forms::axisRoles(form); }
+    Q_INVOKABLE QStringList defaultAxes(const QString &form) const { return forms::defaultAxes(form); }
+    Q_INVOKABLE QVariantList dimensions() const { return forms::dimensions(); }
+    Q_INVOKABLE QStringList formKeys() const { return forms::formKeys(); }
+    Q_INVOKABLE QStringList answerKeys() const { return forms::answerKeys(); }
+    Q_INVOKABLE QString questionFor(const QString &form) const { return forms::question(form); }
 
     explicit AtlasView(QQuickItem *parent = nullptr);
     struct MeshState {
@@ -111,6 +165,10 @@ signals:
     void brainFocusedChanged();
     void selectedChanged();
     void neuronsChanged();
+    void formChanged();
+    void arrangementChanged();
+    void motionChanged();
+    void morphingChanged();
 
 private:
     void refresh();
@@ -126,7 +184,35 @@ private:
         qint64 folder;
         QString folderName;
         qint64 time = 0;
+        QVector3D layout;       // normalised form position
+        QVector3D from;         // world position when the current morph began
+        float delay = 0;        // morph stagger, 0..0.4
+        int formGroup = 0;
+        float alpha = 1;
     };
+    QString formName = QStringLiteral("anatomy");
+    forms::Spec spec;
+    QVariantMap specMap;
+    forms::Result formResult;
+    QVector<forms::Input> formInputs;
+    qreal arrangementValue = 0;
+    qreal morphProgress = 1;
+    QVariantAnimation morphAnimation;
+    QVariantAnimation faceAnimation;
+    qreal faceFromYaw = 0, faceFromPitch = 0, faceToYaw = 0, faceToPitch = 0;
+    QTimer turnTimer;
+    bool turningOn = false;
+    qreal turnSpeedValue = 1;
+    QString colourMode = QStringLiteral("folder");
+    bool hideUnsortedValue = false;
+    bool guidesShown = true;
+    void computeForm();
+    void beginMorph();
+    void recolour();
+    void faceCamera();
+    void updateTurning();
+    QVector3D formWorld(const QVector3D &normalised) const;
+    QVector3D displayPosition(const RecordPoint &point) const;
 
     bool pointVisible(const RecordPoint &point) const;
     QString dataPalette = QStringLiteral("Default");
@@ -143,7 +229,7 @@ private:
     QHash<qint64, QVector3D> filingOrigins;
     QVariantAnimation filingAnimation;
     qreal filingProgress = 1;
-    const QVector<qsizetype> &folderPatch(qint64 folder, const QVector<QVector3D> &vertices);
+    const QVector<qsizetype> &folderPatch(qint64 folder, const QVector<QVector3D> &vertices, float share = 0);
     QHash<qint64, QVector<qsizetype>> folderPatches;
     void moveCamera(int duration);
     QVector3D spinePosition(qreal fraction) const;

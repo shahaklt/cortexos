@@ -26,7 +26,8 @@ VIZ = palettestore \
     versionstripviz \
     sphereviz \
     brainpointsviz \
-    brainmeshviz
+    brainmeshviz \
+    formengine
 for(unit, VIZ) {
     SOURCES += viz/$${unit}.cpp
     HEADERS += viz/$${unit}.h

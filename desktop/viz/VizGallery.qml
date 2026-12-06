@@ -12,7 +12,7 @@ ApplicationWindow {
     height: 900
     visible: true
     color: Tokens.ground
-    title: "corpusbrain viz gallery"
+    title: "cortexOS viz gallery"
 
     property var folders: [
         { key: "folder:1", label: "Thesis", value: 412 },

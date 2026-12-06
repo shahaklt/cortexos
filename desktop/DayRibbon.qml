@@ -13,7 +13,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 640
     visible: true
-    title: recordBackend.isDemo ? qsTr("corpusbrain · Demo") : qsTr("corpusbrain")
+    title: recordBackend.isDemo ? qsTr("cortexOS · Demo") : qsTr("cortexOS")
     color: activeTheme.background
     font.family: "Ubuntu"
     Material.theme: Material.Dark
@@ -65,6 +65,7 @@ ApplicationWindow {
         category: "CanvasShell"
         property bool showViewPanel: false
         property bool splitCanvas: false
+        property bool showForms: true
         property int themeIndex: 0
         property string acknowledgedEncryptionStatus: ""
     }
@@ -128,6 +129,7 @@ ApplicationWindow {
         case "add": addNote.open(); break
         case "capture": capturePanel.open(); break
         case "more": navigationMenu.popup(); break
+        case "protection": showRecordTrust(); break
         }
     }
 
@@ -258,7 +260,7 @@ ApplicationWindow {
             Label {
                 visible: recordBackend.vaultPath.length > 0
                 text: recordBackend.globalDailyShortcut ? qsTr("Global daily-note shortcut enabled")
-                    : qsTr("Ctrl+Alt+D works inside corpusbrain")
+                    : qsTr("Ctrl+Alt+D works inside cortexOS")
             }
         }
     }
@@ -346,7 +348,7 @@ ApplicationWindow {
         contentItem: Label {
             wrapMode: Text.Wrap
             textFormat: Text.RichText
-            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>corpusbrain groups and triangulates selected structures and converts the coordinates to Y-up. The adapted mesh is distributed under CC BY-SA 4.0.</p>")
+            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>cortexOS groups and triangulates selected structures and converts the coordinates to Y-up. The adapted mesh is distributed under CC BY-SA 4.0.</p>")
             onLinkActivated: link => Qt.openUrlExternally(link)
         }
     }
@@ -624,7 +626,8 @@ ApplicationWindow {
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
-        height: 40
+        height: window.compactShell ? 40 : 0
+        visible: window.compactShell
         color: window.activeTheme.panel
         Rectangle {
             anchors.left: parent.left
@@ -646,8 +649,8 @@ ApplicationWindow {
                 topPadding: 0
                 bottomPadding: 0
                 hoverEnabled: true
-                text: qsTr("corpusbrain")
-                Accessible.name: qsTr("corpusbrain mindspaces")
+                text: qsTr("cortexOS")
+                Accessible.name: qsTr("cortexOS mindspaces")
                 onClicked: spaces.showSpace("")
                 background: Rectangle {
                     radius: 6
@@ -727,28 +730,30 @@ ApplicationWindow {
         }
     }
 
-    NavigationRail {
+    Sidebar {
         id: rail
         anchors.left: parent.left
         anchors.top: topBar.bottom
         anchors.bottom: parent.bottom
-        width: visible ? 56 : 0
+        width: visible ? 176 : 0
         visible: !window.compactShell
-        compact: false
         active: window.activeView
-        actions: window.railActions
-        surfaceColor: window.activeTheme.panel
-        borderColor: window.activeTheme.border
-        accentColor: window.activeTheme.accent
+        entries: brainCanvas.item?.entries || []
+        groups: navigator.groups
+        currentGroup: navigator.currentId
+        palette: recordBackend.dataPalette
+        protection: window.encryptionLabel
         onActivated: key => window.navigate(key)
+        onMapRequested: navigator.open()
     }
 
     // Health: encryption, backup and indexing as three 7 px dots. Filled is good, hollow needs
     // attention, the red role is failing. Each opens record protection.
     VizFrame {
-        anchors.horizontalCenter: rail.horizontalCenter
+        anchors.right: rail.right
+        anchors.rightMargin: 12
         anchors.bottom: rail.bottom
-        anchors.bottomMargin: 10
+        anchors.bottomMargin: 14
         width: 36
         height: 8
         visible: rail.visible
@@ -771,32 +776,6 @@ ApplicationWindow {
         }
     }
 
-    ToolButton {
-        anchors.left: rail.left
-        anchors.bottom: rail.bottom
-        anchors.bottomMargin: 28
-        anchors.leftMargin: 4
-        width: 48
-        height: 48
-        padding: 0
-        visible: rail.visible
-        Accessible.name: qsTr("Open group map")
-        ToolTip.visible: hovered
-        ToolTip.text: qsTr("Group map")
-        onClicked: navigator.open()
-        background: Rectangle {
-            radius: 6
-            color: parent.hovered ? "#1a1a1a" : "transparent"
-            border.width: 1
-            border.color: window.activeTheme.border
-        }
-        contentItem: GroupMap {
-            groups: navigator.groups
-            currentId: navigator.currentId
-            miniature: true
-        }
-    }
-
     NavigationRail {
         id: compactBar
         anchors.left: parent.left
@@ -816,10 +795,14 @@ ApplicationWindow {
     ViewPanel {
         id: viewPanel
         objectName: "viewPanel"
+        z: 5
         anchors.top: topBar.bottom
-        anchors.bottom: compactBar.top
+        anchors.topMargin: 44
         anchors.right: parent.right
-        width: visible ? 320 : 0
+        anchors.rightMargin: 12 + (brainCanvas.item ? brainCanvas.item.detailWidth : 0)
+        width: 248
+        height: Math.min(560, window.height - topBar.height - compactBar.height - 64)
+        atlas: brainCanvas.item ? brainCanvas.item.atlas : null
         visible: shellSettings.showViewPanel
         appearance: window.canvasAppearance
         themes: window.themes
@@ -845,12 +828,13 @@ ApplicationWindow {
     }
 
     ColumnLayout {
+        id: stage
         anchors.top: topBar.bottom
         anchors.left: rail.right
-        anchors.right: viewPanel.left
+        anchors.right: parent.right
         anchors.bottom: compactBar.top
-        anchors.margins: 16
-        spacing: 8
+        anchors.bottomMargin: 8
+        spacing: 4
 
         Label {
             visible: window.error.length > 0
@@ -882,6 +866,8 @@ ApplicationWindow {
                 source: typeof atlasInputPath !== "undefined" && atlasInputPath.length
                     ? "AtlasCanvas.qml" : ""
                 onLoaded: {
+                    item.formsVisible = Qt.binding(() => shellSettings.showForms && !window.narrowShell)
+                    item.formsCloseRequested.connect(() => shellSettings.showForms = false)
                     item.appearance = Qt.binding(() => window.canvasAppearance)
                     item.activity = Qt.binding(() => window.activity)
                     item.dayHours = Qt.binding(() => window.hours)
@@ -960,6 +946,8 @@ ApplicationWindow {
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
             spacing: 8
             ToolButton {
                 text: qsTr("‹")
@@ -972,9 +960,8 @@ ApplicationWindow {
                     day.setDate(day.getDate() + window.dayOffset)
                     return Qt.formatDate(day, Qt.locale().dateFormat(Locale.LongFormat))
                 }
-                font.pixelSize: 14
-                font.weight: Font.Medium
-                color: "#ffffff"
+                font.pixelSize: 11
+                color: Qt.rgba(1, 1, 1, 0.8)
             }
             ToolButton {
                 text: qsTr("›")
@@ -988,7 +975,9 @@ ApplicationWindow {
             id: ribbon
             objectName: "dayRibbon"
             Layout.fillWidth: true
-            Layout.preferredHeight: 85
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
+            Layout.preferredHeight: 56
             activeFocusOnTab: true
             Accessible.name: qsTr("Day ribbon")
             Keys.onLeftPressed: window.stepMoment(-1)
@@ -1041,4 +1030,173 @@ ApplicationWindow {
             }
         }
     }
+
+    Row {
+        z: 6
+        anchors.top: topBar.bottom
+        anchors.topMargin: 12
+        anchors.right: parent.right
+        anchors.rightMargin: 14 + (brainCanvas.item ? brainCanvas.item.detailWidth : 0)
+        spacing: 6
+        visible: !!brainCanvas.item
+        Repeater {
+            model: [
+                {key: "forms", glyph: "⌗", label: qsTr("Forms")},
+                {key: "view", glyph: "◐", label: qsTr("View")}
+            ]
+            AbstractButton {
+                id: cornerButton
+                required property var modelData
+                readonly property bool on: modelData.key === "forms" ? shellSettings.showForms : shellSettings.showViewPanel
+                width: 24
+                height: 24
+                hoverEnabled: true
+                Accessible.name: modelData.label
+                Accessible.checked: on
+                ToolTip.visible: hovered
+                ToolTip.text: modelData.label
+                onClicked: {
+                    if (modelData.key === "forms")
+                        shellSettings.showForms = !shellSettings.showForms
+                    else
+                        shellSettings.showViewPanel = !shellSettings.showViewPanel
+                }
+                background: Rectangle {
+                    radius: 3
+                    color: cornerButton.on ? "#ffffff" : cornerButton.hovered ? Qt.rgba(1, 1, 1, 0.1) : "transparent"
+                    border.width: 1
+                    border.color: cornerButton.on || cornerButton.visualFocus ? "#ffffff" : Qt.rgba(1, 1, 1, 0.22)
+                }
+                contentItem: Label {
+                    text: cornerButton.modelData.glyph
+                    font.pixelSize: 12
+                    color: cornerButton.on ? "#000000" : "#ffffff"
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+        }
+    }
+
+    // ---- Developer: one form on start, or the scripted tour (see main.cpp) --------------------
+    property string tourCaption: ""
+    property int tourStep: -1
+    readonly property var tourSteps: {
+        const forms = () => brainCanvas.item ? brainCanvas.item.forms : null
+        const atlas = () => brainCanvas.item ? brainCanvas.item.atlas : null
+        const pick = (form, extra) => () => {
+            const f = forms()
+            if (!f) return
+            f.choose(form)
+            for (const key in (extra || {}))
+                f.setOption(key, extra[key])
+        }
+        const palette = name => () => { Palettes.active = name }
+        const open = dialog => () => dialog.open()
+        const close = dialog => () => dialog.close()
+        return [
+            {ms: 3500, caption: qsTr("your record, as a brain"), run: () => { pick("anatomy")(); atlas().turning = true; atlas().turnSpeed = 2 }},
+            {ms: 4200, caption: qsTr("anatomy → layout"), run: () => { atlas().turning = false; forms().setOption("lastLayout", "wheel"); forms().glide(1, 3200) }},
+            {ms: 3600, caption: qsTr("wheel · month × what it is"), run: () => {}},
+            {ms: 3400, caption: qsTr("grid · folder × what it is"), run: pick("grid")},
+            {ms: 3400, caption: qsTr("ribbon · month × folder"), run: pick("ribbon")},
+            {ms: 3600, caption: qsTr("spheres · folder × year"), run: () => { pick("spheres")(); atlas().turning = true }},
+            {ms: 3600, caption: qsTr("shells · year × folder"), run: pick("shells")},
+            {ms: 3400, caption: qsTr("clusters · 2D"), run: () => { atlas().turning = false; pick("clusters", {threeD: false})() }},
+            {ms: 3600, caption: qsTr("clusters · 3D"), run: () => { forms().setOption("threeD", true); atlas().turning = true }},
+            {ms: 3400, caption: qsTr("folders · boxes"), run: () => { atlas().turning = false; pick("folders", {tree: false})() }},
+            {ms: 3400, caption: qsTr("folders · tree"), run: () => forms().setOption("tree", true)},
+            {ms: 3600, caption: qsTr("stream · which topics rose and fell?"), run: () => { palette("Ocean")(); forms().setOption("tree", false); pick("stream")() }},
+            {ms: 3400, caption: qsTr("flow · when did the lead change?"), run: pick("flow")},
+            {ms: 3600, caption: qsTr("chord · which areas are connected?"), run: () => { palette("Lava")(); pick("chord")() }},
+            {ms: 3200, caption: qsTr("clock · when in the day?"), run: pick("clock")},
+            {ms: 3200, caption: qsTr("calendar · which days?"), run: pick("calendar")},
+            {ms: 3400, caption: qsTr("returns · when do ideas come back?"), run: pick("returns")},
+            {ms: 3200, caption: qsTr("lifelines · how long has each lived?"), run: () => { palette("Forest")(); pick("lifelines")() }},
+            {ms: 3200, caption: qsTr("balance · what grew, what faded?"), run: pick("balance")},
+            {ms: 3600, caption: qsTr("waves · when was each topic active?"), run: pick("waves")},
+            {ms: 3200, caption: qsTr("columns · how much, over time?"), run: () => { palette("Aurora")(); pick("columns")() }},
+            {ms: 3200, caption: qsTr("bars · what holds the most?"), run: pick("bars")},
+            {ms: 3400, caption: qsTr("ranks · who led each month?"), run: pick("ranks")},
+            {ms: 3200, caption: qsTr("quiet · when did I go quiet?"), run: pick("quiet")},
+            {ms: 3600, caption: qsTr("counts on, coloured by source"), run: () => { palette("Sunset")(); pick("clusters", {threeD: false, counts: true, colourBy: "source"})() }},
+            {ms: 4200, caption: qsTr("layout → anatomy"), run: () => { forms().setOption("counts", false); forms().setOption("colourBy", "folder"); forms().glide(0, 3200) }},
+            {ms: 3200, caption: qsTr("view · palette, motion, display"), run: () => { palette("Default")(); pick("anatomy")(); shellSettings.showViewPanel = true; atlas().turning = true }},
+            {ms: 3400, caption: qsTr("open an entry"), run: () => {
+                shellSettings.showViewPanel = false
+                atlas().turning = false
+                const entries = brainCanvas.item.entries
+                let best = entries[0]
+                for (const e of entries) if (e.words > (best ? best.words : 0)) best = e
+                if (best) atlas().selected = best.id
+            }},
+            {ms: 2600, caption: qsTr("ask or search"), run: () => { atlas().selected = 0; omnibox.open() }},
+            {ms: 2600, caption: qsTr("today"), run: () => { omnibox.close(); today.open() }},
+            {ms: 2600, caption: qsTr("numbers"), run: () => { today.close(); numbers.open() }},
+            {ms: 2600, caption: qsTr("lab"), run: () => { numbers.close(); labView.open() }},
+            {ms: 2600, caption: qsTr("learn"), run: () => { labView.close(); learnView.open() }},
+            {ms: 2600, caption: qsTr("you"), run: () => { learnView.close(); youView.open() }},
+            {ms: 2600, caption: qsTr("living files"), run: () => { youView.close(); filesView.open() }},
+            {ms: 2600, caption: qsTr("review"), run: () => { filesView.close(); review.open() }},
+            {ms: 3000, caption: qsTr("cortexOS"), run: () => { review.close(); atlas().turning = true }},
+        ]
+    }
+    Timer {
+        id: tourTimer
+        repeat: false
+        onTriggered: {
+            window.tourStep++
+            if (window.tourStep >= window.tourSteps.length) {
+                window.tourCaption = ""
+                console.warn("TOUR done")
+                return
+            }
+            const step = window.tourSteps[window.tourStep]
+            window.tourCaption = step.caption
+            console.warn("TOUR step", window.tourStep, Date.now(), step.caption)
+            step.run()
+            interval = step.ms
+            start()
+        }
+    }
+    Timer {
+        // Wait for the brain to load, then open on the requested form or start the tour.
+        interval: 500
+        repeat: true
+        running: true
+        onTriggered: {
+            if (!brainCanvas.item || !brainCanvas.item.entries.length)
+                return
+            stop()
+            const dev = (typeof devForm !== "undefined" && devForm.length) || (typeof devTour !== "undefined" && devTour)
+            if (dev) {
+                // A clean stage for screenshots and the tour: everything in view, no panels open.
+                VizState.setPeriodPreset("all")
+                shellSettings.showViewPanel = false
+                shellSettings.showForms = true
+                brainCanvas.item.atlas.selected = 0
+            }
+            if (typeof devForm !== "undefined" && devForm.length)
+                brainCanvas.item.forms.choose(devForm)
+            if (typeof devTour !== "undefined" && devTour) {
+                brainCanvas.item.forms.choose("anatomy")
+                tourTimer.interval = 5000
+                tourTimer.start()
+            }
+        }
+    }
+    Label {
+        z: 20
+        visible: window.tourCaption.length > 0 && (typeof devTourCaptions === "undefined" || devTourCaptions)
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: 92
+        text: window.tourCaption
+        font.pixelSize: 22
+        font.weight: Font.Medium
+        color: "#ffffff"
+        style: Text.Outline
+        styleColor: "#000000"
+    }
 }
+
