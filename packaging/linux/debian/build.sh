@@ -27,7 +27,8 @@ esac
 qml_dependencies='qml6-module-qtcore, qml6-module-qtqml-workerscript, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-dialogs, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window, qml6-module-qtwebchannel, qml6-module-qtwebengine'
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "$repo/Cargo.toml" | head -n 1)
 {
-    sed -n '/^Package:/,$p' "$work/debian/control"
+    # dpkg-shlibdeps needs Architecture in the source stanza; the binary one is set below.
+    sed -n '/^Package:/,$p' "$work/debian/control" | grep -v '^Architecture:'
     sed -n '/^Maintainer:/p' "$work/debian/control"
     printf 'Version: %s\nArchitecture: %s\n' "$version" "$(dpkg --print-architecture)"
     printf 'Depends: %s, %s, libqt6sql6-sqlite, util-linux\n' "$dependencies" "$qml_dependencies"

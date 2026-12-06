@@ -4,6 +4,7 @@ Priority: optional
 Maintainer: cortexos contributors <shahaklt@users.noreply.github.com>
 
 Package: cortexos
+Architecture: any
 Section: utils
 Priority: optional
 Description: Local-first desktop record and activity explorer

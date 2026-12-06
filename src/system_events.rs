@@ -26,6 +26,7 @@ pub struct SystemReport {
 }
 
 /// Windows System log events worth a label, by provider and id.
+#[cfg_attr(not(windows), allow(dead_code))] // Used by Windows capture; tested everywhere.
 pub(crate) fn power_label(provider: &str, id: u32) -> Option<&'static str> {
     match (provider, id) {
         ("Microsoft-Windows-Kernel-General", 12) => Some("System started"),
@@ -38,6 +39,7 @@ pub(crate) fn power_label(provider: &str, id: u32) -> Option<&'static str> {
 }
 
 /// Parse wevtutil XML output into (time, label) pairs.
+#[cfg_attr(not(windows), allow(dead_code))] // Used by Windows capture; tested everywhere.
 pub(crate) fn parse_event_log(xml: &str) -> Vec<(i64, String)> {
     let mut events = Vec::new();
     for event in xml.split("<Event ").skip(1) {

@@ -14,13 +14,21 @@ jobs:
   linux:
     if: ${{ !inputs.windows_only }}
     runs-on: ubuntu-24.04
+    # The desktop needs Qt 6.7+ (QQuickRhiItem); Ubuntu 24.04 ships 6.4, 26.04 LTS a current Qt.
+    # The .deb depends on the distro's Qt packages, so it is built where they are new enough.
+    container: ubuntu:26.04
+    env:
+      DEBIAN_FRONTEND: noninteractive
     steps:
+      - name: Base tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config file
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - name: Install Qt 6 and packaging tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y qt6-base-dev qt6-declarative-dev qt6-webengine-dev \
+          apt-get install -y qt6-base-dev qt6-base-private-dev qt6-declarative-dev qt6-declarative-private-dev qt6-webengine-dev \
             qt6-webchannel-dev qml6-module-qtquick qml6-module-qtquick-controls \
             qml6-module-qtquick-dialogs qml6-module-qtquick-layouts \
             qml6-module-qtquick-templates qml6-module-qtquick-window \
@@ -47,7 +55,7 @@ jobs:
 
   macos:
     if: ${{ !inputs.windows_only }}
-    runs-on: macos-14
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
