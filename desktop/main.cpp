@@ -1065,6 +1065,10 @@ int main(int argc, char *argv[])
     // Developer: open on one form (CORTEXOS_FORM=wheel), or play the scripted tour that walks
     // through every form, answer, palette and page (CORTEXOS_TOUR=1), for screenshots and video.
     engine.rootContext()->setContextProperty("devForm", qEnvironmentVariable("CORTEXOS_FORM"));
+    // Development: save the brain view to this PNG after the atlas settles, then quit.
+    // CORTEXOS_SNAPSHOT_VIEW picks the camera: body, front, left, right, back, top or bottom.
+    engine.rootContext()->setContextProperty("devSnapshot", qEnvironmentVariable("CORTEXOS_SNAPSHOT"));
+    engine.rootContext()->setContextProperty("devSnapshotView", qEnvironmentVariable("CORTEXOS_SNAPSHOT_VIEW"));
     // CORTEXOS_TOUR=2 plays the tour without captions, for music edits.
     engine.rootContext()->setContextProperty("devTour", qEnvironmentVariableIntValue("CORTEXOS_TOUR") >= 1);
     engine.rootContext()->setContextProperty("devTourCaptions", qEnvironmentVariableIntValue("CORTEXOS_TOUR") == 1);

@@ -56,8 +56,19 @@ ApplicationWindow {
         {name: qsTr("Ink"), background: "#080c12", panel: "#0f151f", border: "#222d3d", accent: "#dce8ff"},
         {name: qsTr("Pine"), background: "#080d0a", panel: "#0f1713", border: "#223028", accent: "#dceee0"},
         {name: qsTr("Ember"), background: "#0e0a09", panel: "#17110f", border: "#302420", accent: "#f5e1d8"},
-        {name: qsTr("Plum"), background: "#0c0910", panel: "#15101b", border: "#2d2338", accent: "#ece0f7"}
+        {name: qsTr("Plum"), background: "#0c0910", panel: "#15101b", border: "#2d2338", accent: "#ece0f7"},
+        customTheme
     ]
+    // The user's own theme, last in the list; its colours are edited in the View panel.
+    readonly property var customTheme: {
+        const fallback = {background: "#050505", panel: "#0d0d0d", border: "#333333", accent: "#ffffff"}
+        let saved = {}
+        try { saved = JSON.parse(shellSettings.customTheme) || {} } catch (error) {}
+        const theme = {name: qsTr("Custom")}
+        for (const key of Object.keys(fallback))
+            theme[key] = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/.test(saved[key] || "") ? saved[key] : fallback[key]
+        return theme
+    }
     readonly property var activeTheme: themes[shellSettings.themeIndex] || themes[0]
     Settings {
         id: shellSettings
@@ -67,6 +78,7 @@ ApplicationWindow {
         property bool splitCanvas: false
         property bool showForms: true
         property int themeIndex: 0
+        property string customTheme: "{}"
         property string acknowledgedEncryptionStatus: ""
     }
     Shortcut {
@@ -154,6 +166,16 @@ ApplicationWindow {
             onTriggered: window.showRecordTrust()
         }
         MenuItem { text: qsTr("Capture"); visible: window.compactShell; onTriggered: window.navigate("capture") }
+        MenuItem {
+            text: qsTr("Whole body")
+            enabled: !!brainCanvas.item
+            onTriggered: brainCanvas.item.atlas.bodyView ? brainCanvas.item.atlas.fit() : brainCanvas.item.atlas.showBody()
+        }
+        MenuItem {
+            text: qsTr("Save brain picture")
+            enabled: !!brainCanvas.item
+            onTriggered: brainCanvas.item.saveSnapshot()
+        }
         MenuItem { text: qsTr("Waves"); onTriggered: waves.open() }
         MenuItem { text: qsTr("Searches"); onTriggered: searches.open() }
         MenuItem { text: qsTr("Projects"); onTriggered: projects.open() }
@@ -377,7 +399,7 @@ ApplicationWindow {
         contentItem: Label {
             wrapMode: Text.Wrap
             textFormat: Text.RichText
-            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>cortexOS groups and triangulates selected structures and converts the coordinates to Y-up. The adapted mesh is distributed under CC BY-SA 4.0.</p>")
+            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>cortexOS groups and triangulates selected structures, samples the nerve curves into lines, drops faces that reference missing vertices, and converts the coordinates to Y-up. The adapted atlas is distributed under CC BY-SA 4.0.</p>")
             onLinkActivated: link => Qt.openUrlExternally(link)
         }
     }
@@ -854,6 +876,9 @@ ApplicationWindow {
         themeIndex: shellSettings.themeIndex
         activeTheme: window.activeTheme
         onThemeEdited: index => shellSettings.themeIndex = index
+        onCustomThemeEdited: theme => shellSettings.customTheme = JSON.stringify(
+            {background: theme.background, panel: theme.panel, border: theme.border, accent: theme.accent})
+        onScreenshotRequested: if (brainCanvas.item) brainCanvas.item.saveSnapshot()
         onAppearanceEdited: patch => {
             window.canvasAppearance = Object.assign({}, window.canvasAppearance, patch)
             recordBackend.patchCanvasView({appearance: patch})

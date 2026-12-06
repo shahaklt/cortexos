@@ -33,13 +33,16 @@ bool loadAtlas(const QString &path, Atlas &destination, QString &error)
         auto &mesh = atlas[group.key()];
         for (const auto &shape : group.value().toArray()) {
             const auto object = shape.toObject();
-            const auto positions = object.value(QStringLiteral("positions")).toArray();
+            // A shape is either a triangle mesh ("positions" + "indices") or a polyline ("path").
+            const bool isPath = object.contains(QStringLiteral("path"));
+            const auto positions = object.value(isPath ? QStringLiteral("path") : QStringLiteral("positions")).toArray();
             const auto indices = object.value(QStringLiteral("indices")).toArray();
             const auto vertexCount = positions.size() / 3;
-            if (positions.isEmpty() || indices.isEmpty() || positions.size() % 3
-                || indices.size() % 3
+            if (isPath ? (vertexCount < 2 || positions.size() % 3 || !indices.isEmpty())
+                       : (positions.isEmpty() || indices.isEmpty() || positions.size() % 3 || indices.size() % 3)
                 || mesh.vertices.size() + vertexCount > std::numeric_limits<quint32>::max()) {
-                error = QStringLiteral("Malformed triangle mesh in %1.").arg(group.key());
+                error = (isPath ? QStringLiteral("Malformed path in %1.") : QStringLiteral("Malformed triangle mesh in %1."))
+                            .arg(group.key());
                 return false;
             }
 
@@ -57,6 +60,8 @@ bool loadAtlas(const QString &path, Atlas &destination, QString &error)
                 }
                 mesh.vertices.append(vertex);
             }
+            if (isPath)
+                mesh.paths.append({offset, quint32(vertexCount)});
             for (const auto &index : indices) {
                 const auto value = index.toInteger(-1);
                 if (value < 0 || value >= vertexCount) {

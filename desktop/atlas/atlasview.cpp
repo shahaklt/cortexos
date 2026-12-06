@@ -6,16 +6,34 @@
 #include <QPainter>
 #include <QRadialGradient>
 #include <QDateTime>
+#include <QQuickWindow>
 #include <algorithm>
 #include <cmath>
 #include <limits>
 
+const QVector<AnatomySystem> &anatomySystems()
+{
+    // Drawn in this order (back to front); listed for people top of the body first.
+    static const QVector<AnatomySystem> systems{
+        {"bone", QT_TRANSLATE_NOOP("AtlasView", "Skeleton"), 26, 24000, false},
+        {"cord", QT_TRANSLATE_NOOP("AtlasView", "Spinal cord"), 140, 8000, false},
+        {"ganglia", QT_TRANSLATE_NOOP("AtlasView", "Ganglia"), 110, 3000, false},
+        {"nerves", QT_TRANSLATE_NOOP("AtlasView", "Nerves"), 120, 0, true},
+        {"brainstem", QT_TRANSLATE_NOOP("AtlasView", "Brainstem"), 140, 6000, false},
+        {"deep", QT_TRANSLATE_NOOP("AtlasView", "Thalamus and deep nuclei"), 90, 3000, false},
+        {"cerebellum", QT_TRANSLATE_NOOP("AtlasView", "Cerebellum"), 56, 7000, false},
+        {"cortex", QT_TRANSLATE_NOOP("AtlasView", "Cortex"), 56, 24000, false},
+    };
+    return systems;
+}
+
 AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
 {
+    impulseClock.start();
     // Reduced motion parks everything that moves on its own: impulses stop at once.
     connect(VizState::instance(), &VizState::reducedMotionChanged, this, [this] {
         if (VizState::instance()->reducedMotion()) {
-            impulseTimer.stop();
+            updateImpulses();
             orbitAnimation.stop();
             filingAnimation.stop();
             filingProgress = 1;
@@ -27,8 +45,7 @@ AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
             updateTurning();
             refresh();
         } else {
-            if (neuronMode)
-                impulseTimer.start();
+            updateImpulses();
             updateTurning();
         }
     });
@@ -36,7 +53,12 @@ AtlasView::AtlasView(QQuickItem *parent) : QQuickPaintedItem(parent)
     // revisioned activeFocusOnTab, which made AtlasCanvas.qml fail to load on Qt 6.8.
     setActiveFocusOnTab(true);
     impulseTimer.setInterval(33);
-    connect(&impulseTimer, &QTimer::timeout, this, [this] { refresh(); });
+    connect(&impulseTimer, &QTimer::timeout, this, [this] {
+        // Nothing to animate for a hidden or minimised window.
+        const auto shown = window() && window()->isVisible() && window()->visibility() != QWindow::Minimized;
+        if (isVisible() && shown)
+            refresh();
+    });
     filingAnimation.setStartValue(0.0);
     filingAnimation.setEndValue(1.0);
     filingAnimation.setDuration(900);
@@ -143,6 +165,19 @@ void AtlasView::setAtlasPath(const QString &path)
         cordBottom = *range.first;
         cordTop = *range.second;
     }
+    // The whole body, for showBody(): every group, nerves included.
+    QVector3D low = minimum, high = maximum;
+    for (const auto &group : std::as_const(atlas)) {
+        for (const auto &position : group.vertices) {
+            for (int axis = 0; axis < 3; ++axis) {
+                low[axis] = std::min(low[axis], position[axis]);
+                high[axis] = std::max(high[axis], position[axis]);
+            }
+        }
+    }
+    bodyCenter = (low + high) * 0.5f;
+    bodyHeight = std::max(high.y() - low.y(), extent);
+    updateImpulses();
     emit errorChanged();
     emit atlasLoaded();
     placeRecords();
@@ -174,18 +209,78 @@ void AtlasView::paint(QPainter *painter)
             if (boundingRect().contains(screen))
                 points.append(screen);
         }
-        painter->setPen(QPen(opacity(colour), 1.3, Qt::SolidLine, Qt::RoundCap));
+        painter->setPen(QPen(opacity(colour), pointSizeValue, Qt::SolidLine, Qt::RoundCap));
         painter->drawPoints(points);
     };
 
-    if (!clusterLayout && meshDrawn) {
-        const auto bodyOpacity = std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
-        if (bodyOpacity > 0)
-            draw(QStringLiteral("bone"), QColor(255, 255, 255, int(26 * bodyOpacity)), 24000);
-        draw(QStringLiteral("cord"), QColor(255, 255, 255, int(140 * spineOpacity)), 5000);
-        draw(QStringLiteral("brainstem"), QColor(255, 255, 255, 140), 4000);
-        draw(QStringLiteral("cerebellum"), QColor(255, 255, 255, 56), 7000);
-        draw(QStringLiteral("cortex"), QColor(255, 255, 255, neuronMode ? 26 : 56), 24000);
+    // Nerves are lines, so the atlas draws them even when a BrainMeshViz draws the points.
+    const auto drawNerves = [&](const AnatomySystem &system) {
+        const auto it = atlas.constFind(QLatin1String(system.key));
+        // Like the points, nerves fade out as the record is arranged into a form.
+        const auto arranged = formName == QStringLiteral("anatomy") ? 0.0 : arrangementValue;
+        const auto fade = systemFade(QLatin1String(system.key)) * (1 - arranged);
+        if (it == atlas.constEnd() || it->paths.isEmpty() || fade <= 0.01)
+            return;
+        auto colour = systemColour(QLatin1String(system.key));
+        colour.setAlphaF(float(colour.alphaF() * fade));
+        const auto lod = std::min(quality, zoom < 0.52 ? 1 : zoom < 0.82 ? 2 : 3);
+        const qsizetype stride = 4 - lod;
+        const auto bounds = boundingRect().adjusted(-40, -40, 40, 40);
+        painter->save();
+        painter->setRenderHint(QPainter::Antialiasing);
+        painter->setPen(QPen(opacity(colour), std::max(0.6, pointSizeValue * 0.6), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPolygonF line;
+        for (const auto &[first, count] : it->paths) {
+            line.clear();
+            bool seen = false;
+            for (qsizetype i = 0; i < count; i += stride) {
+                const auto screen = project(it->vertices[first + i], matrix);
+                seen = seen || bounds.contains(screen);
+                line.append(screen);
+                if (i + stride >= count && i != count - 1)
+                    line.append(project(it->vertices[first + count - 1], matrix));
+            }
+            if (seen)
+                painter->drawPolyline(line);
+        }
+        // Impulses: bright dots running out along about 160 of the nerves.
+        if (impulsesOn && !VizState::instance()->reducedMotion()) {
+            painter->setPen(Qt::NoPen);
+            auto bright = opacity(colour.lighter(160));
+            bright.setAlphaF(std::min(1.0f, bright.alphaF() * 2.2f));
+            painter->setBrush(bright);
+            const auto every = std::max<qsizetype>(1, it->paths.size() / 160);
+            const auto clock = impulseClock.elapsed();
+            for (qsizetype p = 0; p < it->paths.size(); p += every) {
+                const auto &[first, count] = it->paths[p];
+                const qreal period = 1600 + (p % 7) * 260;
+                const auto phase = std::fmod(clock / period + (p % 13) / 13.0, 1.0);
+                const auto at = phase * (count - 1);
+                const auto i = std::min<qsizetype>(qsizetype(at), count - 2);
+                const auto t = float(at - i);
+                const auto point = it->vertices[first + i] * (1 - t) + it->vertices[first + i + 1] * t;
+                const auto screen = project(point, matrix);
+                if (bounds.contains(screen))
+                    painter->drawEllipse(screen, pointSizeValue * 1.3, pointSizeValue * 1.3);
+            }
+        }
+        painter->restore();
+    };
+    if (!clusterLayout) {
+        for (const auto &system : anatomySystems()) {
+            if (system.lines) {
+                drawNerves(system);
+                continue;
+            }
+            if (!meshDrawn)
+                continue;
+            const auto fade = systemFade(QLatin1String(system.key));
+            if (fade <= 0.01)
+                continue;
+            auto colour = systemColour(QLatin1String(system.key));
+            colour.setAlphaF(float(std::min(1.0, colour.alphaF() * fade)));
+            draw(QLatin1String(system.key), colour, system.budget);
+        }
     }
 
     if (neuronMode) {
@@ -286,6 +381,7 @@ void AtlasView::setForm(const QString &form)
     if (layout == clusterLayout)
         return;
     clusterLayout = layout;
+    updateImpulses();
     placeRecords();
     if (neuronMode) {
         const auto point = std::find_if(points.cbegin(), points.cend(), [this](const auto &record) {
@@ -363,7 +459,8 @@ void AtlasView::pan(qreal horizontal, qreal vertical)
 
 void AtlasView::dolly(qreal steps)
 {
-    targetZoom = std::clamp(targetZoom * std::pow(1.12, steps), 0.22, 5.0);
+    // Far enough out for the whole body (nerves reach the feet).
+    targetZoom = std::clamp(targetZoom * std::pow(1.12, steps), 0.05, 5.0);
     moveCamera(180);
 }
 
@@ -375,8 +472,12 @@ void AtlasView::fit()
     pitch = 12;
     targetZoom = 1;
     offset = {};
+    const bool wasBody = bodyViewOn;
+    bodyViewOn = false;
     setBrainFocused(false);
     moveCamera(0);
+    if (wasBody)
+        emit cameraChanged();
 }
 
 QMatrix4x4 AtlasView::orientation() const
@@ -613,7 +714,7 @@ void AtlasView::setRungs(const QVariantList &incoming)
 void AtlasView::moveCamera(int duration)
 {
     const bool onSpine = !clusterLayout && !focused && ribbonTime >= dayStart && ribbonTime < dayEnd && dayEnd > dayStart;
-    const auto target = neuronMode ? neuronTarget : onSpine
+    const auto target = neuronMode ? neuronTarget : bodyViewOn ? bodyCenter : onSpine
         ? spinePosition(qreal(ribbonTime - dayStart) / (dayEnd - dayStart))
         : center;
     cameraAnimation.stop();
@@ -636,10 +737,12 @@ void AtlasView::setBrainFocused(bool enabled)
         return;
     focused = enabled;
     if (focused) {
+        bodyViewOn = false;
         targetZoom = 1;
         offset = {};
     }
     emit brainFocusedChanged();
+    emit cameraChanged();
     moveCamera(280);
 }
 
@@ -963,12 +1066,11 @@ void AtlasView::setNeurons(bool enabled)
         neuronFolder = seed->folder;
         neuronTarget = seed->position;
         impulseClock.start();
-        if (!VizState::instance()->reducedMotion())
-            impulseTimer.start();
-    } else {
-        impulseTimer.stop();
+        bodyViewOn = false;
     }
     neuronMode = enabled;
+    updateImpulses();
+    emit cameraChanged();
     targetZoom = enabled ? 4.5 : 1;
     moveCamera(280);
     emit neuronsChanged();
@@ -1112,5 +1214,164 @@ AtlasView::MeshState AtlasView::meshState() const
     state.spineOpacity = float(spineOpacity);
     state.neuronMode = neuronMode;
     state.brightness = float(brightness) * (1 - arranged);
+    state.styleRevision = styleRevision;
+    state.opacityRevision = opacityRevision;
     return state;
+}
+
+QVariantList AtlasView::systems() const
+{
+    // People read the body from the top down; drawing order is the reverse.
+    QVariantList out;
+    const auto &all = anatomySystems();
+    for (auto it = all.crbegin(); it != all.crend(); ++it)
+        out.append(QVariantMap{{QStringLiteral("key"), QLatin1String(it->key)},
+                               {QStringLiteral("name"), tr(it->name)},
+                               {QStringLiteral("lines"), it->lines}});
+    return out;
+}
+
+void AtlasView::setSystemOpacity(const QVariantMap &map)
+{
+    if (map == opacityMap)
+        return;
+    opacityMap = map;
+    opacityCache.clear();
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+        bool ok = false;
+        const auto value = it.value().toReal(&ok);
+        if (ok && std::isfinite(value))
+            opacityCache.insert(it.key(), std::clamp(value, 0.0, 2.0));
+    }
+    ++opacityRevision;
+    updateImpulses();
+    emit anatomyChanged();
+    refresh();
+}
+
+void AtlasView::setSystemColours(const QVariantMap &map)
+{
+    if (map == colourMap)
+        return;
+    colourMap = map;
+    colourCache.clear();
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+        const QColor colour(it.value().toString());
+        if (colour.isValid())
+            colourCache.insert(it.key(), colour);
+    }
+    ++styleRevision;
+    emit anatomyChanged();
+    refresh();
+}
+
+void AtlasView::setPointSize(qreal size)
+{
+    size = std::clamp(size, 0.5, 4.0);
+    if (qFuzzyCompare(size, pointSizeValue))
+        return;
+    pointSizeValue = size;
+    ++styleRevision;
+    emit anatomyChanged();
+    refresh();
+}
+
+void AtlasView::setImpulses(bool enabled)
+{
+    if (enabled == impulsesOn)
+        return;
+    impulsesOn = enabled;
+    updateImpulses();
+    emit anatomyChanged();
+    refresh();
+}
+
+QColor AtlasView::systemColour(const QString &key) const
+{
+    const auto &all = anatomySystems();
+    const auto system = std::find_if(all.cbegin(), all.cend(), [&](const auto &s) { return key == QLatin1String(s.key); });
+    auto colour = colourCache.value(key, QColor(255, 255, 255));
+    colour.setAlpha(system == all.cend() ? 56 : system->alpha);
+    return colour;
+}
+
+qreal AtlasView::systemFade(const QString &key) const
+{
+    qreal fade = opacityCache.value(key, 1.0);
+    if (key == QStringLiteral("bone"))
+        fade *= bodyViewOn ? 1.0 : std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
+    else if (key == QStringLiteral("cord") || key == QStringLiteral("nerves") || key == QStringLiteral("ganglia"))
+        fade *= spineOpacity;
+    else if (key == QStringLiteral("cortex") && neuronMode)
+        fade *= 26.0 / 56.0;
+    return fade;
+}
+
+void AtlasView::updateImpulses()
+{
+    const auto nerves = atlas.constFind(QStringLiteral("nerves"));
+    const bool nervesShown = impulsesOn && nerves != atlas.constEnd() && !nerves->paths.isEmpty()
+        && opacityCache.value(QStringLiteral("nerves"), 1.0) > 0.01 && !clusterLayout;
+    const bool run = !VizState::instance()->reducedMotion() && (neuronMode || nervesShown);
+    // Neuron links pulse at 30 frames a second; nerve signals are slower and need only 20.
+    impulseTimer.setInterval(neuronMode ? 33 : 50);
+    if (run && !impulseTimer.isActive())
+        impulseTimer.start();
+    else if (!run)
+        impulseTimer.stop();
+}
+
+void AtlasView::showBody()
+{
+    stopOrbit();
+    setNeurons(false);
+    setBrainFocused(false);
+    bodyViewOn = true;
+    offset = {};
+    // project() maps extent to 1.35 x the short side at zoom 1; leave a margin around the body.
+    targetZoom = std::clamp(0.62 * extent / bodyHeight, 0.05, 1.0);
+    moveCamera(VizState::instance()->reducedMotion() ? 0 : 420);
+    emit cameraChanged();
+}
+
+void AtlasView::lookFrom(const QString &side)
+{
+    static const QHash<QString, QPair<qreal, qreal>> angles{
+        {QStringLiteral("front"), {0, 0}}, {QStringLiteral("back"), {180, 0}},
+        {QStringLiteral("left"), {90, 0}}, {QStringLiteral("right"), {-90, 0}},
+        {QStringLiteral("top"), {0, 70}}, {QStringLiteral("bottom"), {0, -70}},
+    };
+    const auto it = angles.constFind(side);
+    if (it == angles.constEnd())
+        return;
+    stopOrbit();
+    yaw = it->first;
+    pitch = it->second;
+    refresh();
+    emit cameraChanged();
+}
+
+QVariantMap AtlasView::camera() const
+{
+    return {{QStringLiteral("yaw"), yaw}, {QStringLiteral("pitch"), pitch}, {QStringLiteral("zoom"), targetZoom},
+            {QStringLiteral("body"), bodyViewOn}, {QStringLiteral("x"), offset.x()}, {QStringLiteral("y"), offset.y()}};
+}
+
+void AtlasView::setCamera(const QVariantMap &camera)
+{
+    const auto number = [&](const char *key, qreal fallback) {
+        bool ok = false;
+        const auto value = camera.value(QLatin1String(key)).toReal(&ok);
+        return ok && std::isfinite(value) ? value : fallback;
+    };
+    stopOrbit();
+    setNeurons(false);
+    setBrainFocused(false);
+    yaw = std::remainder(number("yaw", yaw), 360.0);
+    pitch = std::clamp(number("pitch", pitch), -70.0, 70.0);
+    targetZoom = std::clamp(number("zoom", 1), 0.05, 5.0);
+    bodyViewOn = camera.value(QStringLiteral("body")).toBool();
+    offset = QPointF(std::clamp(number("x", 0), -4000.0, 4000.0), std::clamp(number("y", 0), -4000.0, 4000.0));
+    moveCamera(VizState::instance()->reducedMotion() ? 0 : 320);
+    emit cameraChanged();
 }

@@ -6,7 +6,10 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
+#include <QStandardPaths>
 #include <QTimer>
 
 namespace {
@@ -60,6 +63,9 @@ PaletteStore::PaletteStore(QObject *parent)
 {
     activeName = QSettings().value(QStringLiteral("CanvasShell/dataPalette"), QStringLiteral("Default")).toString();
     sourceDir = findDirectory();
+    const auto override = qEnvironmentVariable("CORTEXOS_USER_PALETTE_DIR");
+    userDir = !override.isEmpty() ? override
+        : QDir(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)).filePath(QStringLiteral("palettes"));
     reload();
     // Editors often replace files rather than write in place, so re-arm the watch after each event.
     const auto changed = [this] { QTimer::singleShot(120, this, [this] { reload(); watch(); }); };
@@ -74,38 +80,59 @@ void PaletteStore::watch()
         return;
     if (!watcher.files().isEmpty())
         watcher.removePaths(watcher.files());
-    if (watcher.directories().isEmpty())
+    if (!watcher.directories().contains(sourceDir))
         watcher.addPath(sourceDir);
+    if (QDir(userDir).exists() && !watcher.directories().contains(userDir))
+        watcher.addPath(userDir);
     const QDir dir(sourceDir);
     for (const auto &file : dir.entryList({QStringLiteral("*.json")}, QDir::Files))
         watcher.addPath(dir.filePath(file));
+}
+
+bool PaletteStore::readPalette(const QString &path, QString &name, QVector<QColor> &colours) const
+{
+    QFile handle(path);
+    if (!handle.open(QIODevice::ReadOnly) || handle.size() > 64 * 1024)
+        return false;
+    const auto object = QJsonDocument::fromJson(handle.readAll()).object();
+    name = object.value(QStringLiteral("name")).toString().trimmed();
+    const auto stops = object.value(QStringLiteral("stops")).toArray();
+    if (name.isEmpty() || name.size() > 40 || stops.size() != roleNames.size())
+        return false;
+    colours.clear();
+    for (const auto &stop : stops) {
+        const QColor colour(stop.toString());
+        if (!colour.isValid())
+            return false;
+        colours.append(colour);
+    }
+    return true;
 }
 
 void PaletteStore::reload()
 {
     QHash<QString, QVector<QColor>> loaded;
     QStringList names;
+    QHash<QString, QString> custom;
     const QDir dir(sourceDir);
     for (const auto &file : dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
-        QFile handle(dir.filePath(file));
-        if (!handle.open(QIODevice::ReadOnly))
-            continue;
-        const auto object = QJsonDocument::fromJson(handle.readAll()).object();
-        const auto name = object.value(QStringLiteral("name")).toString();
-        const auto stops = object.value(QStringLiteral("stops")).toArray();
-        if (name.isEmpty() || stops.size() != roleNames.size())
-            continue;
+        QString name;
         QVector<QColor> colours;
-        for (const auto &stop : stops) {
-            const QColor colour(stop.toString());
-            if (!colour.isValid())
-                break;
-            colours.append(colour);
-        }
-        if (colours.size() != roleNames.size())
+        if (!readPalette(dir.filePath(file), name, colours))
             continue;
         loaded.insert(name, colours);
         names.append(name);
+    }
+    // The user's palettes come after the shipped ones and never replace one.
+    const QDir own(userDir);
+    for (const auto &file : own.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name)) {
+        QString name;
+        QVector<QColor> colours;
+        if (!readPalette(own.filePath(file), name, colours) || loaded.contains(name))
+            continue;
+        loaded.insert(name, colours);
+        names.append(name);
+        custom.insert(name, own.filePath(file));
     }
     // A half-written file must never blank the record: keep the last good set if a reload fails.
     if (loaded.isEmpty() && !palettes.isEmpty())
@@ -114,10 +141,11 @@ void PaletteStore::reload()
         const auto ia = shippedOrder.indexOf(a), ib = shippedOrder.indexOf(b);
         if (ia >= 0 || ib >= 0)
             return ia >= 0 && (ib < 0 || ia < ib);
-        return a < b;
+        return a.compare(b, Qt::CaseInsensitive) < 0;
     });
     palettes = loaded;
     order = names;
+    customFiles = custom;
     ++revisionCounter;
     emit palettesChanged();
     emit activeChanged();
@@ -190,4 +218,56 @@ QColor PaletteStore::colour(const QString &property, const QString &key, const Q
                           && key.toLongLong() <= 0))
         return QColor(Qt::white);
     return stop(palette.isEmpty() ? effective() : palette, roleFor(property, key));
+}
+
+bool PaletteStore::saveCustom(const QString &rawName, const QVariantList &stops)
+{
+    const auto name = rawName.trimmed();
+    if (name.isEmpty() || name.size() > 40 || stops.size() != roleNames.size()
+        || (palettes.contains(name) && !customFiles.contains(name)))
+        return false;
+    QJsonArray hex;
+    for (const auto &stop : stops) {
+        const QColor colour(stop.toString());
+        if (!colour.isValid())
+            return false;
+        hex.append(colour.name(QColor::HexRgb));
+    }
+    if (!QDir().mkpath(userDir))
+        return false;
+    auto path = customFiles.value(name);
+    if (path.isEmpty()) {
+        auto stem = name.toLower();
+        stem.replace(QRegularExpression(QStringLiteral("[^a-z0-9]+")), QStringLiteral("-"));
+        stem = QStringLiteral("custom-") + stem.left(32);
+        path = QDir(userDir).filePath(stem + QStringLiteral(".json"));
+        for (int n = 2; QFile::exists(path); ++n)
+            path = QDir(userDir).filePath(stem + QStringLiteral("-%1.json").arg(n));
+    }
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly))
+        return false;
+    const QJsonObject object{{QStringLiteral("name"), name},
+                             {QStringLiteral("roles"), QJsonArray::fromStringList(roleNames)},
+                             {QStringLiteral("stops"), hex}};
+    file.write(QJsonDocument(object).toJson());
+    if (!file.commit())
+        return false;
+    reload();
+    watch();
+    return true;
+}
+
+bool PaletteStore::removeCustom(const QString &name)
+{
+    const auto path = customFiles.value(name);
+    if (path.isEmpty() || !QFile::remove(path))
+        return false;
+    if (activeName == name)
+        setActive(QStringLiteral("Default"));
+    if (previewName == name)
+        setPreview(QString());
+    reload();
+    watch();
+    return true;
 }

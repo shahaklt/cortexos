@@ -39,6 +39,12 @@ public:
     // Colour for a record property in the effective palette (or the named one).
     Q_INVOKABLE QColor colour(const QString &property, const QString &key, const QString &palette = {}) const;
     QString directory() const { return sourceDir; }
+    // The user's own palettes, kept in the app data folder beside the shipped ones. A custom
+    // palette cannot take a shipped name. Saving an existing custom name replaces it.
+    Q_INVOKABLE bool isCustom(const QString &name) const { return customFiles.contains(name); }
+    Q_INVOKABLE bool saveCustom(const QString &name, const QVariantList &stops);
+    Q_INVOKABLE bool removeCustom(const QString &name);
+    QString userDirectory() const { return userDir; }
 
 signals:
     void palettesChanged();
@@ -47,6 +53,7 @@ signals:
 private:
     explicit PaletteStore(QObject *parent = nullptr);
     void reload();
+    bool readPalette(const QString &path, QString &name, QVector<QColor> &colours) const;
     void watch();
 
     QHash<QString, QVector<QColor>> palettes;
@@ -54,6 +61,8 @@ private:
     QString activeName;
     QString previewName;
     QString sourceDir;
+    QString userDir;
+    QHash<QString, QString> customFiles;
     QFileSystemWatcher watcher;
     int revisionCounter = 0;
 };

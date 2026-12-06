@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -86,7 +87,6 @@ Item {
         interval: 180
         onTriggered: recordBackend.loadCanvasPreview(surface.hoveredEntry)
     }
-    Component.onCompleted: recordBackend.loadBrainPoints()
     Timer {
         interval: 5000
         repeat: true
@@ -201,6 +201,115 @@ Item {
     Shortcut { sequence: "B"; onActivated: canvas.brainFocused = !canvas.brainFocused }
     Shortcut { sequence: "N"; onActivated: canvas.neurons = !canvas.neurons }
     Shortcut { sequence: "F"; onActivated: canvas.fit() }
+    // Whole body (brain, cord, nerves, skeleton) and back.
+    Shortcut { sequence: "W"; onActivated: canvas.bodyView ? canvas.fit() : canvas.showBody() }
+    Shortcut { sequence: "1"; onActivated: canvas.lookFrom("front") }
+    Shortcut { sequence: "2"; onActivated: canvas.lookFrom("left") }
+    Shortcut { sequence: "3"; onActivated: canvas.lookFrom("right") }
+    Shortcut { sequence: "4"; onActivated: canvas.lookFrom("back") }
+    Shortcut { sequence: "5"; onActivated: canvas.lookFrom("top") }
+    Shortcut { sequence: "6"; onActivated: canvas.lookFrom("bottom") }
+    Shortcut { sequence: "I"; onActivated: canvas.impulses = !canvas.impulses }
+    Shortcut { sequence: "["; onActivated: canvas.pointSize = Math.max(0.5, canvas.pointSize - 0.2) }
+    Shortcut { sequence: "]"; onActivated: canvas.pointSize = Math.min(4, canvas.pointSize + 0.2) }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: surface.saveSnapshot() }
+
+    // Anatomy look, kept between runs: per-system opacity and colour, point size, impulses.
+    Settings {
+        id: anatomySettings
+        category: "Anatomy"
+        property string opacity: "{}"
+        property string colours: "{}"
+        property real pointSize: 1.3
+        property bool impulses: true
+    }
+    function parsedMap(text) {
+        try {
+            const value = JSON.parse(text)
+            return value && typeof value === "object" && !Array.isArray(value) ? value : {}
+        } catch (error) {
+            return {}
+        }
+    }
+    property bool anatomyLoaded: false
+    Component.onCompleted: {
+        // Read everything first: each assignment below saves the whole look again.
+        const opacity = parsedMap(anatomySettings.opacity)
+        const colours = parsedMap(anatomySettings.colours)
+        const size = anatomySettings.pointSize
+        const impulses = anatomySettings.impulses
+        canvas.systemOpacity = opacity
+        canvas.systemColours = colours
+        canvas.pointSize = size
+        canvas.impulses = impulses
+        anatomyLoaded = true
+        recordBackend.loadBrainPoints()
+    }
+    Connections {
+        target: canvas
+        enabled: surface.anatomyLoaded
+        function onAnatomyChanged() {
+            anatomySettings.opacity = JSON.stringify(canvas.systemOpacity)
+            anatomySettings.colours = JSON.stringify(canvas.systemColours)
+            anatomySettings.pointSize = canvas.pointSize
+            anatomySettings.impulses = canvas.impulses
+        }
+    }
+
+    // A PNG of the brain view (anatomy and points, on the window's background) in Pictures.
+    property string snapshotNote: ""
+    function saveSnapshot(path, done) {
+        snapshotBackground.visible = true
+        canvas.grabToImage(result => {
+            snapshotBackground.visible = false
+            const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)
+            const folder = StandardPaths.writableLocation(StandardPaths.PicturesLocation).toString()
+            const target = path ? path : folder + "/CortexOS brain " + stamp + ".png"
+            const saved = result.saveToFile(target)
+            surface.snapshotNote = saved ? qsTr("Saved %1").arg(decodeURIComponent(target.split("/").pop()))
+                                         : qsTr("Could not save the picture")
+            snapshotNoteTimer.restart()
+            if (done)
+                done(saved)
+        })
+    }
+    Timer { id: snapshotNoteTimer; interval: 2600; onTriggered: surface.snapshotNote = "" }
+    Timer {
+        readonly property string target: typeof devSnapshot === "string" ? devSnapshot : ""
+        running: target.length > 0
+        interval: 2500
+        onTriggered: {
+            const view = typeof devSnapshotView === "string" ? devSnapshotView : ""
+            // The anatomy itself, whatever form was saved (set on the atlas only, not saved).
+            canvas.layoutForm = "anatomy"
+            if (view === "body")
+                canvas.showBody()
+            else if (view)
+                canvas.lookFrom(view)
+            snapshotQuit.start()
+        }
+    }
+    Timer {
+        id: snapshotQuit
+        interval: 1500
+        onTriggered: {
+            const path = devSnapshot.split(String.fromCharCode(92)).join("/")
+            const target = path.startsWith("file:") ? path : (path.startsWith("/") ? "file://" : "file:///") + path
+            surface.saveSnapshot(target, () => Qt.quit())
+        }
+    }
+    Label {
+        z: 6
+        visible: surface.snapshotNote.length > 0
+        anchors.bottom: parent.bottom
+        anchors.horizontalCenter: canvas.horizontalCenter
+        anchors.bottomMargin: 24
+        padding: 8
+        text: surface.snapshotNote
+        color: "#ffffff"
+        font.pixelSize: 12
+        background: Rectangle { color: "#000000"; border.width: 1; border.color: "#383838"; radius: 6 }
+    }
 
     VizFrame {
         anchors.fill: canvas
@@ -299,6 +408,15 @@ Item {
                 recordBackend.loadCanvasEntry(selected)
             if (!surface.applyingView)
                 recordBackend.patchCanvasView({ entry_id: selected })
+        }
+
+        // Behind the anatomy, only while a snapshot is taken.
+        Rectangle {
+            id: snapshotBackground
+            z: -1
+            visible: false
+            anchors.fill: parent
+            color: canvas.Window.window ? canvas.Window.window.color : "#000000"
         }
 
         DragHandler {
