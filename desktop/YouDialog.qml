@@ -45,6 +45,7 @@ Dialog {
     }
 
     readonly property var recurring: report ? report.recurring : []
+    readonly property var apps: report && report.apps ? report.apps : []
 
     contentItem: RowLayout {
         spacing: 24
@@ -102,6 +103,42 @@ Dialog {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 10
+            MonoLabel { text: qsTr("Your routine"); color: Tokens.ink }
+            Repeater {
+                model: you.report && you.report.habits ? you.report.habits.summary.slice(0, 5) : []
+                delegate: Text {
+                    required property string modelData
+                    Layout.fillWidth: true
+                    text: modelData
+                    color: Tokens.ink
+                    font.family: Tokens.prose
+                    font.pixelSize: 13
+                    wrapMode: Text.WordWrap
+                }
+            }
+            VizFrame {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.max(48, you.apps.length * 24 + 12)
+                visible: you.apps.length > 0
+                canvas: appTime
+                BarsViz {
+                    id: appTime
+                    anchors.fill: parent
+                    hueRole: "source"
+                    labelWidth: 150
+                    busy: you.loading
+                    error: you.error
+                    emptyText: qsTr("No app time in this period")
+                    rows: you.apps.map(app => ({
+                        key: "app:" + app.app,
+                        label: app.app,
+                        value: app.seconds,
+                        display: app.seconds >= 3600
+                            ? qsTr("%1 h %2 min").arg(Math.floor(app.seconds / 3600)).arg(Math.round(app.seconds % 3600 / 60))
+                            : qsTr("%1 min").arg(Math.round(app.seconds / 60)),
+                    }))
+                }
+            }
             MonoLabel { text: qsTr("Idea connections"); color: Tokens.ink }
             VizFrame {
                 Layout.fillWidth: true

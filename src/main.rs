@@ -385,7 +385,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             let (Some(Ok(from)), Some(Ok(to)), None) = (bounds.next(), bounds.next(), bounds.next()) else {
                 return Err("Expected --you FROM TO in unix seconds".into());
             };
-            println!("{}", serde_json::to_string(&record.you(from, to).map_err(std::io::Error::other)?)?);
+            let mut report = serde_json::to_value(record.you(from, to).map_err(std::io::Error::other)?)?;
+            // Routine and app time sit beside the ideas: habits over the last four weeks (all
+            // linked devices), app time for the period shown.
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            report["habits"] = serde_json::to_value(record.habits(now, 28, cortexos::habits::local_utc_offset_minutes())?)?;
+            report["apps"] = serde_json::to_value(record.app_usage(from, to.min(now), 8)?)?;
+            println!("{report}");
             return Ok(());
         }
         if query == "--ots-consent" || query == "--ots-stamp" || query == "--ots-upgrade"

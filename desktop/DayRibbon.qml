@@ -1176,7 +1176,10 @@ ApplicationWindow {
                 shellSettings.showForms = true
                 brainCanvas.item.atlas.selected = 0
             }
-            if (typeof devForm !== "undefined" && devForm.length)
+            // CORTEXOS_FORM=you opens the You dialog instead of a form (screenshots only).
+            if (typeof devForm !== "undefined" && devForm === "you")
+                youView.open()
+            else if (typeof devForm !== "undefined" && devForm.length)
                 brainCanvas.item.forms.choose(devForm)
             if (typeof devTour !== "undefined" && devTour) {
                 brainCanvas.item.forms.choose("anatomy")
