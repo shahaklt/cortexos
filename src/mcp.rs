@@ -168,6 +168,12 @@ fn tools() -> Vec<Value> {
             vec!["id", "user_authorized"],
         ),
         (
+            "past_fix",
+            "How the user got past an earlier failure of the same command (program plus subcommand): what they ran after it failed, until it succeeded, within three hours in the same terminal or folder. Prefers an episode in the given folder. Needs the live shell hook, which records exit codes.",
+            json!({"command": {"type": "string", "minLength": 1, "maxLength": 2000}, "cwd": {"type": "string", "maxLength": 4096}}),
+            vec!["command"],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -549,6 +555,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .unwrap_or_default();
             let changed = record.set_commitment_done(id, arguments["done"].as_bool().unwrap_or(true), now).map_err(|err| err.to_string())?;
             Ok(json!({"changed": changed}))
+        }
+        "past_fix" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let command = arguments["command"].as_str().filter(|c| !c.trim().is_empty()).ok_or("Expected a command")?;
+            let fix = record.past_fix(command, arguments["cwd"].as_str(), now).map_err(|err| err.to_string())?;
+            Ok(json!({"fix": fix, "hint": fix.as_ref().map(crate::fixes::hint_line)}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

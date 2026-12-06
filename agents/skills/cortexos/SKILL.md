@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent fix "cargo build"
 cortexos agent promises
 cortexos agent origin ~/Downloads/paper.pdf
 cortexos agent games 7
@@ -45,6 +46,7 @@ cortexos agent call <tool> '<json arguments>'
 - `where_did_i_leave_off` lists what the user was in the middle of before their last break.
 - `file_origin` says where a file came from (download URL and page); `recent_downloads` lists downloads.
 - `promises` lists what the user promised or decided in their own writing, open ones by due date.
+- `past_fix` tells how the user got past an earlier failure of the same command. Try it when a build, install or push fails.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

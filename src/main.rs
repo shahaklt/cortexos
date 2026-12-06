@@ -731,6 +731,14 @@ fn main() -> Result<(), Box<dyn Error>> {
                 &record, &command, &cwd, status, &start, &end,
             )
             .map_err(std::io::Error::other)?;
+            // A failed command: one line on how the same failure was fixed before. The shell hook
+            // shows whatever this prints; CORTEXOS_HINTS=0 turns it off.
+            if status != 0 && std::env::var("CORTEXOS_HINTS").as_deref() != Ok("0") {
+                let before = start.split('.').next().and_then(|secs| secs.parse::<i64>().ok()).unwrap_or(i64::MAX);
+                if let Ok(Some(fix)) = record.past_fix(&command, Some(&cwd), before) {
+                    println!("{}", cortexos::fixes::hint_line(&fix));
+                }
+            }
             return Ok(());
         }
         if query == "--import-browser" {
@@ -1180,6 +1188,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  fix <command>                      how you fixed this command's last failure
   done <id> [undo]                   mark a promise done (or open again)
   promises [open|done|all]           promises and decisions from your own writing
   downloads [days]                   recent downloads and their sources (default 7 days)
@@ -1237,6 +1246,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "fix" => ("past_fix", json!({"command": plain.join(" "), "cwd": std::env::current_dir().ok().map(|dir| dir.display().to_string())})),
         "done" => {
             let id: i64 = plain.first().ok_or("Usage: cortexos agent done <id> [undo]")?.parse()?;
             let undo = plain.get(1) == Some(&"undo");

@@ -18,7 +18,9 @@ function global:prompt {
             $startSec = [DateTimeOffset]::new($entry.StartExecutionTime).ToUnixTimeSeconds()
             $endSec = [DateTimeOffset]::new($entry.EndExecutionTime).ToUnixTimeSeconds()
             $cwd = (Get-Location).ProviderPath
-            $entry.CommandLine | & $bin $dbArg --capture-shell $lastExit $cwd $startSec $endSec 2>$null
+            # On a failure, cortexos prints how the same failure was fixed before (if it was).
+            $hint = $entry.CommandLine | & $bin $dbArg --capture-shell $lastExit $cwd $startSec $endSec 2>$null
+            if ($hint) { Write-Host $hint -ForegroundColor DarkGray }
         }
     } catch {
         # Never interrupt the interactive prompt if capture fails or is paused.
