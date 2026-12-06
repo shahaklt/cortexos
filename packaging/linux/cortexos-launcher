@@ -1,4 +1,12 @@
 #!/bin/sh
 set -eu
 libdir=$(CDPATH='' cd -- "$(dirname -- "$0")/../lib/cortexos" && pwd -P)
+# First run: connect installed coding agents to cortexOS once (set CORTEXOS_NO_AGENTS=1 to skip;
+# "cortexos agent uninstall" undoes it).
+marker="${XDG_CONFIG_HOME:-$HOME/.config}/cortexos/agents-connected"
+if [ ! -e "$marker" ] && [ -z "${CORTEXOS_NO_AGENTS:-}" ]; then
+  mkdir -p "$(dirname -- "$marker")"
+  "$libdir/../../bin/cortexos" agent install >/dev/null 2>&1 || true
+  : > "$marker"
+fi
 exec "$libdir/cortexos-desktop" "$libdir/../../bin/cortexos" "$@"

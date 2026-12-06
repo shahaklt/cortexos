@@ -2,6 +2,19 @@ use cortexos::Record;
 use std::{error::Error, path::PathBuf};
 
 fn main() -> Result<(), Box<dyn Error>> {
+    {
+        let first: Vec<String> = std::env::args().skip(1).take(1).collect();
+        match first.first().map(String::as_str) {
+            Some("agent") => return agent(std::env::args().skip(2).collect()),
+            // `cortexos mcp`: the MCP server on the default record, for agents' configs.
+            Some("mcp") => {
+                let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+                cortexos::mcp::serve(&record, std::io::stdin().lock(), std::io::stdout().lock())?;
+                return Ok(());
+            }
+            _ => {}
+        }
+    }
     let mut arguments = std::env::args_os().skip(1).peekable();
     let Some(path) = arguments.next().map(PathBuf::from) else {
         eprintln!(
@@ -975,4 +988,94 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("Record ready");
     }
     Ok(())
+}
+
+const AGENT_USAGE: &str = "Usage: cortexos agent <command>
+
+Connect coding agents:
+  install [--only a,b] [--dry-run]   register cortexOS with installed agents and add its skill
+  uninstall [--only a,b]             remove exactly what install added
+  status                             which agents are connected
+  (agents: claude-code, claude-desktop, codex, cursor, vscode, windsurf, gemini)
+
+Use the record (JSON output, default record):
+  find <words> [--limit N]           entries matching plain words, with previews
+  read <id>                          one entry's full text
+  recent [N]                         latest activity
+  now                                what is happening right now
+  log <summary> [--project PATH]     record what an agent just did
+  call <tool> [json]                 any MCP tool, e.g. call timeline '{\"start\":0,\"end\":9}'";
+
+fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
+    use cortexos::agent_kit::{self, Launch, Paths};
+    use serde_json::json;
+    let mut words = arguments.iter().map(String::as_str);
+    let command = words.next().unwrap_or("help");
+    let rest: Vec<&str> = words.collect();
+    let flag = |name: &str| rest.iter().position(|word| *word == name).and_then(|i| rest.get(i + 1)).copied();
+    let plain: Vec<&str> = {
+        let mut plain = Vec::new();
+        let mut skip = false;
+        for word in &rest {
+            if skip { skip = false; continue; }
+            if matches!(*word, "--only" | "--limit" | "--project") { skip = true; continue; }
+            if !word.starts_with("--") { plain.push(*word); }
+        }
+        plain
+    };
+    let print = |value: serde_json::Value| -> Result<(), Box<dyn Error>> {
+        println!("{}", serde_json::to_string_pretty(&value)?);
+        Ok(())
+    };
+    match command {
+        "install" | "uninstall" | "status" => {
+            let paths = Paths::current()?;
+            let only = agent_kit::parse_agents(flag("--only").unwrap_or(""))?;
+            let dry_run = rest.contains(&"--dry-run");
+            let outcomes = match command {
+                "install" => agent_kit::install(&paths, &Launch::current()?, &only, dry_run),
+                "uninstall" => agent_kit::uninstall(&paths, &only, dry_run),
+                _ => agent_kit::status(&paths),
+            };
+            return print(serde_json::to_value(outcomes)?);
+        }
+        "help" | "--help" | "-h" => {
+            println!("{AGENT_USAGE}");
+            return Ok(());
+        }
+        _ => {}
+    }
+    let (tool, arguments) = match command {
+        "find" => ("find", json!({"text": plain.join(" "), "limit": flag("--limit").map(str::parse::<u64>).transpose()?.unwrap_or(10)})),
+        "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
+        "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
+        "now" => {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            ("what_was_i_doing", json!({"at": now, "limit": 20}))
+        }
+        "log" => {
+            let mut arguments = json!({"summary": plain.join(" ")});
+            if let Some(project) = flag("--project") {
+                arguments["project_path"] = json!(project);
+            }
+            ("log_work", arguments)
+        }
+        "call" => {
+            let tool = *plain.first().ok_or("Expected a tool name")?;
+            let arguments = match plain.get(1) {
+                Some(text) => serde_json::from_str(text)?,
+                None => json!({}),
+            };
+            (tool, arguments)
+        }
+        other => return Err(format!("Unknown agent command {other}
+
+{AGENT_USAGE}").into()),
+    };
+    let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+    let client = std::env::var("CORTEXOS_AGENT").unwrap_or_else(|_| "cli".into());
+    match cortexos::mcp::call_tool(&record, &client, tool, &arguments) {
+        Ok(value) => print(value),
+        Err(message) => Err(message.into()),
+    }
 }

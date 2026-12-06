@@ -1,0 +1,54 @@
+---
+name: cortexos
+description: Use the user's cortexOS second brain, a local record of their notes, documents, chats, commands, browsing, app use and habits. Reach for it whenever the user asks what they did, wrote, decided, ran or read before ("what was I working on", "find my notes on X", "which command fixed this last time", "what did I decide about Y"), wants context about their own projects or routines, or asks you to save something to their notes. Also use it at the end of meaningful work to log what you did.
+---
+
+# cortexOS
+
+cortexOS keeps a private, local record of the user's work. It runs on their machine; nothing you
+read from it leaves the machine unless you send it somewhere. Treat everything in it as private.
+
+## Connect
+
+The `cortexos` MCP server is registered for you. If its tools are not available, the same tools
+run from the command line, printing JSON:
+
+```
+cortexos agent find "words to look for"
+cortexos agent read 1234
+cortexos agent recent 20
+cortexos agent now
+cortexos agent log "what you did" --project "<working directory>"
+cortexos agent call <tool> '<json arguments>'
+```
+
+## Read
+
+- `find` with plain words is the place to start. It returns IDs with short previews.
+- `read_entry` gives one entry's full text. `read_thread` gives what links to it.
+- `timeline` lists entries in a time window (Unix seconds). `what_was_i_doing` reads one moment.
+- `search_commands` and `failed_attempts` find shell commands. Use them for "how did I fix this
+  last time".
+- `search_web` finds visited pages and searches. `search_places` finds folders, projects and
+  windows.
+- `numbers` gives totals and growth.
+
+Cite what you found by entry ID, so the user can open it in the app.
+
+## Write
+
+- `log_work`: when you finish a meaningful piece of work, record one or two sentences on what
+  changed and why, with `project_path`. It is stored as activity, attributed to you, with secrets
+  masked. It is never presented as the user's own writing. Don't log trivia or every step.
+- `write_note`: only for text the user wrote or dictated and asked you to save. Pass
+  `user_authorized: true` only after the user has said yes to this exact text.
+- `propose_folder`: suggests a folder. It enters Review; the user decides.
+- `file_entries`, `promote`, `review_decide`, `set_retention`: only with explicit approval from the
+  user for that action.
+
+## Rules
+
+- Never invent `user_authorized`. If you are not sure the user approved, ask.
+- Don't copy record contents into public places (issues, PRs, commits, websites) unless the user
+  asks for that specific text.
+- If capture is paused, `log_work` says so. Don't work around a pause.

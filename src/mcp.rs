@@ -15,10 +15,11 @@ enum Session {
 
 pub fn serve(record: &Record, input: impl BufRead, mut output: impl Write) -> io::Result<()> {
     let mut session = Session::New;
+    let mut client = String::new();
     for line in input.lines() {
         let line = line?;
         let response = match serde_json::from_str(&line) {
-            Ok(message) => dispatch(record, &mut session, &message),
+            Ok(message) => dispatch(record, &mut session, &mut client, &message),
             Err(_) => Some(error(&Value::Null, -32700, "Invalid JSON")),
         };
         if let Some(response) = response {
@@ -30,7 +31,7 @@ pub fn serve(record: &Record, input: impl BufRead, mut output: impl Write) -> io
     Ok(())
 }
 
-fn dispatch(record: &Record, session: &mut Session, message: &Value) -> Option<Value> {
+fn dispatch(record: &Record, session: &mut Session, client: &mut String, message: &Value) -> Option<Value> {
     let id = message.get("id");
     let method = message["method"].as_str();
     if message["jsonrpc"] != "2.0"
@@ -57,6 +58,7 @@ fn dispatch(record: &Record, session: &mut Session, message: &Value) -> Option<V
                 return Some(error(id, -32602, "Invalid initialization parameters"));
             }
             *session = Session::Negotiated;
+            *client = client_name(params["clientInfo"]["name"].as_str().unwrap_or_default());
             json!({
                 "protocolVersion": VERSION,
                 "capabilities": {"tools": {}},
@@ -79,7 +81,7 @@ fn dispatch(record: &Record, session: &mut Session, message: &Value) -> Option<V
             if !tools().iter().any(|tool| tool["name"] == name) {
                 return Some(error(id, -32602, "Unknown tool"));
             }
-            match call(record, name, arguments) {
+            match call(record, client, name, arguments) {
                 Ok(value) => json!({
                     "content": [{"type": "text", "text": value.to_string()}],
                     "structuredContent": value
@@ -119,6 +121,20 @@ fn tools() -> Vec<Value> {
             "Search visible record entries with an SQLite FTS5 expression.",
             search.clone(),
             vec!["query"],
+        ),
+        (
+            "find",
+            "Find entries by plain words (no query syntax) and return short previews with source, kind and time. Start here.",
+            json!({"text": {"type": "string", "minLength": 1, "maxLength": 500},
+                   "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}),
+            vec!["text"],
+        ),
+        (
+            "log_work",
+            "Record what you (the agent) just did, as activity attributed to your client name. Not an authored note; secrets are masked; respects the user's capture pause.",
+            json!({"summary": {"type": "string", "minLength": 1, "maxLength": 2000},
+                   "project_path": {"type": "string", "description": "Working directory, for project attribution"}}),
+            vec!["summary"],
         ),
         (
             "ask",
@@ -276,7 +292,7 @@ fn tools() -> Vec<Value> {
             "name": name, "description": description,
             "inputSchema": {"type": "object", "properties": properties, "required": required},
             "annotations": {
-                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note" | "propose_folder" | "file_entries" | "promote"),
+                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note"  | "propose_folder" | "log_work" | "file_entries" | "promote"),
                 "destructiveHint": false, "openWorldHint": name == "hosted_lookup"
             }
         })
@@ -295,8 +311,90 @@ fn limit(arguments: &Value) -> Result<u32, String> {
     }
 }
 
-fn call(record: &Record, name: &str, arguments: &Value) -> Result<Value, String> {
+/// Runs one tool outside a session, for the `cortexos agent` command line.
+pub fn call_tool(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<Value, String> {
+    if !tools().iter().any(|tool| tool["name"] == name) {
+        return Err(format!("Unknown tool {name}"));
+    }
+    call(record, &client_name(client), name, arguments)
+}
+
+/// A client's name as it is stored: short, printable, never empty.
+fn client_name(name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' '))
+        .take(64)
+        .collect();
+    let clean = clean.trim();
+    if clean.is_empty() { "agent".into() } else { clean.into() }
+}
+
+/// Plain words to an FTS5 expression: every word must appear, as a prefix. Punctuation that
+/// FTS5 would parse as syntax never reaches it.
+fn plain_query(text: &str) -> Option<String> {
+    let terms: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .take(16)
+        .map(|word| format!("\"{word}\"*"))
+        .collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+fn find(record: &Record, arguments: &Value) -> Result<Value, String> {
+    let text = arguments["text"].as_str().unwrap_or_default();
+    let query = plain_query(text).ok_or("Expected some words to find")?;
+    let limit = match arguments.get("limit") {
+        None => 10,
+        Some(value) => value.as_u64().filter(|v| (1..=50).contains(v)).ok_or("Limit must be 1 to 50")? as u32,
+    };
+    let ids = record.search(&query, limit).map_err(|err| err.to_string())?;
+    let mut results = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(entry) = record.canvas_preview(id).map_err(|err| err.to_string())? {
+            let preview: String = entry.content.split_whitespace().collect::<Vec<_>>().join(" ");
+            let preview: String = preview.chars().take(280).collect();
+            results.push(json!({"id": entry.id, "kind": entry.kind, "source": entry.source,
+                                "occurred_at": entry.occurred_at, "preview": preview}));
+        }
+    }
+    Ok(json!({"results": results, "hint": "read_entry gives the full text of one result"}))
+}
+
+fn log_work(record: &Record, client: &str, arguments: &Value) -> Result<Value, String> {
+    let summary = arguments["summary"]
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty() && text.chars().count() <= 2000)
+        .ok_or("Expected a summary of 1 to 2000 characters")?;
+    if record.source_paused("agent").map_err(|err| err.to_string())? {
+        return Ok(json!({"logged": false, "reason": "capture is paused"}));
+    }
+    let content = crate::secret_screen::mask(summary);
+    let cwd = arguments["project_path"].as_str().map(std::path::Path::new);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default();
+    let ids = record
+        .import(&[crate::Entry {
+            source: "agent",
+            source_ref: client,
+            kind: "agent-log",
+            default_tier: crate::Tier::Activity,
+            attribution: crate::Attribution { cwd, ..Default::default() },
+            occurred_at: now,
+            content: &content,
+        }])
+        .map_err(|err| err.to_string())?;
+    Ok(json!({"logged": true, "entry_ids": ids}))
+}
+
+fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<Value, String> {
     match name {
+        "find" => find(record, arguments),
+        "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),
         "search" => {
             let query = arguments["query"]

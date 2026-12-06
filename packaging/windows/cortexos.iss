@@ -36,3 +36,9 @@ Name: "{userprograms}\cortexOS\Uninstall cortexOS"; Filename: "{uninstallexe}"
 
 [Run]
 Filename: "{app}\cortexos-desktop.exe"; Parameters: """{app}\cortexos.exe"""; Description: "Launch cortexOS"; Flags: nowait postinstall skipifsilent
+; Registers cortexOS with the coding agents installed for this user (Claude Code, Claude Desktop,
+; Codex, Cursor, VS Code, Windsurf, Gemini) and adds its skill. Per-user files only; untick to skip.
+Filename: "{app}\cortexos.exe"; Parameters: "agent install"; Description: "Connect coding agents (Claude Code, Codex, Cursor, VS Code, Gemini)"; Flags: runhidden postinstall
+
+[UninstallRun]
+Filename: "{app}\cortexos.exe"; Parameters: "agent uninstall"; Flags: runhidden; RunOnceId: "AgentUninstall"
