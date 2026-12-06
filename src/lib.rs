@@ -23,6 +23,7 @@ pub mod agent_kit;
 pub mod low_load;
 pub mod google;
 pub mod habits;
+pub mod link;
 pub mod mcp;
 pub mod notes;
 pub mod numbers;
@@ -139,6 +140,14 @@ impl Record {
                 "ALTER TABLE moments ADD COLUMN system_events TEXT NOT NULL DEFAULT '[]'
                  CHECK(json_type(system_events) = 'array' AND json_array_length(system_events) <= 8)",
             )?;
+        }
+        // Linked devices: which device an entry came from (NULL = captured here).
+        let has_device: bool = writer.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('entries') WHERE name = 'device')",
+            [], |row| row.get(0),
+        )?;
+        if !has_device {
+            writer.execute_batch("ALTER TABLE entries ADD COLUMN device TEXT")?;
         }
         Ok(Self {
             writer: Mutex::new(writer),

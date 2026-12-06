@@ -137,6 +137,9 @@ impl Record {
                      WHERE m.start >= ?1 AND m.start < ?2 AND m.idle_seconds < 300
                        AND m.dominant_app != ''
                        AND NOT EXISTS (SELECT 1 FROM moment_apps a WHERE a.moment_start = m.start)
+                     UNION ALL
+                     SELECT j.value ->> 0, j.value ->> 1, d.start FROM device_moments d, json_each(d.apps_json) j
+                     WHERE d.start >= ?1 AND d.start < ?2
                  )
                  SELECT app, sum(seconds), count(*), min(at), max(at) + 300 FROM usage
                  GROUP BY app ORDER BY sum(seconds) DESC, app LIMIT ?3",

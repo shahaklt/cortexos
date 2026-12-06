@@ -118,7 +118,8 @@ impl Record {
         delete_entry_dependencies(&tx, captured, &[&cutoff, &now])?;
         let counts = RetentionCounts {
             activity: tx.execute(&format!("DELETE FROM entries WHERE {captured}"), params![cutoff, now])? as u64,
-            moments: tx.execute("DELETE FROM moments WHERE start <= ?2 AND end > ?1", params![cutoff, now])? as u64,
+            moments: tx.execute("DELETE FROM moments WHERE start <= ?2 AND end > ?1", params![cutoff, now])? as u64
+                + tx.execute("DELETE FROM device_moments WHERE start <= ?2 AND start + 300 > ?1", params![cutoff, now])? as u64,
             screenshots: tx.execute(
                 "DELETE FROM screenshots WHERE occurred_at BETWEEN ?1 AND ?2
                  AND NOT EXISTS (SELECT 1 FROM entry_screenshots WHERE screenshot_id = screenshots.id)",
@@ -153,7 +154,8 @@ fn expire_in_transaction(
     delete_entry_dependencies(transaction, EXPIRED_ACTIVITY, &[&activity])?;
     Ok(RetentionCounts {
         activity: delete(transaction, "entries", EXPIRED_ACTIVITY, activity)?,
-        moments: delete(transaction, "moments", EXPIRED_MOMENTS, ambient)?,
+        moments: delete(transaction, "moments", EXPIRED_MOMENTS, ambient)?
+            + transaction.execute("DELETE FROM device_moments WHERE start + 300 <= ?1", [ambient])? as u64,
         screenshots: delete(transaction, "screenshots", EXPIRED_SCREENSHOTS, ambient)?,
     })
 }
