@@ -1153,6 +1153,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  context <project|folder|words> [--days N]
+                                     everything recent about a project (default 14 days)
   habits [days]                      routines learned from activity (default 28 days)
   games [days]                       game sessions and time per game (default 7 days)
   game <app> game|not-game|clear     mark an app as a game or not (detection never overrides it)
@@ -1171,7 +1173,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         let mut skip = false;
         for word in &rest {
             if skip { skip = false; continue; }
-            if matches!(*word, "--only" | "--limit" | "--project") { skip = true; continue; }
+            if matches!(*word, "--only" | "--limit" | "--project" | "--days") { skip = true; continue; }
             if !word.starts_with("--") { plain.push(*word); }
         }
         plain
@@ -1220,6 +1222,10 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
             let record = Record::open(&cortexos::record_location::default_record_path()?)?;
             record.set_app_kind(app, kind)?;
             return print(json!({"app": app, "kind": kind}));
+        }
+        "context" => {
+            let days = flag("--days").map(str::parse::<i64>).transpose()?.unwrap_or(14);
+            ("context_pack", json!({"target": plain.join(" "), "days": days}))
         }
         "apps" => {
             let hours = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(24);

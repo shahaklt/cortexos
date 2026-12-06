@@ -130,6 +130,14 @@ fn tools() -> Vec<Value> {
             vec!["text"],
         ),
         (
+            "context_pack",
+            "Everything the record holds about one project, in one call. Use it when starting work on a project. Target is a project name, a folder path or plain words. Returns, newest first: the user's notes, coding-agent conversations and logged work, shell commands (failed first) and files changed under the project's folders, git commits, and other matches. Each item has an id for read_entry.",
+            json!({"target": {"type": "string", "minLength": 1, "maxLength": 500},
+                   "days": {"type": "integer", "minimum": 1, "maximum": 90, "default": 14},
+                   "per_section": {"type": "integer", "minimum": 1, "maximum": 50, "default": 15}}),
+            vec!["target"],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -453,6 +461,17 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             }
             let summary = record.game_sessions(start, end).map_err(|err| err.to_string())?;
             Ok(json!({"start": start, "end": end, "summary": summary}))
+        }
+        "context_pack" => {
+            let target = arguments["target"].as_str().map(str::trim).filter(|t| !t.is_empty() && t.len() <= 500)
+                .ok_or("Expected a project name, folder or words")?;
+            let days = arguments["days"].as_i64().unwrap_or(14).clamp(1, 90);
+            let per_section = arguments["per_section"].as_u64().unwrap_or(15).clamp(1, 50) as usize;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            record.context_pack(target, now - days * 86_400, per_section).map_err(|err| err.to_string())
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),
