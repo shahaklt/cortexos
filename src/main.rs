@@ -1180,6 +1180,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  downloads [days]                   recent downloads and their sources (default 7 days)
+  origin <file>                      where a downloaded file came from
   context <project|folder|words> [--days N]
                                      everything recent about a project (default 14 days)
   resume                             where you left off before your latest break
@@ -1233,6 +1235,8 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "downloads" => ("recent_downloads", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(7)})),
+        "origin" => ("file_origin", json!({"path": plain.join(" ")})),
         "games" => {
             let days = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(7).clamp(1, 366);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;

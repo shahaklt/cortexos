@@ -366,3 +366,13 @@ CREATE TABLE IF NOT EXISTS app_kinds (
     kind TEXT NOT NULL CHECK(kind IN ('game', 'not-game')),
     detected INTEGER NOT NULL DEFAULT 1 CHECK(detected IN (0, 1))
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS file_origins (
+    path TEXT PRIMARY KEY,
+    fingerprint TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    url TEXT,
+    referrer TEXT,
+    downloaded_at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS file_origins_fingerprint ON file_origins(fingerprint);
+CREATE INDEX IF NOT EXISTS file_origins_time ON file_origins(downloaded_at);

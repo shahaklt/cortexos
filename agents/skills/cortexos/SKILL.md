@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent origin ~/Downloads/paper.pdf
 cortexos agent games 7
 cortexos agent context "$PWD"   # everything recent about this project
 cortexos agent habits
@@ -41,6 +42,7 @@ cortexos agent call <tool> '<json arguments>'
   its name) and get the user's notes, past agent work, failed commands, changed files and commits
   from the last two weeks, each with an id for `read_entry`.
 - `where_did_i_leave_off` lists what the user was in the middle of before their last break.
+- `file_origin` says where a file came from (download URL and page); `recent_downloads` lists downloads.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

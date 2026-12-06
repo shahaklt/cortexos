@@ -144,6 +144,18 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "file_origin",
+            "Where a file came from: the download URL and the page it was on, from the OS's own download tag, from what was kept when it was downloaded, or from an unchanged copy's fingerprint. Use for 'where did I get this file'.",
+            json!({"path": {"type": "string", "minLength": 1, "maxLength": 4096}}),
+            vec!["path"],
+        ),
+        (
+            "recent_downloads",
+            "Files downloaded in the last days (default 7), newest first, each with the URL it came from and the page it was on.",
+            json!({"days": {"type": "integer", "minimum": 1, "maximum": 365, "default": 7}, "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -486,6 +498,21 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .unwrap_or_default();
             let minutes = arguments["min_break_minutes"].as_i64().unwrap_or(20).clamp(5, 1440);
             Ok(record.resume(now, minutes * 60).map_err(|err| err.to_string())?.unwrap_or(Value::Null))
+        }
+        "file_origin" => {
+            let path = arguments["path"].as_str().filter(|p| !p.is_empty() && p.len() <= 4096).ok_or("Expected a file path")?;
+            let origin = record.file_origin(std::path::Path::new(path)).map_err(|err| err.to_string())?;
+            Ok(serde_json::to_value(origin).map_err(|err| err.to_string())?)
+        }
+        "recent_downloads" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let days = arguments["days"].as_i64().unwrap_or(7).clamp(1, 365);
+            let limit = arguments["limit"].as_u64().unwrap_or(50).clamp(1, 200) as u32;
+            let downloads = record.recent_downloads(now - days * 86_400, limit).map_err(|err| err.to_string())?;
+            Ok(json!({"downloads": downloads}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

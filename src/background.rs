@@ -39,6 +39,9 @@ pub fn run_all(record: &Record) {
                 scope.spawn(move || file_loop(record, root));
             }
         }
+        if let Some(downloads) = home.as_ref().map(|home| home.join("Downloads")).filter(|root| root.is_dir()) {
+            scope.spawn(move || downloads_loop(record, downloads));
+        }
         scope.spawn(|| google_loop(record));
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
@@ -240,6 +243,17 @@ fn file_loop(record: &Record, root: PathBuf) {
                 break;
             }
         }
+    }
+}
+
+/// Notes where new downloads came from. Reads one folder listing every two minutes and only
+/// fingerprints files it hasn't seen at that size.
+fn downloads_loop(record: &Record, folder: PathBuf) {
+    loop {
+        if let Err(error) = record.scan_downloads(&folder) {
+            eprintln!("Downloads {}: {error}", folder.display());
+        }
+        std::thread::sleep(Duration::from_secs(120));
     }
 }
 
