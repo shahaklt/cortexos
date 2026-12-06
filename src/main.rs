@@ -1003,6 +1003,7 @@ Use the record (JSON output, default record):
   read <id>                          one entry's full text
   recent [N]                         latest activity
   now                                what is happening right now
+  apps [hours]                       foreground time per app (default 24 hours)
   log <summary> [--project PATH]     record what an agent just did
   call <tool> [json]                 any MCP tool, e.g. call timeline '{\"start\":0,\"end\":9}'";
 
@@ -1049,6 +1050,11 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "find" => ("find", json!({"text": plain.join(" "), "limit": flag("--limit").map(str::parse::<u64>).transpose()?.unwrap_or(10)})),
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
+        "apps" => {
+            let hours = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(24);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            ("app_usage", json!({"start": now - hours * 3600, "end": now}))
+        }
         "now" => {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
             ("what_was_i_doing", json!({"at": now, "limit": 20}))

@@ -141,6 +141,7 @@ fn moments_coalesce_and_attribution_prefers_cwd() {
         screenshot_ids: &[],
         keystrokes: 3,
         idle_seconds: 60,
+        apps: &[("editor", 200), ("browser", 40)],
         attribution: Attribution {
             cwd: Some(&cwd),
             domain: Some("example.org"),
@@ -150,6 +151,10 @@ fn moments_coalesce_and_attribution_prefers_cwd() {
     let id = record.write_moment(&moment).unwrap();
     moment.keystrokes += 1;
     assert_eq!(record.write_moment(&moment).unwrap(), id);
+    // Writing the moment again replaces its per-app split instead of doubling it.
+    let usage = record.app_usage(0, 600, 10).unwrap();
+    let usage: Vec<_> = usage.iter().map(|app| (app.app.as_str(), app.seconds, app.moments)).collect();
+    assert_eq!(usage, [("editor", 200, 1), ("browser", 40, 1)]);
     let row = connection
         .query_row(
             "SELECT count(*), max(project_id), max(keystrokes) FROM moments",
@@ -429,6 +434,10 @@ fn ambient_aggregation_crosses_boundaries_and_drives_the_ribbon() {
             100
         )
     );
+    // Idle time counts for no app: the terminal was idle, the editor was used in both moments.
+    let usage = record.app_usage(3300, 3900, 10).unwrap();
+    let usage: Vec<_> = usage.iter().map(|app| (app.app.as_str(), app.seconds, app.moments)).collect();
+    assert_eq!(usage, [("editor", 120, 2)]);
     record
         .import(&[
             entry("authored fixture", Tier::Authored, 3605),

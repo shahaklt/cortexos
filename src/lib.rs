@@ -85,6 +85,8 @@ pub struct Moment<'a> {
     pub screenshot_ids: &'a [i64],
     pub keystrokes: u32,
     pub idle_seconds: u16,
+    /// Active (non-idle) foreground seconds per app in this moment, at most 16 apps.
+    pub apps: &'a [(&'a str, i64)],
     pub attribution: Attribution<'a>,
 }
 
@@ -362,6 +364,19 @@ impl Record {
             ],
             |row| row.get(0),
         )?;
+        // A moment written again (a resumed capture) replaces its split rather than adding to it.
+        writer.execute("DELETE FROM moment_apps WHERE moment_start = ?1", [moment.start])?;
+        {
+            let mut insert = writer.prepare_cached(
+                "INSERT INTO moment_apps (moment_start, app, seconds) VALUES (?1, ?2, ?3)",
+            )?;
+            for &(app, seconds) in moment.apps.iter().take(16) {
+                let app = &app[..app.floor_char_boundary(128)];
+                if seconds > 0 && !app.is_empty() {
+                    insert.execute(params![moment.start, app, seconds.min(300)])?;
+                }
+            }
+        }
         writer.commit()?;
         Ok(id)
     }

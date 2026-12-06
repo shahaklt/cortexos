@@ -130,6 +130,13 @@ fn tools() -> Vec<Value> {
             vec!["text"],
         ),
         (
+            "app_usage",
+            "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
+            json!({"start": {"type": "integer"}, "end": {"type": "integer"},
+                   "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
+            vec![],
+        ),
+        (
             "log_work",
             "Record what you (the agent) just did, as activity attributed to your client name. Not an authored note; secrets are masked; respects the user's capture pause.",
             json!({"summary": {"type": "string", "minLength": 1, "maxLength": 2000},
@@ -394,6 +401,20 @@ fn log_work(record: &Record, client: &str, arguments: &Value) -> Result<Value, S
 fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<Value, String> {
     match name {
         "find" => find(record, arguments),
+        "app_usage" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let end = arguments["end"].as_i64().unwrap_or(now);
+            let start = arguments["start"].as_i64().unwrap_or(end - 86_400);
+            if start >= end {
+                return Err("start must be before end".into());
+            }
+            let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
+            let apps = record.app_usage(start, end, limit).map_err(|err| err.to_string())?;
+            Ok(json!({"start": start, "end": end, "apps": apps}))
+        }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),
         "search" => {
