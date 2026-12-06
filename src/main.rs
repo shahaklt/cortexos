@@ -1199,6 +1199,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  autotag [run|undo <entry id>]      projects cortexOS filed things under; run a pass now
+  model [<ollama model>|off]         the small local model for tagging and picking context, and whether the PC is free
   nudges [all]                       what your triggers told you
   trigger [list]                     your trigger rules
   trigger add <when> <then>          e.g. trigger add game private:120; trigger add title:Harbour context:Harbour;
@@ -1269,6 +1271,34 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "autotag" => {
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            match plain.first().copied() {
+                Some("run") => {
+                    let proposed = record.discover_projects()?;
+                    let by_folder = record.folder_tags(now)?;
+                    let pass = record.auto_tag_pass(now, 256, &mut || None).map_err(|err| err.to_string())?;
+                    return print(json!({"proposed": proposed, "by_folder": by_folder, "by_model": pass}));
+                }
+                Some("undo") => {
+                    let id: i64 = plain.get(1).ok_or("Expected an entry id")?.parse()?;
+                    return print(json!({"undone": record.undo_auto_tag(id)?}));
+                }
+                _ => return print(json!({"auto_tags": record.auto_tags(30)?})),
+            }
+        }
+        "model" => {
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            match plain.first().copied() {
+                Some("off") => record.set_local_model(None).map_err(|err| err.to_string())?,
+                Some(name) => record.set_local_model(Some(name)).map_err(|err| err.to_string())?,
+                None => {}
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            let load = record.machine_load(now)?;
+            return print(json!({"model": record.local_model_name(), "load": load, "busy": load.busy()}));
+        }
         "nudges" => ("nudges", json!({"all": plain.first() == Some(&"all")})),
         "trigger" => {
             let record = Record::open(&cortexos::record_location::default_record_path()?)?;

@@ -422,3 +422,26 @@ CREATE TABLE IF NOT EXISTS nudges (
     seen_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS nudges_unseen ON nudges(seen_at, at);
+CREATE TABLE IF NOT EXISTS chat_folders (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
+    cwd TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auto_tags (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
+    project_id INTEGER REFERENCES projects(id),
+    confidence REAL NOT NULL,
+    model TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK(state IN ('applied', 'below', 'undone'))
+);
+CREATE INDEX IF NOT EXISTS auto_tags_project ON auto_tags(project_id, state);
+
+CREATE TABLE IF NOT EXISTS embeddings (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
+    model TEXT NOT NULL,
+    vector BLOB NOT NULL
+);
+CREATE TABLE IF NOT EXISTS entry_roots (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
+    root TEXT NOT NULL
+);

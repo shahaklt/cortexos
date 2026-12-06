@@ -11,15 +11,15 @@ impl Record {
                 "SELECT id, name, status, description, domains FROM projects ORDER BY name COLLATE NOCASE, id",
             )?;
             let mut activity = tx.prepare_cached(
-                "SELECT (occurred_at - ?2) / 86400, count(*) FROM entries
-                 WHERE project_id = ?1 AND occurred_at BETWEEN ?2 AND ?3 AND tombstoned = 0
+                "SELECT (occurred_at - ?2) / 86400, count(*) FROM entries e
+                 WHERE (e.project_id = ?1 OR e.id IN (SELECT entry_id FROM auto_tags WHERE project_id = ?1 AND state = 'applied')) AND occurred_at BETWEEN ?2 AND ?3 AND tombstoned = 0
                  GROUP BY 1",
             )?;
             let mut recent = tx.prepare_cached(
                 "SELECT e.id, e.kind, e.occurred_at, CAST(substr(coalesce(
                     (SELECT content FROM entry_versions WHERE entry_id = e.id ORDER BY id DESC LIMIT 1),
                     e.content), 1, 240) AS BLOB)
-                 FROM entries e WHERE e.project_id = ?1 AND e.tombstoned = 0
+                 FROM entries e WHERE (e.project_id = ?1 OR e.id IN (SELECT entry_id FROM auto_tags WHERE project_id = ?1 AND state = 'applied')) AND e.tombstoned = 0
                  ORDER BY e.occurred_at DESC, e.id DESC LIMIT 8",
             )?;
             let mut rows = projects.query([])?;

@@ -1,7 +1,7 @@
 use crate::source::SourceResult;
 use serde_json::{Value, json};
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 pub fn configured_model() -> Option<String> {
     std::env::var("CORTEXOS_OLLAMA_MODEL")
@@ -19,6 +19,22 @@ pub fn configured_model() -> Option<String> {
 pub fn verify_local(model: &str) -> SourceResult<()> {
     if configured_model().as_deref() != Some(model) {
         return Err("This run requires its original local Ollama model to be enabled".into());
+    }
+    verify_installed(model)
+}
+
+/// A usable model name: letters, digits and `:_.-`, and not a cloud model.
+pub fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 128
+        && name.bytes().all(|ch| ch.is_ascii_alphanumeric() || b":_.-/".contains(&ch))
+        && !name.to_ascii_lowercase().ends_with("cloud")
+}
+
+/// Checks that Ollama has the model installed on this machine (not a remote alias).
+pub fn verify_installed(model: &str) -> SourceResult<()> {
+    if !valid_name(model) {
+        return Err("Not a local model name".into());
     }
     let info = request("show", &json!({"model": model}))?;
     if !info["remote_host"].as_str().unwrap_or_default().is_empty()
@@ -53,9 +69,20 @@ pub fn generate(model: &str, system: &str, prompt: &str, format: Value) -> Sourc
     Ok(serde_json::from_str(output)?)
 }
 
+/// Embeddings for a batch of texts from a local embedding model. The model is unloaded 30
+/// seconds after the last call so it never holds the graphics card's memory for long.
+pub fn embed(model: &str, texts: &[String]) -> SourceResult<Vec<Vec<f32>>> {
+    let reply = request("embed", &json!({"model": model, "input": texts, "truncate": true, "keep_alive": "30s"}))?;
+    let vectors: Vec<Vec<f32>> = serde_json::from_value(reply["embeddings"].clone())?;
+    if vectors.len() != texts.len() {
+        return Err("Ollama returned the wrong number of embeddings".into());
+    }
+    Ok(vectors)
+}
+
 fn request(path: &str, payload: &Value) -> SourceResult<Value> {
     let url = format!("http://127.0.0.1:11434/api/{path}");
-    let mut process = Command::new("curl")
+    let mut process = crate::compute::quiet("curl")
         .args([
             "-q",
             "--silent",
@@ -69,7 +96,7 @@ fn request(path: &str, payload: &Value) -> SourceResult<Value> {
             "--max-time",
             "120",
             "--max-filesize",
-            "2097152",
+            "16777216",
             "--header",
             "Content-Type: application/json",
             "--data-binary",

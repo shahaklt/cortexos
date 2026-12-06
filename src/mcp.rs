@@ -234,6 +234,18 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "auto_tags",
+            "Projects cortexOS filed entries under by itself (by the folder they ran in, or by the user's small local model while the computer was free): entry, project, confidence, model, state (applied, below the bar, undone), and a short preview.",
+            json!({"limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}}),
+            vec![],
+        ),
+        (
+            "auto_tag_undo",
+            "Undoes an auto-tag the user says is wrong; the entry is not filed again. Needs the user's authorization.",
+            json!({"entry_id": {"type": "integer"}, "user_authorized": {"type": "boolean"}}),
+            vec!["entry_id", "user_authorized"],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -703,6 +715,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let all = arguments["all"].as_bool().unwrap_or(false);
             let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
             Ok(crate::triggers::nudges_json(&record.nudges(all, limit).map_err(|err| err.to_string())?))
+        }
+        "auto_tags" => {
+            let limit = arguments["limit"].as_u64().unwrap_or(30).clamp(1, 200) as u32;
+            Ok(json!({"auto_tags": record.auto_tags(limit).map_err(|err| err.to_string())?}))
+        }
+        "auto_tag_undo" => {
+            require_user_authorization(arguments)?;
+            let id = arguments["entry_id"].as_i64().ok_or("Expected entry_id")?;
+            Ok(json!({"undone": record.undo_auto_tag(id).map_err(|err| err.to_string())?}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

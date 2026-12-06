@@ -582,6 +582,13 @@ impl Record {
                 ids.into_iter().next().ok_or("Session import returned no entry")?
             }
         };
+        // The folder the session ran in, for project discovery and auto-tagging.
+        if let Some(cwd) = &session.cwd {
+            self.writer.lock().unwrap().execute(
+                "INSERT INTO chat_folders (entry_id, cwd) VALUES (?1, ?2) ON CONFLICT(entry_id) DO UPDATE SET cwd = excluded.cwd",
+                rusqlite::params![parent, cwd],
+            )?;
+        }
         // Tool calls: T2 children, content-hash deduplicated, linked from the session.
         let bodies: Vec<(String, String)> = session
             .tools

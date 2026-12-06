@@ -43,6 +43,7 @@ pub fn run_all(record: &Record) {
             scope.spawn(move || downloads_loop(record, downloads));
         }
         scope.spawn(|| google_loop(record));
+        scope.spawn(|| auto_tag_loop(record));
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
     });
@@ -248,6 +249,37 @@ fn file_loop(record: &Record, root: PathBuf) {
 
 /// Notes where new downloads came from. Reads one folder listing every two minutes and only
 /// fingerprints files it hasn't seen at that size.
+/// Every five minutes: propose projects and file entries by folder (cheap SQL), then, if a local
+/// model is chosen and the computer is free, let it file up to 12 more. The pass stops between
+/// entries as soon as a game comes to the front or the machine goes on battery.
+fn auto_tag_loop(record: &Record) {
+    loop {
+        std::thread::sleep(Duration::from_secs(300));
+        if record.capture_paused().unwrap_or(true) {
+            continue;
+        }
+        let at = now();
+        if let Err(error) = record.discover_projects().and_then(|_| record.folder_tags(at)) {
+            eprintln!("Projects: {error}");
+        }
+        if record.local_model_name().is_none() {
+            continue;
+        }
+        match record.machine_load(at) {
+            Ok(load) if load.busy().is_none() => {
+                let mut free = || {
+                    let load = crate::compute::Load { game_in_front: record.game_in_front(now()).unwrap_or(true), ..Default::default() };
+                    load.busy()
+                };
+                if let Err(error) = record.auto_tag_pass(at, 256, &mut free) {
+                    eprintln!("Auto-tag: {error}");
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn downloads_loop(record: &Record, folder: PathBuf) {
     loop {
         if let Err(error) = record.scan_downloads(&folder) {
@@ -263,12 +295,19 @@ fn ai_chat_loop(record: &Record) {
         for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Antigravity] {
             let Some(root) = agent.default_root().filter(|root| root.exists()) else { continue };
             let key = format!("ai-chat.last-pass.{}", root.display());
-            let since = record.setting(&key).ok().flatten().and_then(|value| value.parse::<i64>().ok());
+            // Once, read every session again so older ones get their folder (imports are idempotent).
+            let backfill = format!("ai-chat.folders.{}", root.display());
+            let since = if record.setting(&backfill).ok().flatten().is_none() {
+                None
+            } else {
+                record.setting(&key).ok().flatten().and_then(|value| value.parse::<i64>().ok())
+            };
             // Files written during the pass are read again next time; imports are idempotent.
             let started = now() - 5;
             match record.import_ai_chats_since(agent, Some(&root), since) {
                 Ok(_) => {
                     let _ = record.set_setting(&key, &started.to_string());
+                    let _ = record.set_setting(&backfill, "1");
                 }
                 Err(error) => eprintln!("AI chats {}: {error}", root.display()),
             }

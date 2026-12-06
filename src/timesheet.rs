@@ -100,8 +100,11 @@ impl Record {
         // The project most entries in each five-minute window belong to.
         let by_entries: HashMap<i64, i64> = self.read(|db| {
             let mut statement = db.prepare(
-                "SELECT occurred_at - occurred_at % 300, project_id, count(*) FROM entries
-                 WHERE occurred_at >= ?1 AND occurred_at < ?2 AND project_id IS NOT NULL AND tombstoned = 0
+                "SELECT occurred_at - occurred_at % 300, project, count(*) FROM (
+                     SELECT e.occurred_at, COALESCE(e.project_id, a.project_id) AS project FROM entries e
+                     LEFT JOIN auto_tags a ON a.entry_id = e.id AND a.state = 'applied'
+                     WHERE e.occurred_at >= ?1 AND e.occurred_at < ?2 AND e.tombstoned = 0)
+                 WHERE project IS NOT NULL
                  GROUP BY 1, 2 ORDER BY 1, 3 DESC",
             )?;
             let mut best = HashMap::new();
