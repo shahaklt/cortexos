@@ -13,13 +13,20 @@ enum Session {
     Ready,
 }
 
-pub fn serve(record: &Record, input: impl BufRead, mut output: impl Write) -> io::Result<()> {
+pub fn serve(record: &Record, input: impl BufRead, output: impl Write) -> io::Result<()> {
+    serve_mode(record, false, input, output)
+}
+
+/// Lean mode lists three tools instead of every one: `context` (the request in, the knowledge
+/// it needs out), `read_entry` (expand an id), and `call` (any other tool by name). A full tool
+/// list costs an agent about 6,000 tokens of context in every session; the lean one about 600.
+pub fn serve_mode(record: &Record, lean: bool, input: impl BufRead, mut output: impl Write) -> io::Result<()> {
     let mut session = Session::New;
     let mut client = String::new();
     for line in input.lines() {
         let line = line?;
         let response = match serde_json::from_str(&line) {
-            Ok(message) => dispatch(record, &mut session, &mut client, &message),
+            Ok(message) => dispatch(record, lean, &mut session, &mut client, &message),
             Err(_) => Some(error(&Value::Null, -32700, "Invalid JSON")),
         };
         if let Some(response) = response {
@@ -31,7 +38,7 @@ pub fn serve(record: &Record, input: impl BufRead, mut output: impl Write) -> io
     Ok(())
 }
 
-fn dispatch(record: &Record, session: &mut Session, client: &mut String, message: &Value) -> Option<Value> {
+fn dispatch(record: &Record, lean: bool, session: &mut Session, client: &mut String, message: &Value) -> Option<Value> {
     let id = message.get("id");
     let method = message["method"].as_str();
     if message["jsonrpc"] != "2.0"
@@ -69,7 +76,7 @@ fn dispatch(record: &Record, session: &mut Session, client: &mut String, message
         _ if *session != Session::Ready => {
             return Some(error(id, -32002, "Server is awaiting initialization"));
         }
-        "tools/list" => json!({"tools": tools()}),
+        "tools/list" => json!({"tools": if lean { lean_tools() } else { tools() }}),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "Expected a tool name"));
@@ -78,10 +85,27 @@ fn dispatch(record: &Record, session: &mut Session, client: &mut String, message
             if !arguments.is_null() && !arguments.is_object() {
                 return Some(error(id, -32602, "Expected an arguments object"));
             }
-            if !tools().iter().any(|tool| tool["name"] == name) {
+            let listed = if lean { lean_tools() } else { tools() };
+            if !listed.iter().any(|tool| tool["name"] == name) {
                 return Some(error(id, -32602, "Unknown tool"));
             }
+            // Lean `call` reaches every other tool, with its own checks (authorization included).
+            let (name, arguments) = if name == "call" {
+                let inner = arguments["tool"].as_str().unwrap_or_default();
+                if inner == "call" || !tools().iter().any(|tool| tool["name"] == inner) {
+                    return Some(error(id, -32602, "Unknown tool for call"));
+                }
+                (inner, &arguments["arguments"])
+            } else {
+                (name, arguments)
+            };
+            if !arguments.is_null() && !arguments.is_object() {
+                return Some(error(id, -32602, "Expected an arguments object"));
+            }
             match call(record, client, name, arguments) {
+                // Plain text goes out once, as text: no JSON keys or escaping to pay for.
+                Ok(Value::String(text)) => json!({"content": [{"type": "text", "text": text}]}),
+                Ok(value) if lean => json!({"content": [{"type": "text", "text": value.to_string()}]}),
                 Ok(value) => json!({
                     "content": [{"type": "text", "text": value.to_string()}],
                     "structuredContent": value
@@ -99,6 +123,25 @@ fn dispatch(record: &Record, session: &mut Session, client: &mut String, message
 
 fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+fn lean_tools() -> Vec<Value> {
+    let names: Vec<String> = tools().iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).filter(|name| !matches!(name.as_str(), "context" | "read_entry")).collect();
+    let mut lean: Vec<Value> = tools().into_iter().filter(|tool| tool["name"] == "context" || tool["name"] == "read_entry").collect();
+    lean.push(json!({
+        "name": "call",
+        "description": format!(
+            "Run any other cortexOS tool by name. Start with context; use call for something specific. Tools: {}. Write tools need user_authorized: true in arguments, only after the user agreed.",
+            names.join(", ")
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {"tool": {"type": "string"}, "arguments": {"type": "object"}},
+            "required": ["tool"],
+            "additionalProperties": false
+        }
+    }));
+    lean
 }
 
 fn tools() -> Vec<Value> {
@@ -244,6 +287,12 @@ fn tools() -> Vec<Value> {
             "Undoes an auto-tag the user says is wrong; the entry is not filed again. Needs the user's authorization.",
             json!({"entry_id": {"type": "integer"}, "user_authorized": {"type": "boolean"}}),
             vec!["entry_id", "user_authorized"],
+        ),
+        (
+            "context",
+            "Start here. Give the user's request (verbatim or close to it) and get back exactly the knowledge it needs from the user's record, as compact lines within a token budget: the project it's about, recent work there, relevant promises, people, time or reading, and the best-matching records by keyword and by meaning. Expand any #id with read_entry.",
+            json!({"prompt": {"type": "string", "minLength": 1, "maxLength": 4000}, "budget": {"type": "integer", "minimum": 200, "maximum": 8000, "default": 1200}}),
+            vec!["prompt"],
         ),
         (
             "app_usage",
@@ -724,6 +773,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             require_user_authorization(arguments)?;
             let id = arguments["entry_id"].as_i64().ok_or("Expected entry_id")?;
             Ok(json!({"undone": record.undo_auto_tag(id).map_err(|err| err.to_string())?}))
+        }
+        "context" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let prompt = arguments["prompt"].as_str().filter(|p| !p.trim().is_empty()).ok_or("Expected the user's request")?;
+            let budget = arguments["budget"].as_u64().unwrap_or(crate::brief::DEFAULT_BUDGET as u64) as usize;
+            Ok(Value::String(record.brief(prompt, budget, now).map_err(|err| err.to_string())?))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

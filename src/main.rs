@@ -644,10 +644,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             return Ok(());
         }
         if query == "--mcp" {
+            // --mcp lean: three tools (context, read_entry, call) instead of every one.
+            let lean = match arguments.next().map(|arg| arg.into_string()) {
+                None => false,
+                Some(Ok(mode)) if mode == "lean" => true,
+                _ => return Err("Unexpected MCP argument".into()),
+            };
             if arguments.next().is_some() {
                 return Err("Unexpected MCP argument".into());
             }
-            cortexos::mcp::serve(&record, std::io::stdin().lock(), std::io::stdout().lock())?;
+            cortexos::mcp::serve_mode(&record, lean, std::io::stdin().lock(), std::io::stdout().lock())?;
             return Ok(());
         }
         if query == "--import-shell-history" {
@@ -1199,6 +1205,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  brief <request> [--budget N]       exactly the context a request needs, in about N tokens (default 1200)
   autotag [run|undo <entry id>]      projects cortexOS filed things under; run a pass now
   model [<ollama model>|off]         the small local model for tagging and picking context, and whether the PC is free
   nudges [all]                       what your triggers told you
@@ -1239,7 +1246,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         let mut skip = false;
         for word in &rest {
             if skip { skip = false; continue; }
-            if matches!(*word, "--only" | "--limit" | "--project" | "--days") { skip = true; continue; }
+            if matches!(*word, "--only" | "--limit" | "--project" | "--days" | "--budget") { skip = true; continue; }
             if !word.starts_with("--") { plain.push(*word); }
         }
         plain
@@ -1271,6 +1278,17 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "brief" => {
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            let prompt = plain.join(" ");
+            if prompt.trim().is_empty() {
+                return Err("Usage: cortexos agent brief <request> [--budget N]".into());
+            }
+            let budget = flag("--budget").map(str::parse::<usize>).transpose()?.unwrap_or(cortexos::brief::DEFAULT_BUDGET);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", record.brief(&prompt, budget, now).map_err(|err| err.to_string())?);
+            return Ok(());
+        }
         "autotag" => {
             let record = Record::open(&cortexos::record_location::default_record_path()?)?;
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;

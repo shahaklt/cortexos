@@ -122,7 +122,7 @@ impl Launch {
     pub fn current() -> io::Result<Self> {
         Ok(Launch {
             command: env::current_exe()?,
-            args: vec!["--default-record".into(), "--mcp".into()],
+            args: vec!["--default-record".into(), "--mcp".into(), "lean".into()],
         })
     }
 
@@ -362,7 +362,7 @@ mod tests {
     fn fixture() -> (tempfile::TempDir, Paths, Launch) {
         let root = tempfile::tempdir().unwrap();
         let paths = Paths { home: root.path().join("home"), app_data: root.path().join("appdata"), use_cli: false };
-        let launch = Launch { command: PathBuf::from(r"C:\Program Files\cortexos\cortexos.exe"), args: vec!["--default-record".into(), "--mcp".into()] };
+        let launch = Launch { command: PathBuf::from(r"C:\Program Files\cortexos\cortexos.exe"), args: vec!["--default-record".into(), "--mcp".into(), "lean".into()] };
         (root, paths, launch)
     }
 
@@ -380,7 +380,7 @@ mod tests {
 
         let cursor: Value = serde_json::from_str(&fs::read_to_string(paths.home.join(".cursor").join("mcp.json")).unwrap()).unwrap();
         assert_eq!(cursor["mcpServers"]["other"]["command"], "x");
-        assert_eq!(cursor["mcpServers"]["cortexos"]["args"], json!(["--default-record", "--mcp"]));
+        assert_eq!(cursor["mcpServers"]["cortexos"]["args"], json!(["--default-record", "--mcp", "lean"]));
         assert_eq!(cursor["zeta"], 1);
         assert!(paths.home.join(".cursor").join("mcp.json.cortexos-backup").exists());
 

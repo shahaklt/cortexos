@@ -87,7 +87,7 @@ impl Record {
             let mut statement = db.prepare(
                 "SELECT e.id, e.source, e.kind, e.tier, e.occurred_at,
                         CAST(coalesce((SELECT v.content FROM entry_versions v WHERE v.entry_id = e.id ORDER BY v.id DESC LIMIT 1), e.content) AS TEXT),
-                        e.project_id, s.cwd, s.exit_code
+                        COALESCE(e.project_id, (SELECT a.project_id FROM auto_tags a WHERE a.entry_id = e.id AND a.state = 'applied')), s.cwd, s.exit_code
                  FROM entries e LEFT JOIN shell_commands s ON s.entry_id = e.id
                  WHERE e.tombstoned = 0 AND e.occurred_at >= ?1
                  ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?2",

@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent brief "fix the sensor calibration bug in harbour"
 cortexos agent autotag
 cortexos agent trigger add game private:120
 cortexos agent hours
@@ -61,6 +62,7 @@ cortexos agent call <tool> '<json arguments>'
 - `best_hours` says when the user does deep, focused work, by weekday and hour, and how this week compares.
 - `triggers` lists the user's 'when X, do Y' rules and `nudges` what they produced. Rules are added by the user with `cortexos agent trigger add`.
 - `auto_tags` shows what cortexOS filed under which project by itself; `auto_tag_undo` reverses one the user says is wrong.
+- **Call `context` first with the user's request.** It returns only what the request needs, in about 1,200 tokens, with #ids to expand through `read_entry`. Reach for `call` (any other tool by name) only when something specific is missing.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 
