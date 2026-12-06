@@ -174,6 +174,18 @@ fn tools() -> Vec<Value> {
             vec!["command"],
         ),
         (
+            "text_source",
+            "Where a piece of text came from: the copies (app, window, and the web page for browser copies) that share its sentences, and the files and notes those copies turned up in afterwards. Give a paragraph from the user's document.",
+            json!({"text": {"type": "string", "minLength": 24, "maxLength": 20000}}),
+            vec!["text"],
+        ),
+        (
+            "copy_trail",
+            "Text the user copied in the last days (default 1): when, from which app, window and page, and which files and notes it turned up in. The copied text itself is never stored.",
+            json!({"days": {"type": "integer", "minimum": 1, "maximum": 90, "default": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 30}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -564,6 +576,21 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let command = arguments["command"].as_str().filter(|c| !c.trim().is_empty()).ok_or("Expected a command")?;
             let fix = record.past_fix(command, arguments["cwd"].as_str(), now).map_err(|err| err.to_string())?;
             Ok(json!({"fix": fix, "hint": fix.as_ref().map(crate::fixes::hint_line)}))
+        }
+        "text_source" => {
+            let text = arguments["text"].as_str().filter(|t| t.len() >= 24).ok_or("Expected a sentence or paragraph")?;
+            let found = record.text_source(text).map_err(|err| err.to_string())?;
+            Ok(json!({"copies": found}))
+        }
+        "copy_trail" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let days = arguments["days"].as_i64().unwrap_or(1).clamp(1, 90);
+            let limit = arguments["limit"].as_u64().unwrap_or(30).clamp(1, 200) as u32;
+            let copies = record.copy_trail(now - days * 86_400, limit).map_err(|err| err.to_string())?;
+            Ok(json!({"copies": copies}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

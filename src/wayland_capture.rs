@@ -249,9 +249,10 @@ impl Source for WaylandFocus {
         if !on_battery && let Some(clipboard) = &mut self.clipboard {
             if let Some(text) = crate::clipboard_capture::read_wayland()? {
                 let digest = clipboard.observe(&text);
-                if current.is_some() {
+                if let Some(focus) = &current {
                     if let Some(digest) = digest {
                         self.moments.clipboard(now, digest);
+                        record.note_copy(now, &text, &focus.app, &focus.title)?;
                     }
                 }
             }

@@ -291,25 +291,25 @@ impl WindowsFocus {
         self
     }
 
-    fn sample_clipboard(&mut self, now: i64, focused: bool) {
+    /// The copied text, when the clipboard changed to new plain text while a window had focus.
+    fn sample_clipboard(&mut self, now: i64, focused: bool) -> Option<String> {
         let Some((clipboard, digest)) = &mut self.clipboard else {
-            return;
+            return None;
         };
         // SAFETY: a read-only counter.
         let sequence = unsafe { GetClipboardSequenceNumber() };
         if sequence == self.clipboard_sequence {
-            return;
+            return None;
         }
         self.clipboard_sequence = sequence;
         if clipboard_excluded() {
-            return;
+            return None;
         }
-        if let Ok(text) = clipboard.get_text() {
-            // ClipboardDigest drops empty, >= 4 KB and secret-looking text.
-            if let Some(value) = digest.observe(&text).filter(|_| focused) {
-                self.moments.clipboard(now, value);
-            }
-        }
+        let text = clipboard.get_text().ok()?;
+        // ClipboardDigest drops empty, >= 4 KB and secret-looking text.
+        let value = digest.observe(&text).filter(|_| focused)?;
+        self.moments.clipboard(now, value);
+        Some(text)
     }
 }
 
@@ -395,7 +395,11 @@ impl Source for WindowsFocus {
         self.interval = if fullscreen { 5 } else { 1 };
         // Battery pauses the clipboard and slows screenshots, as on Linux.
         if !battery && !fullscreen {
-            self.sample_clipboard(now, current.1.is_some());
+            if let Some(text) = self.sample_clipboard(now, current.1.is_some())
+                && let Some(focus) = current.1.as_ref()
+            {
+                record.note_copy(now, &text, &focus.app, &focus.title)?;
+            }
         }
         let interval = if battery { 300 } else { 60 };
         let due = self.last_screenshot.is_none_or(|last| now.saturating_sub(last) >= interval);

@@ -174,6 +174,9 @@ impl Source for MacFocus {
             && let Some(value) = digest.observe(&text)
         {
             self.moments.clipboard(now, value);
+            if let Some((app, title)) = &current.1 {
+                record.note_copy(now, &text, app, title)?;
+            }
         }
         if let Some((start, Some((app, title)), idle)) = self.previous.replace(current) {
             self.moments.focus(start, now.min(start + 2), &app, &title, idle);

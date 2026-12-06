@@ -199,6 +199,9 @@ impl Source for X11Focus {
                 if current.1.is_some() {
                     if let Some(value) = changed {
                         self.moments.clipboard(now, value);
+                        if let Some(focus) = &current.1 {
+                            record.note_copy(now, &text, &focus.app, &focus.title)?;
+                        }
                     }
                 }
             }

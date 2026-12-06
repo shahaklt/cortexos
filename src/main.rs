@@ -1188,6 +1188,8 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  copies [days]                      what you copied, from where, and where it went
+  source <text>                      where a paragraph came from (or pipe it in)
   fix <command>                      how you fixed this command's last failure
   done <id> [undo]                   mark a promise done (or open again)
   promises [open|done|all]           promises and decisions from your own writing
@@ -1246,6 +1248,15 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "copies" => ("copy_trail", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(1)})),
+        "source" => {
+            use std::io::Read;
+            let mut text = plain.join(" ");
+            if text.is_empty() {
+                std::io::stdin().take(20_000).read_to_string(&mut text)?;
+            }
+            ("text_source", json!({"text": text}))
+        }
         "fix" => ("past_fix", json!({"command": plain.join(" "), "cwd": std::env::current_dir().ok().map(|dir| dir.display().to_string())})),
         "done" => {
             let id: i64 = plain.first().ok_or("Usage: cortexos agent done <id> [undo]")?.parse()?;

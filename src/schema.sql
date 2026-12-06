@@ -387,3 +387,15 @@ CREATE TABLE IF NOT EXISTS commitments (
     UNIQUE(entry_id, text)
 );
 CREATE INDEX IF NOT EXISTS commitments_open ON commitments(done_at, due);
+CREATE TABLE IF NOT EXISTS copies (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    app TEXT NOT NULL,
+    title TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS copies_time ON copies(at);
+CREATE TABLE IF NOT EXISTS copy_prints (
+    print BLOB NOT NULL,
+    copy_id INTEGER NOT NULL REFERENCES copies(id) ON DELETE CASCADE,
+    PRIMARY KEY (print, copy_id)
+) WITHOUT ROWID;

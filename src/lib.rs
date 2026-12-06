@@ -24,6 +24,7 @@ pub mod background;
 pub mod low_load;
 pub mod google;
 pub mod habits;
+pub mod copytrail;
 pub mod fixes;
 pub mod commitments;
 pub mod origins;
