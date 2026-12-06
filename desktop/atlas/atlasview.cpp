@@ -15,7 +15,6 @@ const QVector<AnatomySystem> &anatomySystems()
 {
     // Drawn in this order (back to front); listed for people top of the body first.
     static const QVector<AnatomySystem> systems{
-        {"bone", QT_TRANSLATE_NOOP("AtlasView", "Skeleton"), 26, 24000, false},
         {"cord", QT_TRANSLATE_NOOP("AtlasView", "Spinal cord"), 140, 8000, false},
         {"ganglia", QT_TRANSLATE_NOOP("AtlasView", "Ganglia"), 110, 3000, false},
         {"nerves", QT_TRANSLATE_NOOP("AtlasView", "Nerves"), 120, 0, true},
@@ -165,7 +164,7 @@ void AtlasView::setAtlasPath(const QString &path)
         cordBottom = *range.first;
         cordTop = *range.second;
     }
-    // The whole body, for showBody(): every group, nerves included.
+    // The whole nervous system, for showBody(): every group, nerves included.
     QVector3D low = minimum, high = maximum;
     for (const auto &group : std::as_const(atlas)) {
         for (const auto &position : group.vertices) {
@@ -1298,9 +1297,7 @@ QColor AtlasView::systemColour(const QString &key) const
 qreal AtlasView::systemFade(const QString &key) const
 {
     qreal fade = opacityCache.value(key, 1.0);
-    if (key == QStringLiteral("bone"))
-        fade *= bodyViewOn ? 1.0 : std::clamp((0.68 - zoom) / 0.1, 0.0, 1.0);
-    else if (key == QStringLiteral("cord") || key == QStringLiteral("nerves") || key == QStringLiteral("ganglia"))
+    if (key == QStringLiteral("cord") || key == QStringLiteral("nerves") || key == QStringLiteral("ganglia"))
         fade *= spineOpacity;
     else if (key == QStringLiteral("cortex") && neuronMode)
         fade *= 26.0 / 56.0;

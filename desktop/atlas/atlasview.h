@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "mesh.h"
 #include "../viz/formengine.h"
@@ -148,7 +148,7 @@ public:
     // the camera's fades (body by zoom, cord and nerves by focus, cortex in neuron mode).
     QColor systemColour(const QString &key) const;
     qreal systemFade(const QString &key) const;
-    // Frames the whole body: brain, cord, nerves and skeleton.
+    // Frames the whole nervous system: brain, cord and nerves.
     Q_INVOKABLE void showBody();
     // front, back, left, right, top or bottom.
     Q_INVOKABLE void lookFrom(const QString &side);

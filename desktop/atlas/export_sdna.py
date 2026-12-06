@@ -14,7 +14,6 @@ GROUPS = {
     "deep": r"(thalamus|hypothalamus|caudate nucleus)",
     "cord": r"(white matter of spinal cord|spinal cord|spinal dura|(anterior|posterior) horn of spinal cord)",
     "ganglia": r"(spinal ganglion|ganglia of sympathetic trunk|.* ganglion)",
-    "bone": r"(frontal bone|parietal bone|occipital bone|temporal bone|mandible|atlas|axis|sacrum|vertebra [ctl]\d+|\w+ rib|.* of sternum)",
 }
 
 # Peripheral and cranial nerves are curves in the source file: they are kept as polylines

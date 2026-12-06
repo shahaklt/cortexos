@@ -63,15 +63,15 @@ Pane {
     readonly property var builtInSchemes: ({
         "Chrome": {},
         "Clinical": {cortex: "#f4b6c2", deep: "#e48aa0", cerebellum: "#eaa0b0", brainstem: "#d9879b",
-                     cord: "#f6e7a1", ganglia: "#f2cf5b", nerves: "#f7d35c", bone: "#e9e1cc"},
+                     cord: "#f6e7a1", ganglia: "#f2cf5b", nerves: "#f7d35c"},
         "Neon": {cortex: "#6ef3ff", deep: "#b07bff", cerebellum: "#78ffb4", brainstem: "#ff7be6",
-                 cord: "#fff27a", ganglia: "#ffb37a", nerves: "#ff52d9", bone: "#5b6b85"},
+                 cord: "#fff27a", ganglia: "#ffb37a", nerves: "#ff52d9"},
         "Thermal": {cortex: "#ffd166", deep: "#ff9f43", cerebellum: "#ffb35c", brainstem: "#ff6b3d",
-                    cord: "#ff4d5e", ganglia: "#ff7a45", nerves: "#ff3d7f", bone: "#6b3f4f"},
+                    cord: "#ff4d5e", ganglia: "#ff7a45", nerves: "#ff3d7f"},
         "Ice": {cortex: "#e0f4ff", deep: "#a9d6ff", cerebellum: "#c6e5ff", brainstem: "#8fc3ff",
-                cord: "#7db3ff", ganglia: "#98c7ff", nerves: "#6ea6ff", bone: "#4a617c"},
+                cord: "#7db3ff", ganglia: "#98c7ff", nerves: "#6ea6ff"},
         "Nerves": {cortex: "#8c8c8c", deep: "#8c8c8c", cerebellum: "#8c8c8c", brainstem: "#ffe27a",
-                   cord: "#ffe27a", ganglia: "#ffc94d", nerves: "#ffd84d", bone: "#5c5c5c"}
+                   cord: "#ffe27a", ganglia: "#ffc94d", nerves: "#ffd84d"}
     })
     readonly property var customSchemes: parsed(settings.customSchemes, {})
     readonly property var schemeNames: Object.keys(builtInSchemes).concat(

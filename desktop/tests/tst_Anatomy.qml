@@ -36,8 +36,9 @@ TestCase {
     function test_systemsCoverTheNervousSystem() {
         compare(atlas.error, "")
         const keys = atlas.systems.map(system => system.key)
-        for (const key of ["cortex", "deep", "cerebellum", "brainstem", "cord", "ganglia", "nerves", "bone"])
+        for (const key of ["cortex", "deep", "cerebellum", "brainstem", "cord", "ganglia", "nerves"])
             verify(keys.includes(key), key)
+        verify(!keys.includes("bone"), "no skeleton, just the nervous system")
         verify(atlas.systems.find(system => system.key === "nerves").lines)
         compare(keys[0], "cortex", "listed top of the body first")
     }
@@ -97,8 +98,8 @@ TestCase {
         compare(panel.currentScheme, "Neon")
         panel.setSystem("systemColours", "nerves", "#010203")
         compare(panel.currentScheme, "", "an edited scheme has no name until saved")
-        panel.setSystem("systemOpacity", "bone", 0)
-        compare(atlas.systemOpacity.bone, 0)
+        panel.setSystem("systemOpacity", "cerebellum", 0)
+        compare(atlas.systemOpacity.cerebellum, 0)
         verify(panel.schemeNames.includes("Clinical"))
         atlas.systemColours = {}
         atlas.systemOpacity = {}

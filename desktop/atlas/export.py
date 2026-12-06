@@ -16,7 +16,6 @@ GROUPS = {
     "deep": re.compile(r"(thalamus|hypothalamus|caudate nucleus)", re.I),
     "cord": re.compile(r"(spinal cord|white matter of spinal cord|spinal dura|(anterior|posterior) horn of spinal cord)", re.I),
     "ganglia": re.compile(r"(spinal ganglion|ganglia of sympathetic trunk|.* ganglion)", re.I),
-    "bone": re.compile(r"(skull|frontal bone|parietal bone|occipital bone|temporal bone|vertebral column|rib|sternum)", re.I),
 }
 
 
