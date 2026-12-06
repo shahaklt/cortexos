@@ -40,6 +40,7 @@ cortexos agent call <tool> '<json arguments>'
 - `context_pack` is the one to call when you start work on a project: pass the project folder (or
   its name) and get the user's notes, past agent work, failed commands, changed files and commits
   from the last two weeks, each with an id for `read_entry`.
+- `where_did_i_leave_off` lists what the user was in the middle of before their last break.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

@@ -26,6 +26,7 @@ pub mod google;
 pub mod habits;
 pub mod games;
 pub mod context_pack;
+pub mod resume;
 pub mod link;
 pub mod mcp;
 pub mod notes;

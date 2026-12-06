@@ -396,6 +396,19 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", record.lab_action(request).map_err(std::io::Error::other)?);
             return Ok(());
         }
+        if query == "--resume" {
+            // --resume [MIN_BREAK_SECONDS]: where the user left off before their latest break.
+            let min_break = arguments
+                .next()
+                .and_then(|arg| arg.into_string().ok())
+                .map(|text| text.parse::<i64>())
+                .transpose()?
+                .unwrap_or(1200)
+                .clamp(300, 86_400);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", record.resume(now, min_break)?.unwrap_or(serde_json::Value::Null));
+            return Ok(());
+        }
         if query == "--you" {
             // --you FROM TO: recurring themes, first-raised dates and idea connections, from the
             // author's own words. Deterministic; no model calls.
@@ -1155,6 +1168,7 @@ Use the record (JSON output, default record):
   apps [hours]                       foreground time per app (default 24 hours)
   context <project|folder|words> [--days N]
                                      everything recent about a project (default 14 days)
+  resume                             where you left off before your latest break
   habits [days]                      routines learned from activity (default 28 days)
   games [days]                       game sessions and time per game (default 7 days)
   game <app> game|not-game|clear     mark an app as a game or not (detection never overrides it)
@@ -1227,6 +1241,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
             let days = flag("--days").map(str::parse::<i64>).transpose()?.unwrap_or(14);
             ("context_pack", json!({"target": plain.join(" "), "days": days}))
         }
+        "resume" => ("where_did_i_leave_off", json!({})),
         "apps" => {
             let hours = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(24);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
