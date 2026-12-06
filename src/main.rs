@@ -409,6 +409,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
             report["habits"] = serde_json::to_value(record.habits(now, 28, cortexos::habits::local_utc_offset_minutes())?)?;
             report["apps"] = serde_json::to_value(record.app_usage(from, to.min(now), 8)?)?;
+            report["games"] = serde_json::to_value(record.game_sessions(from, to.min(now))?)?;
             println!("{report}");
             return Ok(());
         }
@@ -1153,6 +1154,8 @@ Use the record (JSON output, default record):
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
   habits [days]                      routines learned from activity (default 28 days)
+  games [days]                       game sessions and time per game (default 7 days)
+  game <app> game|not-game|clear     mark an app as a game or not (detection never overrides it)
   log <summary> [--project PATH]     record what an agent just did
   call <tool> [json]                 any MCP tool, e.g. call timeline '{\"start\":0,\"end\":9}'";
 
@@ -1200,6 +1203,24 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "games" => {
+            let days = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(7).clamp(1, 366);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            ("game_sessions", json!({"start": now - days * 86_400, "end": now}))
+        }
+        "game" => {
+            let (Some(app), Some(kind)) = (plain.first(), plain.get(1)) else {
+                return Err("Usage: cortexos agent game <app> game|not-game|clear".into());
+            };
+            let kind = match *kind {
+                "game" | "not-game" => Some(*kind),
+                "clear" => None,
+                _ => return Err("Expected game, not-game or clear".into()),
+            };
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            record.set_app_kind(app, kind)?;
+            return print(json!({"app": app, "kind": kind}));
+        }
         "apps" => {
             let hours = plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(24);
             let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;

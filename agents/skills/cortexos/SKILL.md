@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent games 7
 cortexos agent habits
 cortexos agent log "what you did" --project "<working directory>"
 cortexos agent call <tool> '<json arguments>'

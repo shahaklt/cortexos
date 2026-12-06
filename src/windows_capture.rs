@@ -54,6 +54,8 @@ struct Focus {
     title: String,
     /// Covers its whole monitor (a game, video or presentation): capture backs off.
     fullscreen: bool,
+    /// Runs from a game store's install folder.
+    game: bool,
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -76,6 +78,7 @@ fn foreground() -> Option<Focus> {
         GetWindowThreadProcessId(window, &mut pid);
         let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         let mut app = String::new();
+        let mut game = false;
         if !process.is_null() {
             let mut path = vec![0u16; 1024];
             let mut size = path.len() as u32;
@@ -85,6 +88,7 @@ fn foreground() -> Option<Focus> {
                     .file_stem()
                     .map(|stem| stem.to_string_lossy().into_owned())
                     .unwrap_or_default();
+                game = crate::games::looks_like_game(&app, Some(&path));
             }
             CloseHandle(process);
         }
@@ -92,7 +96,7 @@ fn foreground() -> Option<Focus> {
             return None;
         }
         let fullscreen = fullscreen(window);
-        Some(Focus { window, app, title, fullscreen })
+        Some(Focus { window, app, title, fullscreen, game })
     }
 }
 
@@ -267,6 +271,8 @@ pub struct WindowsFocus {
     last_screenshot: Option<i64>,
     /// Seconds between samples: 1, or 5 while a full-screen app is in front.
     interval: u64,
+    /// Games already noted in the record this run.
+    games_noted: std::collections::HashSet<String>,
     captured: u64,
     last_capture: Option<i64>,
 }
@@ -381,6 +387,11 @@ impl Source for WindowsFocus {
         // A full-screen app (usually a game) gets no screenshots and no clipboard reads, and
         // sampling slows to every five seconds. Focus and app time are still kept.
         let fullscreen = current.1.as_ref().is_some_and(|focus| focus.fullscreen);
+        if let Some(focus) = current.1.as_ref().filter(|focus| focus.game)
+            && self.games_noted.insert(focus.app.clone())
+        {
+            record.note_game(&focus.app)?;
+        }
         self.interval = if fullscreen { 5 } else { 1 };
         // Battery pauses the clipboard and slows screenshots, as on Linux.
         if !battery && !fullscreen {

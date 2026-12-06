@@ -359,3 +359,10 @@ BEGIN
     INSERT INTO link_changes (entry_hash, change, value)
     SELECT content_hash, 'unfolder', CAST(OLD.folder_id AS TEXT) FROM entries WHERE id = OLD.entry_id;
 END;
+-- Which apps are games: detected from their install folder (detected = 1) or set by the user
+-- (detected = 0, which detection never overrides).
+CREATE TABLE IF NOT EXISTS app_kinds (
+    app TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('game', 'not-game')),
+    detected INTEGER NOT NULL DEFAULT 1 CHECK(detected IN (0, 1))
+) WITHOUT ROWID;
