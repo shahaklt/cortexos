@@ -4,6 +4,9 @@
 //! - Focus, idle and clipboard capture for this OS (Windows; Wayland, KDE/GNOME or X11 on Linux).
 //! - Browser and shell history, found where each browser and shell keeps it, read only when the
 //!   file changed and only past the last visit imported.
+//! - Conversations with coding agents (Claude Code, Codex, Antigravity): transcripts that changed
+//!   since the last pass.
+//! - File activity in Documents and Desktop (what changed, with a short excerpt of text files).
 //! - Google documents, when the user connected Google.
 //! - Device links: serves spokes when this device is a hub, syncs when it has a hub.
 //!
@@ -29,6 +32,13 @@ pub fn run_all(record: &Record) {
     std::thread::scope(|scope| {
         scope.spawn(|| focus_loop(record));
         scope.spawn(|| history_loop(record));
+        scope.spawn(|| ai_chat_loop(record));
+        let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from);
+        for folder in ["Documents", "Desktop"] {
+            if let Some(root) = home.as_ref().map(|home| home.join(folder)).filter(|root| root.is_dir()) {
+                scope.spawn(move || file_loop(record, root));
+            }
+        }
         scope.spawn(|| google_loop(record));
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
@@ -186,6 +196,43 @@ fn history_loop(record: &Record) {
             }
         }
         std::thread::sleep(Duration::from_secs(120));
+    }
+}
+
+fn file_loop(record: &Record, root: PathBuf) {
+    use crate::source::Source;
+    loop {
+        let mut source = crate::file_capture::FileSource::new(root.clone());
+        if let Err(error) = source.enable() {
+            retry("File events", error);
+            continue;
+        }
+        loop {
+            if let Err(error) = source.live(record) {
+                retry("File events", error);
+                break;
+            }
+        }
+    }
+}
+
+fn ai_chat_loop(record: &Record) {
+    use crate::ai_chats::Agent;
+    loop {
+        for agent in [Agent::ClaudeCode, Agent::Codex, Agent::Antigravity] {
+            let Some(root) = agent.default_root().filter(|root| root.exists()) else { continue };
+            let key = format!("ai-chat.last-pass.{}", root.display());
+            let since = record.setting(&key).ok().flatten().and_then(|value| value.parse::<i64>().ok());
+            // Files written during the pass are read again next time; imports are idempotent.
+            let started = now() - 5;
+            match record.import_ai_chats_since(agent, Some(&root), since) {
+                Ok(_) => {
+                    let _ = record.set_setting(&key, &started.to_string());
+                }
+                Err(error) => eprintln!("AI chats {}: {error}", root.display()),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(300));
     }
 }
 

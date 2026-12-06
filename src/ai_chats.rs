@@ -426,6 +426,12 @@ fn session_files(agent: Agent, root: &Path) -> SourceResult<Vec<PathBuf>> {
 impl Record {
     /// Import every session under `root` (or the agent's default log directory).
     pub fn import_ai_chats(&self, agent: Agent, root: Option<&Path>) -> SourceResult<ImportReport> {
+        self.import_ai_chats_since(agent, root, None)
+    }
+
+    /// Like `import_ai_chats`, reading only session files modified at or after `since` (Unix
+    /// seconds), so background passes skip transcripts that haven't changed.
+    pub fn import_ai_chats_since(&self, agent: Agent, root: Option<&Path>, since: Option<i64>) -> SourceResult<ImportReport> {
         let root = match root {
             Some(root) => root.to_owned(),
             None => agent.default_root().ok_or("Set HOME or USERPROFILE")?,
@@ -468,6 +474,16 @@ impl Record {
             }
         }
         for path in session_files(agent, &root)? {
+            if let Some(since) = since {
+                let modified = std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map_or(i64::MAX, |age| age.as_secs() as i64);
+                if modified < since {
+                    continue;
+                }
+            }
             report.files += 1;
             let session = match agent {
                 Agent::Antigravity => parse_antigravity(&path)?,
@@ -727,7 +743,10 @@ mod tests {
         // The session grows: same entry, one new version.
         let grown = format!("{CLAUDE}{}\n", r#"{"type":"assistant","sessionId":"s1","timestamp":"2026-12-05T10:01:00.000Z","message":{"role":"assistant","content":"Lag is 34 minutes."}}"#);
         std::fs::write(logs.join("s1.jsonl"), grown).unwrap();
-        let updated = record.import_ai_chats(Agent::ClaudeCode, Some(&root)).unwrap();
+        // A pass that only wants files changed after now reads none of them.
+        let skipped = record.import_ai_chats_since(Agent::ClaudeCode, Some(&root), Some(i64::MAX / 2)).unwrap();
+        assert_eq!((skipped.files, skipped.sessions_updated), (0, 0));
+        let updated = record.import_ai_chats_since(Agent::ClaudeCode, Some(&root), Some(0)).unwrap();
         assert_eq!(updated.sessions_updated, 1);
         let (sessions, versions): (i64, i64) = record
             .read(|db| {
