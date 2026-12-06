@@ -1205,6 +1205,9 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  global [on|off <source|all>]       public world feeds: earthquakes, storms, launches, weather, air (all off until turned on)
+  global location <lat> <lon>|off    your area for weather and air, rounded to about 10 km
+  global fetch                       fetch every source that's on now
   brief <request> [--budget N]       exactly the context a request needs, in about N tokens (default 1200)
   autotag [run|undo <entry id>]      projects cortexOS filed things under; run a pass now
   model [<ollama model>|off]         the small local model for tagging and picking context, and whether the PC is free
@@ -1278,6 +1281,43 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "global" => {
+            use cortexos::global_data::{ALL, Source};
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            let sources = |name: Option<&&str>| -> Result<Vec<Source>, Box<dyn Error>> {
+                match name.copied() {
+                    Some("all") => Ok(ALL.to_vec()),
+                    Some(name) => Ok(vec![Source::parse(name).ok_or("Sources: earthquakes, storms, launches, weather, air, or all")?]),
+                    None => Err("Name a source: earthquakes, storms, launches, weather, air, or all".into()),
+                }
+            };
+            match plain.first().copied() {
+                Some(state @ ("on" | "off")) => {
+                    for source in sources(plain.get(1))? {
+                        record.set_global(source, state == "on").map_err(|err| err.to_string())?;
+                    }
+                }
+                Some("location") => match plain.get(1).copied() {
+                    Some("off") => record.set_global_location(None).map_err(|err| err.to_string())?,
+                    Some(lat) => {
+                        let lon = plain.get(2).ok_or("Usage: cortexos agent global location <latitude> <longitude>")?;
+                        record.set_global_location(Some((lat.parse()?, lon.parse()?))).map_err(|err| err.to_string())?;
+                    }
+                    None => return Err("Usage: cortexos agent global location <latitude> <longitude> | off".into()),
+                },
+                Some("fetch") => {
+                    let report: Vec<serde_json::Value> = record.global_pass(now, None, true).into_iter().map(|(source, result)| match result {
+                        Ok(count) => json!({"source": source, "items": count}),
+                        Err(error) => json!({"source": source, "error": error}),
+                    }).collect();
+                    return print(json!({"fetched": report}));
+                }
+                _ => {}
+            }
+            let enabled: Vec<&str> = ALL.iter().filter(|s| record.global_enabled(**s)).map(|s| s.name()).collect();
+            return print(json!({"enabled": enabled, "location": record.global_location(), "items": record.global_items(None, 20)?}));
+        }
         "brief" => {
             let record = Record::open(&cortexos::record_location::default_record_path()?)?;
             let prompt = plain.join(" ");

@@ -445,3 +445,15 @@ CREATE TABLE IF NOT EXISTS entry_roots (
     entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
     root TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS global_items (
+    source TEXT NOT NULL,
+    reference TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    lat REAL,
+    lon REAL,
+    value REAL,
+    fetched_at INTEGER NOT NULL,
+    PRIMARY KEY (source, reference)
+) WITHOUT ROWID;

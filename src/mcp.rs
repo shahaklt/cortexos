@@ -295,6 +295,12 @@ fn tools() -> Vec<Value> {
             vec!["prompt"],
         ),
         (
+            "global_data",
+            "What's happening in the world from public feeds the user turned on: earthquakes (USGS), hurricanes (NOAA), rocket launches (Launch Library), and weather and air quality for the user's area (Open-Meteo). Newest first; one source or all.",
+            json!({"source": {"type": "string", "enum": ["earthquakes", "storms", "launches", "weather", "air"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -782,6 +788,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let prompt = arguments["prompt"].as_str().filter(|p| !p.trim().is_empty()).ok_or("Expected the user's request")?;
             let budget = arguments["budget"].as_u64().unwrap_or(crate::brief::DEFAULT_BUDGET as u64) as usize;
             Ok(Value::String(record.brief(prompt, budget, now).map_err(|err| err.to_string())?))
+        }
+        "global_data" => {
+            let source = match arguments["source"].as_str() {
+                Some(name) => Some(crate::global_data::Source::parse(name).ok_or("Unknown source")?),
+                None => None,
+            };
+            let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
+            let enabled: Vec<&str> = crate::global_data::ALL.iter().filter(|s| record.global_enabled(**s)).map(|s| s.name()).collect();
+            Ok(json!({"enabled": enabled, "items": record.global_items(source, limit).map_err(|err| err.to_string())?}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

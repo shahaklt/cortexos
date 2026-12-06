@@ -19,7 +19,8 @@ const LINE: usize = 180;
 /// Reciprocal-rank fusion constant: how much lower ranks still count.
 const FUSION: f64 = 60.0;
 
-const FACETS: [(&str, &str); 5] = [
+const FACETS: [(&str, &str); 6] = [
+    ("world", "the world outside: weather, forecast, rain, temperature, earthquakes, hurricanes, storms, rocket launches, air quality"),
     ("work", "code, a project, bugs, errors, building a feature, continuing work, commands, files, commits, agent sessions"),
     ("promises", "promises, todos, commitments, decisions, deadlines, what I said I would do"),
     ("people", "people, contacts, emails, messages, meetings, who someone is, talking to someone"),
@@ -251,6 +252,15 @@ impl Record {
                     }
                     for summary in self.best_hours(now, 8, crate::habits::local_utc_offset_minutes())?.summary.iter().take(2) {
                         out.push(&format!("- {summary}"));
+                    }
+                }
+                "world" => {
+                    let items = self.global_items(None, 8)?;
+                    if !items.is_empty() {
+                        out.push("World (public feeds):");
+                    }
+                    for item in items {
+                        out.push(&format!("- {} {}: {}{}", day(item.at), item.source, item.title, if item.detail.is_empty() { String::new() } else { format!(" ({})", item.detail) }));
                     }
                 }
                 "reading" => {

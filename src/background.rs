@@ -44,6 +44,7 @@ pub fn run_all(record: &Record) {
         }
         scope.spawn(|| google_loop(record));
         scope.spawn(|| auto_tag_loop(record));
+        scope.spawn(|| global_loop(record));
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
     });
@@ -277,6 +278,18 @@ fn auto_tag_loop(record: &Record) {
             }
             _ => {}
         }
+    }
+}
+
+/// Public world feeds the user turned on, each at its own pace (see `global_data`).
+fn global_loop(record: &Record) {
+    loop {
+        for (source, result) in record.global_pass(now(), None, false) {
+            if let Err(error) = result {
+                eprintln!("Global {source}: {error}");
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60));
     }
 }
 
