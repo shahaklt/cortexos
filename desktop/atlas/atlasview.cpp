@@ -1342,9 +1342,20 @@ void AtlasView::lookFrom(const QString &side)
     if (it == angles.constEnd())
         return;
     stopOrbit();
-    yaw = it->first;
-    pitch = it->second;
-    refresh();
+    // Glide there through the face animation (which also stops any glide already running,
+    // so a form change cannot pull the camera back), the short way round.
+    faceAnimation.stop();
+    faceFromYaw = std::remainder(yaw, 360.0);
+    faceFromPitch = pitch;
+    faceToYaw = faceFromYaw + std::remainder(it->first - faceFromYaw, 360.0);
+    faceToPitch = it->second;
+    if (VizState::instance()->reducedMotion()) {
+        yaw = faceToYaw;
+        pitch = faceToPitch;
+        refresh();
+    } else {
+        faceAnimation.start();
+    }
     emit cameraChanged();
 }
 
@@ -1362,6 +1373,7 @@ void AtlasView::setCamera(const QVariantMap &camera)
         return ok && std::isfinite(value) ? value : fallback;
     };
     stopOrbit();
+    faceAnimation.stop();
     setNeurons(false);
     setBrainFocused(false);
     yaw = std::remainder(number("yaw", yaw), 360.0);

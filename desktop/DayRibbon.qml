@@ -354,7 +354,7 @@ ApplicationWindow {
         if (recordBackend.startWalkthrough)
             walkthrough.start()
         // Developer aid for screenshots: CORTEXOS_OPEN_VIEW opens one view after load.
-        if (typeof startupView !== "undefined" && startupView.length && !startupView.startsWith("entry:"))
+        if (typeof startupView !== "undefined" && startupView.length && !startupView.startsWith("entry:") && startupView !== "body")
             startupTimer.start()
     }
     Timer {

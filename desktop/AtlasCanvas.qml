@@ -862,6 +862,15 @@ Item {
     // Entry detail: title, meta, body with changes against the previous version, and history
     // with restore (as a new version). Edit and the daily note stay as shell actions above it.
     property var detailVersions: []
+    // `cortexos open body` (CORTEXOS_OPEN_VIEW=body) starts on the whole nervous system.
+    Timer {
+        running: typeof startupView !== "undefined" && startupView === "body"
+        interval: 1200
+        onTriggered: {
+            canvas.layoutForm = "anatomy"
+            canvas.showBody()
+        }
+    }
     // Developer aid for screenshots: CORTEXOS_OPEN_VIEW=entry:ID selects that entry.
     Timer {
         running: typeof startupView !== "undefined" && startupView.startsWith("entry:")
