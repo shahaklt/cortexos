@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos grab list 7
 cortexos agent coach
 cortexos agent journal harbour --md
 cortexos agent global
@@ -69,6 +70,7 @@ cortexos agent call <tool> '<json arguments>'
 - `global_data` has world context the user turned on (earthquakes, hurricanes, launches, local weather and air quality); `context` includes it when a request is about the world.
 - `project_journal` is a project's running page: time, where the user left off, decisions and open promises. Read it before picking a project back up.
 - `focus_coach` says which apps and sites pull the user out of focus, when, and what it costs, plus a weekly summary.
+- `screen_grabs` returns text the user grabbed from a window with the hotkey (Ctrl+Alt+G); use it when they say what I grabbed or that page I saved.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

@@ -210,7 +210,7 @@ impl Record {
     }
 }
 
-fn looks_sensitive(text: &str) -> bool {
+pub(crate) fn looks_sensitive(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     [
         "password",

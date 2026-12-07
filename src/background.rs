@@ -48,6 +48,8 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
         scope.spawn(|| backup_loop(record));
+        #[cfg(windows)]
+        scope.spawn(|| crate::screen_grab::hotkey_loop(record));
     });
 }
 

@@ -48,10 +48,10 @@ const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = 2;
 const MAX_EDGE: i32 = 1920;
 
 #[derive(Clone)]
-struct Focus {
-    window: HWND,
-    app: String,
-    title: String,
+pub(crate) struct Focus {
+    pub(crate) window: HWND,
+    pub(crate) app: String,
+    pub(crate) title: String,
     /// Covers its whole monitor (a game, video or presentation): capture backs off.
     fullscreen: bool,
     /// Runs from a game store's install folder.
@@ -62,7 +62,7 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn foreground() -> Option<Focus> {
+pub(crate) fn foreground() -> Option<Focus> {
     // SAFETY: plain Win32 queries on the current foreground window; buffers are sized from the
     // lengths Windows reports and the process handle is closed before returning.
     unsafe {
@@ -154,7 +154,7 @@ fn clipboard_excluded() -> bool {
 }
 
 /// Render one window to PNG with PrintWindow, downscaled to at most 1920 px on its long edge.
-fn capture_png(window: HWND) -> Option<Vec<u8>> {
+pub(crate) fn capture_png(window: HWND) -> Option<Vec<u8>> {
     // SAFETY: GDI objects are created, selected, read and released in order on this thread; the
     // DIB buffer is sized from the bitmap header we pass in.
     unsafe {

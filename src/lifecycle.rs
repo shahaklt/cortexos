@@ -113,8 +113,9 @@ impl Record {
             [],
         )?;
         let captured = "occurred_at BETWEEN ?1 AND ?2 AND source IN (
-            'shell-history', 'shell-live', 'terminal-session', 'file-events', 'git', 'browser-history', 'ambient'
+            'shell-history', 'shell-live', 'terminal-session', 'file-events', 'git', 'browser-history', 'ambient', 'grab'
         )";
+        tx.execute("DELETE FROM screen_grabs WHERE at BETWEEN ?1 AND ?2", params![cutoff, now])?;
         delete_entry_dependencies(&tx, captured, &[&cutoff, &now])?;
         let counts = RetentionCounts {
             activity: tx.execute(&format!("DELETE FROM entries WHERE {captured}"), params![cutoff, now])? as u64,
@@ -151,6 +152,8 @@ fn expire_in_transaction(
     ambient_days: u16,
 ) -> Result<RetentionCounts> {
     let (activity, ambient) = cutoffs(now, activity_days, ambient_days);
+    // Grabbed screen text lives as long as other activity.
+    transaction.execute("DELETE FROM screen_grabs WHERE at < ?1", [activity])?;
     delete_entry_dependencies(transaction, EXPIRED_ACTIVITY, &[&activity])?;
     Ok(RetentionCounts {
         activity: delete(transaction, "entries", EXPIRED_ACTIVITY, activity)?,
