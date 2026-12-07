@@ -19,6 +19,7 @@ cortexos agent read 1234
 cortexos agent recent 20
 cortexos agent now
 cortexos agent apps 24
+cortexos agent journal harbour --md
 cortexos agent global
 cortexos agent brief "fix the sensor calibration bug in harbour"
 cortexos agent autotag
@@ -65,6 +66,7 @@ cortexos agent call <tool> '<json arguments>'
 - `auto_tags` shows what cortexOS filed under which project by itself; `auto_tag_undo` reverses one the user says is wrong.
 - **Call `context` first with the user's request.** It returns only what the request needs, in about 1,200 tokens, with #ids to expand through `read_entry`. Reach for `call` (any other tool by name) only when something specific is missing.
 - `global_data` has world context the user turned on (earthquakes, hurricanes, launches, local weather and air quality); `context` includes it when a request is about the world.
+- `project_journal` is a project's running page: time, where the user left off, decisions and open promises. Read it before picking a project back up.
 - `app_usage` gives active time per app over a window (default the last day).
 - `numbers` gives totals and growth.
 

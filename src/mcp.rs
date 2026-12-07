@@ -301,6 +301,12 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "project_journal",
+            "A running page for one project, built from the record: active time per day and app, where the user left off (newest files, commits, commands, chats, notes), decisions they wrote down, and their open promises as next steps. With no project, lists projects with their time, newest activity and open promises. Nothing generated is stored.",
+            json!({"project": {"type": "string", "description": "Project name, unique name prefix or id; omit for the list"}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "default": 30}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -797,6 +803,21 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let limit = arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32;
             let enabled: Vec<&str> = crate::global_data::ALL.iter().filter(|s| record.global_enabled(**s)).map(|s| s.name()).collect();
             Ok(json!({"enabled": enabled, "items": record.global_items(source, limit).map_err(|err| err.to_string())?}))
+        }
+        "project_journal" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let days = arguments["days"].as_i64().unwrap_or(30).clamp(1, 366);
+            let offset = crate::habits::local_utc_offset_minutes();
+            match arguments["project"].as_str().filter(|project| !project.trim().is_empty()) {
+                Some(project) => match record.project_journal(project, now, days, offset).map_err(|err| err.to_string())? {
+                    Some(journal) => Ok(serde_json::to_value(journal).map_err(|err| err.to_string())?),
+                    None => Err(format!("No single project matches {project}")),
+                },
+                None => Ok(json!({"projects": record.journal_index(now, days, offset).map_err(|err| err.to_string())?})),
+            }
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

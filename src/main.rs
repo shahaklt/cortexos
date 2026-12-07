@@ -1207,6 +1207,7 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  journal [project] [--days N] [--md] a project's running journal, or the list of projects
   global [on|off <source|all>]       public world feeds: earthquakes, storms, launches, weather, air (all off until turned on)
   global location <lat> <lon>|off    your area for weather and air, rounded to about 10 km
   global fetch                       fetch every source that's on now
@@ -1283,6 +1284,19 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "journal" => {
+            let days = flag("--days").map(str::parse::<i64>).transpose()?.unwrap_or(30);
+            let project = plain.join(" ");
+            if rest.contains(&"--md") && !project.is_empty() {
+                let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+                let offset = cortexos::habits::local_utc_offset_minutes();
+                let journal = record.project_journal(&project, now, days, offset)?.ok_or_else(|| format!("No single project matches {project}"))?;
+                print!("{}", journal.markdown(offset));
+                return Ok(());
+            }
+            ("project_journal", json!({"project": project, "days": days}))
+        }
         "global" => {
             use cortexos::global_data::{ALL, Source};
             let record = Record::open(&cortexos::record_location::default_record_path()?)?;
