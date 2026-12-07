@@ -24,6 +24,7 @@ pub mod background;
 pub mod low_load;
 pub mod google;
 pub mod habits;
+pub mod journal;
 pub mod global_data;
 pub mod brief;
 pub mod autotag;
