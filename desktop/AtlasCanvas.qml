@@ -201,6 +201,8 @@ Item {
     Shortcut { sequence: "B"; onActivated: canvas.brainFocused = !canvas.brainFocused }
     Shortcut { sequence: "N"; onActivated: canvas.neurons = !canvas.neurons }
     Shortcut { sequence: "F"; onActivated: canvas.fit() }
+    Shortcut { sequences: ["+", "="]; onActivated: canvas.dolly(1) }
+    Shortcut { sequence: "-"; onActivated: canvas.dolly(-1) }
     // Brain and spinal cord, and back.
     Shortcut { sequence: "W"; onActivated: canvas.bodyView ? canvas.fit() : canvas.showBody() }
     Shortcut { sequence: "1"; onActivated: canvas.lookFrom("front") }
@@ -621,9 +623,20 @@ Item {
 
         WheelHandler {
             target: null
+            // Mouse wheel only by default: touchpad two-finger scroll zooms too.
+            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
             onWheel: event => {
                 surface.clearPreview()
-                canvas.dolly(event.angleDelta.y / 120)
+                canvas.dolly(event.angleDelta.y ? event.angleDelta.y / 120 : event.pixelDelta.y / 40)
+            }
+        }
+
+        PinchHandler {
+            target: null
+            // One dolly step is a factor of 1.12.
+            onScaleChanged: delta => {
+                surface.clearPreview()
+                canvas.dolly(Math.log(delta) / Math.log(1.12))
             }
         }
 
