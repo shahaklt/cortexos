@@ -53,6 +53,7 @@ private:
     QVariantList matchList;
     QSet<QString> matchKeys;
     QHash<QString, qint64> folderOf;
+    QHash<QString, qint64> timeOf;
     QSet<QString> reviewKeys;
     int budget = 50000;
     int shown = 0;

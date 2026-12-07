@@ -34,6 +34,20 @@ void BrainPointsViz::setAtlas(AtlasView *atlas)
         connect(source, &AtlasView::arrangementChanged, this, [this] { invalidate(); });
         connect(source, &AtlasView::pointsChanged, this, [this] { invalidate(); });
         connect(source, &AtlasView::neuronsChanged, this, [this] { invalidate(); });
+        // Day replay: entries the clock just passed pulse; everything re-lights by time.
+        connect(source, &AtlasView::replayChanged, this, [this](qint64 previous) {
+            const auto now = source->replayTime();
+            QStringList fresh;
+            if (now >= 0 && previous >= 0 && now > previous && now - previous < 3 * 3600) {
+                for (auto it = timeOf.cbegin(); it != timeOf.cend() && fresh.size() < 64; ++it) {
+                    if (it.value() > previous && it.value() <= now && it.value() >= source->replayFrom())
+                        fresh.append(it.key());
+                }
+            }
+            refreshState();
+            if (!fresh.isEmpty())
+                pulse(fresh);
+        });
         connect(source, &AtlasView::selectedChanged, this, [this] {
             if (source->selected() > 0)
                 VizState::instance()->select(QStringLiteral("entry:%1").arg(source->selected()), false);
@@ -112,6 +126,10 @@ VizCanvas::MarkState BrainPointsViz::emphasis(const QString &key) const
         result.rings = 1;
         return result;
     }
+    if (source && source->replayTime() >= 0) {
+        result.alphaScale = source->replayEmphasis(timeOf.value(key, 0));
+        return result;
+    }
     if (!matchKeys.isEmpty()) {
         // Search: matches stay lit, the rest of the record drops to 12%.
         result.alphaScale = matchKeys.contains(key) ? 1.0f : 0.12f;
@@ -130,6 +148,7 @@ VizCanvas::MarkState BrainPointsViz::emphasis(const QString &key) const
 void BrainPointsViz::buildMarks(QVector<Mark> &out, QStringList &keys, QStringList &tips)
 {
     folderOf.clear();
+    timeOf.clear();
     reviewKeys.clear();
     shown = 0;
     if (!source) {
@@ -160,6 +179,7 @@ void BrainPointsViz::buildMarks(QVector<Mark> &out, QStringList &keys, QStringLi
         keys.append(key);
         tips.append(QString());
         folderOf.insert(key, point.unfiled ? 0 : point.folder);
+        timeOf.insert(key, point.time);
         if (point.reviewPending)
             reviewKeys.insert(key);
         out.append(mark);

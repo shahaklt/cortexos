@@ -179,6 +179,11 @@ ApplicationWindow {
             onTriggered: brainCanvas.item.atlas.bodyView ? brainCanvas.item.atlas.fit() : brainCanvas.item.atlas.showBody()
         }
         MenuItem {
+            text: qsTr("Replay the day")
+            enabled: !!brainCanvas.item
+            onTriggered: brainCanvas.item.replaying ? brainCanvas.item.stopReplay() : brainCanvas.item.startReplay()
+        }
+        MenuItem {
             text: qsTr("Save brain picture")
             enabled: !!brainCanvas.item
             onTriggered: brainCanvas.item.saveSnapshot()
