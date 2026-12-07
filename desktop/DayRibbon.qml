@@ -411,7 +411,7 @@ ApplicationWindow {
         contentItem: Label {
             wrapMode: Text.Wrap
             textFormat: Text.RichText
-            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>cortexOS groups and triangulates selected structures, samples the nerve curves into lines, drops faces that reference missing vertices, and converts the coordinates to Y-up. The adapted atlas is distributed under CC BY-SA 4.0.</p>")
+            text: qsTr("<p>Adapted meshes from <a href='https://github.com/Z-Anatomy/Models-of-human-anatomy'>Z-Anatomy</a> by Gauthier Kervyn and contributors, licensed under <a href='https://creativecommons.org/licenses/by-sa/4.0/'>CC BY-SA 4.0</a>.</p><p>Includes geometry based on <a href='https://lifesciencedb.jp/bp3d/'>BodyParts3D</a>, Database Center for Life Science, originally licensed under <a href='https://creativecommons.org/licenses/by-sa/2.1/jp/'>CC BY-SA 2.1 Japan</a>.</p><p>cortexOS groups and triangulates selected structures, drops faces that reference missing vertices, and converts the coordinates to Y-up. The adapted atlas is distributed under CC BY-SA 4.0.</p>")
             onLinkActivated: link => Qt.openUrlExternally(link)
         }
     }
