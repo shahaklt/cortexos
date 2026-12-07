@@ -32,6 +32,13 @@ ApplicationWindow {
     property string error: ""
     property string captureNotice: ""
     property string encryptionStatus: ""
+    property var backupReport: ({})
+    // Good when the last backup is within twice the schedule; attention otherwise.
+    readonly property string backupState: !backupReport.configured ? "attention"
+        : (backupReport.last && Date.now() / 1000 - backupReport.last < 2 * 3600 * (backupReport.every_hours || 24)) ? "good" : "attention"
+    readonly property string backupDetail: !backupReport.configured ? qsTr("No backup configured (cortexos backup setup <folder>)")
+        : backupReport.last ? qsTr("Encrypted backup %1").arg(new Date(backupReport.last * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat))
+        : qsTr("Encrypted backups on; none made yet")
     property bool gnomeIndexerMarker: false
     property string recordPlatform: ""
     property bool otsConsent: false
@@ -610,6 +617,7 @@ ApplicationWindow {
             window.recordPlatform = report.platform || ""
             window.gnomeIndexerMarker = report.gnome_marker === true
             window.balooExcluded = report.baloo_excluded
+            window.backupReport = report.backup || ({})
             if (!recordBackend.isDemo && status !== "encrypted"
                     && status !== shellSettings.acknowledgedEncryptionStatus)
                 recordTrust.open()
@@ -832,7 +840,7 @@ ApplicationWindow {
             checks: [
                 { id: "encryption", detail: window.encryptionLabel,
                   state: window.encryptionStatus === "encrypted" ? "good" : "attention" },
-                { id: "backup", state: "attention", detail: qsTr("No backup configured") },
+                { id: "backup", state: window.backupState, detail: window.backupDetail },
                 { id: "indexing",
                   state: window.recordPlatform === "linux"
                          ? (window.gnomeIndexerMarker && window.balooExcluded !== false ? "good" : "attention")

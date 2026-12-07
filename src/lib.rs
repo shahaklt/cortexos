@@ -24,6 +24,7 @@ pub mod background;
 pub mod low_load;
 pub mod google;
 pub mod habits;
+pub mod backup;
 pub mod focus_coach;
 pub mod journal;
 pub mod global_data;

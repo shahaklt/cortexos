@@ -47,6 +47,7 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| global_loop(record));
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
+        scope.spawn(|| backup_loop(record));
     });
 }
 
@@ -277,6 +278,28 @@ fn auto_tag_loop(record: &Record) {
                 }
             }
             _ => {}
+        }
+    }
+}
+
+/// Encrypted backups when due, only while the computer is free (no game in front, not on battery).
+fn backup_loop(record: &Record) {
+    loop {
+        std::thread::sleep(Duration::from_secs(600));
+        let at = now();
+        if !record.backup_due(at) {
+            continue;
+        }
+        let load = crate::compute::Load { game_in_front: record.game_in_front(at).unwrap_or(true), ..Default::default() };
+        #[cfg(windows)]
+        let busy = load.busy().is_some() || crate::windows_capture::on_battery();
+        #[cfg(not(windows))]
+        let busy = load.busy().is_some();
+        if busy {
+            continue;
+        }
+        if let Err(error) = record.backup_now(at) {
+            eprintln!("Backup: {error}");
         }
     }
 }
