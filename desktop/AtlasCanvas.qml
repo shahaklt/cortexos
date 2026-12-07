@@ -203,7 +203,7 @@ Item {
     Shortcut { sequence: "F"; onActivated: canvas.fit() }
     Shortcut { sequences: ["+", "="]; onActivated: canvas.dolly(1) }
     Shortcut { sequence: "-"; onActivated: canvas.dolly(-1) }
-    // Whole body (brain, cord, nerves, skeleton) and back.
+    // Brain and spinal cord, and back.
     Shortcut { sequence: "W"; onActivated: canvas.bodyView ? canvas.fit() : canvas.showBody() }
     Shortcut { sequence: "1"; onActivated: canvas.lookFrom("front") }
     Shortcut { sequence: "2"; onActivated: canvas.lookFrom("left") }
@@ -211,7 +211,6 @@ Item {
     Shortcut { sequence: "4"; onActivated: canvas.lookFrom("back") }
     Shortcut { sequence: "5"; onActivated: canvas.lookFrom("top") }
     Shortcut { sequence: "6"; onActivated: canvas.lookFrom("bottom") }
-    Shortcut { sequence: "I"; onActivated: canvas.impulses = !canvas.impulses }
     Shortcut { sequence: "["; onActivated: canvas.pointSize = Math.max(0.5, canvas.pointSize - 0.2) }
     Shortcut { sequence: "]"; onActivated: canvas.pointSize = Math.min(4, canvas.pointSize + 0.2) }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: surface.saveSnapshot() }
@@ -359,14 +358,13 @@ Item {
         }
     }
 
-    // Anatomy look, kept between runs: per-system opacity and colour, point size, impulses.
+    // Anatomy look, kept between runs: per-system opacity and colour, point size.
     Settings {
         id: anatomySettings
         category: "Anatomy"
         property string opacity: "{}"
         property string colours: "{}"
         property real pointSize: 1.3
-        property bool impulses: true
     }
     function parsedMap(text) {
         try {
@@ -382,11 +380,9 @@ Item {
         const opacity = parsedMap(anatomySettings.opacity)
         const colours = parsedMap(anatomySettings.colours)
         const size = anatomySettings.pointSize
-        const impulses = anatomySettings.impulses
         canvas.systemOpacity = opacity
         canvas.systemColours = colours
         canvas.pointSize = size
-        canvas.impulses = impulses
         anatomyLoaded = true
         recordBackend.loadBrainPoints()
     }
@@ -397,7 +393,6 @@ Item {
             anatomySettings.opacity = JSON.stringify(canvas.systemOpacity)
             anatomySettings.colours = JSON.stringify(canvas.systemColours)
             anatomySettings.pointSize = canvas.pointSize
-            anatomySettings.impulses = canvas.impulses
         }
     }
 
@@ -1020,7 +1015,7 @@ Item {
     // Entry detail: title, meta, body with changes against the previous version, and history
     // with restore (as a new version). Edit and the daily note stay as shell actions above it.
     property var detailVersions: []
-    // `cortexos open body` (CORTEXOS_OPEN_VIEW=body) starts on the whole nervous system.
+    // `cortexos open body` (CORTEXOS_OPEN_VIEW=body) starts on the brain and spinal cord.
     Timer {
         running: typeof startupView !== "undefined" && startupView === "body"
         interval: 1200

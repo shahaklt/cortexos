@@ -68,12 +68,9 @@ void BrainMeshViz::buildMarks(QVector<Mark> &out, QStringList &keys, QStringList
         return;
     }
     out.reserve(64000);
-    // Anatomy is chrome, not data: each system in its scheme colour at its chrome alpha. Nerves
-    // are lines, which the atlas draws itself.
+    // Anatomy is chrome, not data: each system in its scheme colour at its chrome alpha.
     const auto size = float(1.6 * source->pointSize() / 1.3);
     for (const auto &group : anatomySystems()) {
-        if (group.lines)
-            continue;
         const auto vertices = source->meshVertices(QLatin1String(group.key));
         if (vertices.isEmpty())
             continue;

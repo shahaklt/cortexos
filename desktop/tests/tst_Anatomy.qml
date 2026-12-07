@@ -3,7 +3,7 @@ import QtTest
 import CortexOS
 import ".."
 
-// The nervous-system atlas, per-system styling, the camera and custom data palettes.
+// The brain and spinal cord atlas, per-system styling, the camera and custom data palettes.
 TestCase {
     id: root
     name: "Anatomy"
@@ -33,29 +33,26 @@ TestCase {
         atlasPath: ":/atlas/cortexos.json"
     }
 
-    function test_systemsCoverTheNervousSystem() {
+    function test_systemsAreBrainAndSpinalCordOnly() {
         compare(atlas.error, "")
         const keys = atlas.systems.map(system => system.key)
-        for (const key of ["cortex", "deep", "cerebellum", "brainstem", "cord", "ganglia", "nerves"])
+        for (const key of ["cortex", "deep", "cerebellum", "brainstem", "cord"])
             verify(keys.includes(key), key)
-        verify(!keys.includes("bone"), "no skeleton, just the nervous system")
-        verify(atlas.systems.find(system => system.key === "nerves").lines)
+        for (const key of ["bone", "ganglia", "nerves"])
+            verify(!keys.includes(key), key)
         compare(keys[0], "cortex", "listed top of the body first")
     }
 
     function test_opacityColoursAndSizeAreKeptAndClamped() {
-        atlas.systemOpacity = {nerves: 0, cortex: 1.5}
-        compare(atlas.systemOpacity.nerves, 0)
-        atlas.systemColours = {nerves: "#ffd84d"}
-        compare(atlas.systemColours.nerves, "#ffd84d")
+        atlas.systemOpacity = {cord: 0, cortex: 1.5}
+        compare(atlas.systemOpacity.cord, 0)
+        atlas.systemColours = {cord: "#ffd84d"}
+        compare(atlas.systemColours.cord, "#ffd84d")
         atlas.pointSize = 99
         compare(atlas.pointSize, 4)
         atlas.pointSize = 1.3
-        atlas.impulses = false
-        verify(!atlas.impulses)
         atlas.systemOpacity = {}
         atlas.systemColours = {}
-        atlas.impulses = true
     }
 
     function test_bodyViewAndSavedCameras() {
@@ -115,7 +112,7 @@ TestCase {
         compare(panel.currentScheme, "Chrome")
         atlas.systemColours = Object.assign({}, panel.schemeColours("Neon"))
         compare(panel.currentScheme, "Neon")
-        panel.setSystem("systemColours", "nerves", "#010203")
+        panel.setSystem("systemColours", "cord", "#010203")
         compare(panel.currentScheme, "", "an edited scheme has no name until saved")
         panel.setSystem("systemOpacity", "cerebellum", 0)
         compare(atlas.systemOpacity.cerebellum, 0)
