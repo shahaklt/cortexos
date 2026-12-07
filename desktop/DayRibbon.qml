@@ -174,7 +174,7 @@ ApplicationWindow {
         }
         MenuItem { text: qsTr("Capture"); visible: window.compactShell; onTriggered: window.navigate("capture") }
         MenuItem {
-            text: qsTr("Whole body")
+            text: qsTr("Brain and cord")
             enabled: !!brainCanvas.item
             onTriggered: brainCanvas.item.atlas.bodyView ? brainCanvas.item.atlas.fit() : brainCanvas.item.atlas.showBody()
         }

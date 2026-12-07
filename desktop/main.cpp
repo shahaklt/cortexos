@@ -1026,7 +1026,7 @@ int main(int argc, char *argv[])
         mono.setColor(QPalette::Dark, QColor(QStringLiteral("#1a1a1a")));
         app.setPalette(mono);
     }
-    // --open=VIEW (body for the whole nervous system) picks the first view, like CORTEXOS_OPEN_VIEW.
+    // --open=VIEW (body for the brain and spinal cord) picks the first view, like CORTEXOS_OPEN_VIEW.
     auto args = app.arguments();
     QString openView = qEnvironmentVariable("CORTEXOS_OPEN_VIEW");
     for (auto it = args.begin(); it != args.end();) {

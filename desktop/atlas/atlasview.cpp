@@ -15,13 +15,11 @@ const QVector<AnatomySystem> &anatomySystems()
 {
     // Drawn in this order (back to front); listed for people top of the body first.
     static const QVector<AnatomySystem> systems{
-        {"cord", QT_TRANSLATE_NOOP("AtlasView", "Spinal cord"), 140, 8000, false},
-        {"ganglia", QT_TRANSLATE_NOOP("AtlasView", "Ganglia"), 110, 3000, false},
-        {"nerves", QT_TRANSLATE_NOOP("AtlasView", "Nerves"), 120, 0, true},
-        {"brainstem", QT_TRANSLATE_NOOP("AtlasView", "Brainstem"), 140, 6000, false},
-        {"deep", QT_TRANSLATE_NOOP("AtlasView", "Thalamus and deep nuclei"), 90, 3000, false},
-        {"cerebellum", QT_TRANSLATE_NOOP("AtlasView", "Cerebellum"), 56, 7000, false},
-        {"cortex", QT_TRANSLATE_NOOP("AtlasView", "Cortex"), 56, 24000, false},
+        {"cord", QT_TRANSLATE_NOOP("AtlasView", "Spinal cord"), 140, 8000},
+        {"brainstem", QT_TRANSLATE_NOOP("AtlasView", "Brainstem"), 140, 6000},
+        {"deep", QT_TRANSLATE_NOOP("AtlasView", "Thalamus and deep nuclei"), 90, 3000},
+        {"cerebellum", QT_TRANSLATE_NOOP("AtlasView", "Cerebellum"), 56, 7000},
+        {"cortex", QT_TRANSLATE_NOOP("AtlasView", "Cortex"), 56, 24000},
     };
     return systems;
 }
@@ -164,10 +162,10 @@ void AtlasView::setAtlasPath(const QString &path)
         cordBottom = *range.first;
         cordTop = *range.second;
     }
-    // The whole nervous system, for showBody(): every group, nerves included.
+    // Brain and spinal cord, for showBody(). Other groups in a custom atlas are ignored.
     QVector3D low = minimum, high = maximum;
-    for (const auto &group : std::as_const(atlas)) {
-        for (const auto &position : group.vertices) {
+    for (const auto &system : anatomySystems()) {
+        for (const auto &position : atlas.value(QLatin1String(system.key)).vertices) {
             for (int axis = 0; axis < 3; ++axis) {
                 low[axis] = std::min(low[axis], position[axis]);
                 high[axis] = std::max(high[axis], position[axis]);
@@ -212,65 +210,8 @@ void AtlasView::paint(QPainter *painter)
         painter->drawPoints(points);
     };
 
-    // Nerves are lines, so the atlas draws them even when a BrainMeshViz draws the points.
-    const auto drawNerves = [&](const AnatomySystem &system) {
-        const auto it = atlas.constFind(QLatin1String(system.key));
-        // Like the points, nerves fade out as the record is arranged into a form.
-        const auto arranged = formName == QStringLiteral("anatomy") ? 0.0 : arrangementValue;
-        const auto fade = systemFade(QLatin1String(system.key)) * (1 - arranged);
-        if (it == atlas.constEnd() || it->paths.isEmpty() || fade <= 0.01)
-            return;
-        auto colour = systemColour(QLatin1String(system.key));
-        colour.setAlphaF(float(colour.alphaF() * fade));
-        const auto lod = std::min(quality, zoom < 0.52 ? 1 : zoom < 0.82 ? 2 : 3);
-        const qsizetype stride = 4 - lod;
-        const auto bounds = boundingRect().adjusted(-40, -40, 40, 40);
-        painter->save();
-        painter->setRenderHint(QPainter::Antialiasing);
-        painter->setPen(QPen(opacity(colour), std::max(0.6, pointSizeValue * 0.6), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        QPolygonF line;
-        for (const auto &[first, count] : it->paths) {
-            line.clear();
-            bool seen = false;
-            for (qsizetype i = 0; i < count; i += stride) {
-                const auto screen = project(it->vertices[first + i], matrix);
-                seen = seen || bounds.contains(screen);
-                line.append(screen);
-                if (i + stride >= count && i != count - 1)
-                    line.append(project(it->vertices[first + count - 1], matrix));
-            }
-            if (seen)
-                painter->drawPolyline(line);
-        }
-        // Impulses: bright dots running out along about 160 of the nerves.
-        if (impulsesOn && !VizState::instance()->reducedMotion()) {
-            painter->setPen(Qt::NoPen);
-            auto bright = opacity(colour.lighter(160));
-            bright.setAlphaF(std::min(1.0f, bright.alphaF() * 2.2f));
-            painter->setBrush(bright);
-            const auto every = std::max<qsizetype>(1, it->paths.size() / 160);
-            const auto clock = impulseClock.elapsed();
-            for (qsizetype p = 0; p < it->paths.size(); p += every) {
-                const auto &[first, count] = it->paths[p];
-                const qreal period = 1600 + (p % 7) * 260;
-                const auto phase = std::fmod(clock / period + (p % 13) / 13.0, 1.0);
-                const auto at = phase * (count - 1);
-                const auto i = std::min<qsizetype>(qsizetype(at), count - 2);
-                const auto t = float(at - i);
-                const auto point = it->vertices[first + i] * (1 - t) + it->vertices[first + i + 1] * t;
-                const auto screen = project(point, matrix);
-                if (bounds.contains(screen))
-                    painter->drawEllipse(screen, pointSizeValue * 1.3, pointSizeValue * 1.3);
-            }
-        }
-        painter->restore();
-    };
     if (!clusterLayout) {
         for (const auto &system : anatomySystems()) {
-            if (system.lines) {
-                drawNerves(system);
-                continue;
-            }
             if (!meshDrawn)
                 continue;
             const auto fade = systemFade(QLatin1String(system.key));
@@ -463,7 +404,7 @@ void AtlasView::pan(qreal horizontal, qreal vertical)
 
 void AtlasView::dolly(qreal steps)
 {
-    // Far enough out for the whole body (nerves reach the feet).
+    // Far enough out for the whole body (brain and spinal cord).
     targetZoom = std::clamp(targetZoom * std::pow(1.12, steps), 0.05, 5.0);
     moveCamera(180);
 }
@@ -1270,8 +1211,7 @@ QVariantList AtlasView::systems() const
     const auto &all = anatomySystems();
     for (auto it = all.crbegin(); it != all.crend(); ++it)
         out.append(QVariantMap{{QStringLiteral("key"), QLatin1String(it->key)},
-                               {QStringLiteral("name"), tr(it->name)},
-                               {QStringLiteral("lines"), it->lines}});
+                               {QStringLiteral("name"), tr(it->name)}});
     return out;
 }
 
@@ -1320,16 +1260,6 @@ void AtlasView::setPointSize(qreal size)
     refresh();
 }
 
-void AtlasView::setImpulses(bool enabled)
-{
-    if (enabled == impulsesOn)
-        return;
-    impulsesOn = enabled;
-    updateImpulses();
-    emit anatomyChanged();
-    refresh();
-}
-
 QColor AtlasView::systemColour(const QString &key) const
 {
     const auto &all = anatomySystems();
@@ -1342,7 +1272,7 @@ QColor AtlasView::systemColour(const QString &key) const
 qreal AtlasView::systemFade(const QString &key) const
 {
     qreal fade = opacityCache.value(key, 1.0);
-    if (key == QStringLiteral("cord") || key == QStringLiteral("nerves") || key == QStringLiteral("ganglia"))
+    if (key == QStringLiteral("cord"))
         fade *= spineOpacity;
     else if (key == QStringLiteral("cortex") && neuronMode)
         fade *= 26.0 / 56.0;
@@ -1351,12 +1281,7 @@ qreal AtlasView::systemFade(const QString &key) const
 
 void AtlasView::updateImpulses()
 {
-    const auto nerves = atlas.constFind(QStringLiteral("nerves"));
-    const bool nervesShown = impulsesOn && nerves != atlas.constEnd() && !nerves->paths.isEmpty()
-        && opacityCache.value(QStringLiteral("nerves"), 1.0) > 0.01 && !clusterLayout;
-    const bool run = !VizState::instance()->reducedMotion() && (neuronMode || nervesShown);
-    // Neuron links pulse at 30 frames a second; nerve signals are slower and need only 20.
-    impulseTimer.setInterval(neuronMode ? 33 : 50);
+    const bool run = !VizState::instance()->reducedMotion() && neuronMode;
     if (run && !impulseTimer.isActive())
         impulseTimer.start();
     else if (!run)
