@@ -457,3 +457,12 @@ CREATE TABLE IF NOT EXISTS global_items (
     fetched_at INTEGER NOT NULL,
     PRIMARY KEY (source, reference)
 ) WITHOUT ROWID;
+-- Text read from the window in front when the user pressed the grab hotkey (no image kept).
+CREATE TABLE IF NOT EXISTS screen_grabs (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL,
+    app TEXT NOT NULL,
+    title TEXT NOT NULL,
+    text TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS screen_grabs_at ON screen_grabs(at);

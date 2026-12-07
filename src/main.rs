@@ -20,6 +20,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             // `cortexos backup setup|now|status|verify|restore|off`: encrypted snapshots of the record.
             Some("backup") => return backup_cli(std::env::args().skip(2).collect()),
+            // `cortexos grab [--delay N] | list [days] [words] | hotkey <keys>|off`: on-demand screen text.
+            Some("grab") => return grab_cli(std::env::args().skip(2).collect()),
             // `cortexos open [body]`: opens the desktop app; `body` starts on the whole nervous system.
             Some("open") => return open_desktop(std::env::args().nth(2).as_deref()),
             // `cortexos mcp`: the MCP server on the default record, for agents' configs.
@@ -1523,6 +1525,47 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         Ok(value) => print(value),
         Err(message) => Err(message.into()),
     }
+}
+
+const GRAB_USAGE: &str = "Usage: cortexos grab [--delay SECONDS] | list [days] [words] | hotkey <keys>|off
+
+Press the hotkey (Ctrl+Alt+G by default) and the text of the window in front is kept.
+  grab [--delay N]       grab the window in front after N seconds (default 3), to try it
+  list [days] [words]    grabs from the last N days (default 7), only those with all the words
+  hotkey <keys>|off      e.g. ctrl+alt+g or ctrl+shift+f9; takes effect when the background recorder restarts";
+
+fn grab_cli(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+    let output = match args.first().map(String::as_str) {
+        Some("list") => {
+            let days: i64 = args.get(1).and_then(|days| days.parse().ok()).unwrap_or(7);
+            let words = args.iter().skip(if args.get(1).is_some_and(|days| days.parse::<i64>().is_ok()) { 2 } else { 1 }).cloned().collect::<Vec<_>>().join(" ");
+            serde_json::json!({"grabs": record.screen_grabs(now - days.clamp(1, 3660) * 86_400, &words, 50).map_err(|err| err.to_string())?})
+        }
+        Some("hotkey") => {
+            let keys = args.get(1).ok_or(GRAB_USAGE)?;
+            record.set_grab_hotkey(keys).map_err(|err| err.to_string())?;
+            serde_json::json!({"hotkey": record.grab_hotkey(), "note": "Restart the background recorder (sign out and in, or cortexos background install) for it to take effect."})
+        }
+        None | Some("--delay") => {
+            #[cfg(windows)]
+            {
+                let delay: u64 = args.get(1).and_then(|delay| delay.parse().ok()).unwrap_or(3);
+                eprintln!("Switch to the window to grab; reading it in {delay} s...");
+                std::thread::sleep(std::time::Duration::from_secs(delay.min(60)));
+                let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+                serde_json::to_value(cortexos::screen_grab::grab_foreground(&record, at).map_err(|err| err.to_string())?)?
+            }
+            #[cfg(not(windows))]
+            {
+                return Err("Screen grab is Windows-only for now".into());
+            }
+        }
+        _ => return Err(GRAB_USAGE.into()),
+    };
+    println!("{}", serde_json::to_string_pretty(&output)?);
+    Ok(())
 }
 
 const BACKUP_USAGE: &str = "Usage: cortexos backup <command>

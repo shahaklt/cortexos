@@ -313,6 +313,12 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "screen_grabs",
+            "Text the user grabbed from a window with the screen-grab hotkey (full text, newest first), with app, window title and time. Optional words keep only grabs containing all of them.",
+            json!({"words": {"type": "string"}, "days": {"type": "integer", "minimum": 1, "maximum": 3660, "default": 30}, "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -833,6 +839,16 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             let weeks = arguments["weeks"].as_i64().unwrap_or(4).clamp(1, 26);
             let coach = record.focus_coach(now, weeks, crate::habits::local_utc_offset_minutes()).map_err(|err| err.to_string())?;
             Ok(serde_json::to_value(coach).map_err(|err| err.to_string())?)
+        }
+        "screen_grabs" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let days = arguments["days"].as_i64().unwrap_or(30).clamp(1, 3660);
+            let limit = arguments["limit"].as_u64().unwrap_or(10).clamp(1, 50) as u32;
+            let grabs = record.screen_grabs(now - days * 86_400, arguments["words"].as_str().unwrap_or_default(), limit).map_err(|err| err.to_string())?;
+            Ok(json!({"grabs": grabs}))
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),
