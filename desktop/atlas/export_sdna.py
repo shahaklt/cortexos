@@ -13,16 +13,7 @@ GROUPS = {
     "cerebellum": r"(.*cerebellum.*|.*semilunar lobule.*)",
     "deep": r"(thalamus|hypothalamus|caudate nucleus)",
     "cord": r"(white matter of spinal cord|spinal cord|spinal dura|(anterior|posterior) horn of spinal cord)",
-    "ganglia": r"(spinal ganglion|ganglia of sympathetic trunk|.* ganglion)",
 }
-
-# Peripheral and cranial nerves are curves in the source file: they are kept as polylines
-# ("path"), not triangles. Vessels, nodes and bony landmarks named after nerves are not nerves.
-NERVES = r".*(nerve|plexus|rami|ramus|root of|trunk of|cord of brachial|cauda equina|ansa|nervus).*"
-NOT_NERVES = r".*(artery|arteries|vein|venous|node|ligament|muscle|tendon|groove|foramen|notch|sulcus|canal|fissure|nucleus).*"
-# Bezier segments are sampled at this many points each.
-STEPS = 6
-
 
 def layer(mesh, field, type_id):
     layers = mesh.get_pointer((field, b"layers"))
@@ -74,14 +65,9 @@ def curve_paths(obj):
 def extract(source):
     blend = open_cached(source)
     atlas = {group: [] for group in GROUPS}
-    atlas["nerves"] = []
     for obj in blend.find_blocks_from_code(b"OB"):
         name = obj.get((b"id", b"name"), as_str=True)[2:]
         label = re.sub(r"\.[lr]$", "", name, flags=re.I)
-        if obj.get(b"type") == 2:
-            if re.fullmatch(NERVES, label, re.I) and not re.fullmatch(NOT_NERVES, label, re.I):
-                atlas["nerves"].extend({"name": name, "path": path} for path in curve_paths(obj))
-            continue
         if obj.get(b"type") != 1:
             continue
         group = next((key for key, rule in GROUPS.items() if re.fullmatch(rule, label, re.I)), None)

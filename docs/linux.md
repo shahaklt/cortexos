@@ -18,7 +18,7 @@ tools/build-linux.sh --deps --install
 - Leave out `--install` to only build; the package is `dist/linux/cortexos.deb`.
 - `--no-test` skips `cargo test` for a faster build.
 
-Then open the app with `cortexos open` (or `cortexos open body` for the whole nervous system), or
+Then open the app with `cortexos open` (or `cortexos open body` for the brain and spinal cord), or
 from your app launcher.
 
 To update later: `git pull && tools/build-linux.sh --install`.

@@ -22,7 +22,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             Some("backup") => return backup_cli(std::env::args().skip(2).collect()),
             // `cortexos grab [--delay N] | list [days] [words] | hotkey <keys>|off`: on-demand screen text.
             Some("grab") => return grab_cli(std::env::args().skip(2).collect()),
-            // `cortexos open [body]`: opens the desktop app; `body` starts on the whole nervous system.
+            // `cortexos open [body]`: opens the desktop app; `body` starts on the brain and spinal cord.
             Some("open") => return open_desktop(std::env::args().nth(2).as_deref()),
             // `cortexos mcp`: the MCP server on the default record, for agents' configs.
             Some("mcp") => {

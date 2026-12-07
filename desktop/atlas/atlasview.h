@@ -13,13 +13,12 @@
 QColor recordColour(const QString &property, const QString &key, const QString &palette);
 
 // The anatomical systems in the atlas, top of the body first. Alpha is the system's chrome
-// strength at opacity 1; budget caps the vertices drawn as points (nerves are drawn as lines).
+// strength at opacity 1; budget caps the vertices drawn as points.
 struct AnatomySystem {
     const char *key;
     const char *name;
     int alpha;
     int budget;
-    bool lines;
 };
 const QVector<AnatomySystem> &anatomySystems();
 
@@ -70,12 +69,11 @@ class AtlasView : public QQuickPaintedItem
     Q_PROPERTY(bool morphing READ morphing NOTIFY morphingChanged)
     Q_PROPERTY(bool showGuides READ showGuides WRITE setShowGuides NOTIFY formChanged)
     // Anatomy: [{key, name}] in display order; per-system opacity (0 hides, up to 2) and colour
-    // (any CSS colour; empty is the white chrome); point size; impulses along the nerves.
+    // (any CSS colour; empty is the white chrome); point size.
     Q_PROPERTY(QVariantList systems READ systems CONSTANT)
     Q_PROPERTY(QVariantMap systemOpacity READ systemOpacity WRITE setSystemOpacity NOTIFY anatomyChanged)
     Q_PROPERTY(QVariantMap systemColours READ systemColours WRITE setSystemColours NOTIFY anatomyChanged)
     Q_PROPERTY(qreal pointSize READ pointSize WRITE setPointSize NOTIFY anatomyChanged)
-    Q_PROPERTY(bool impulses READ impulses WRITE setImpulses NOTIFY anatomyChanged)
     Q_PROPERTY(bool bodyView READ bodyView NOTIFY cameraChanged)
 
 public:
@@ -145,7 +143,6 @@ public:
     void setSystemColours(const QVariantMap &map);
     qreal pointSize() const { return pointSizeValue; }
     void setPointSize(qreal size);
-    bool impulses() const { return impulsesOn; }
     qint64 replayTime() const { return replayClock; }
     void setReplayTime(qint64 time);
     qint64 replayFrom() const { return replayStart; }
@@ -154,13 +151,12 @@ public:
     float replayEmphasis(qint64 time) const;
     // Entries of the replayed day the clock has reached.
     Q_INVOKABLE int replayCount() const;
-    void setImpulses(bool enabled);
     bool bodyView() const { return bodyViewOn; }
     // A system's colour (alpha is its chrome strength) and its current fade: user opacity times
-    // the camera's fades (body by zoom, cord and nerves by focus, cortex in neuron mode).
+    // the camera's fades (body by zoom, cord by focus, cortex in neuron mode).
     QColor systemColour(const QString &key) const;
     qreal systemFade(const QString &key) const;
-    // Frames the whole nervous system: brain, cord and nerves.
+    // Frames the brain and spinal cord.
     Q_INVOKABLE void showBody();
     // front, back, left, right, top or bottom.
     Q_INVOKABLE void lookFrom(const QString &side);
@@ -284,7 +280,6 @@ private:
     QHash<QString, QColor> colourCache;
     QHash<QString, qreal> opacityCache;
     qreal pointSizeValue = 1.3;
-    bool impulsesOn = true;
     bool bodyViewOn = false;
     QVector3D bodyCenter;
     float bodyHeight = 1;
