@@ -307,6 +307,12 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "focus_coach",
+            "What pulls the user out of focus, learned from their own moments: apps and sites (by page title) that ended a deep-focus run before they came back, how often, at what hour and how many minutes it cost; deep-focus minutes this week against usual; and a short weekly summary. Read-only; nothing is stored.",
+            json!({"weeks": {"type": "integer", "minimum": 1, "maximum": 26, "default": 4}}),
+            vec![],
+        ),
+        (
             "app_usage",
             "Active foreground time per app (seconds, most used first) between two Unix times. Defaults to the last 24 hours.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"},
@@ -818,6 +824,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 },
                 None => Ok(json!({"projects": record.journal_index(now, days, offset).map_err(|err| err.to_string())?})),
             }
+        }
+        "focus_coach" => {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or_default();
+            let weeks = arguments["weeks"].as_i64().unwrap_or(4).clamp(1, 26);
+            let coach = record.focus_coach(now, weeks, crate::habits::local_utc_offset_minutes()).map_err(|err| err.to_string())?;
+            Ok(serde_json::to_value(coach).map_err(|err| err.to_string())?)
         }
         "log_work" => log_work(record, client, arguments),
         "ask" => ask_record(record, arguments),

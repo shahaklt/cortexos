@@ -1207,6 +1207,9 @@ Use the record (JSON output, default record):
   recent [N]                         latest activity
   now                                what is happening right now
   apps [hours]                       foreground time per app (default 24 hours)
+  coach [weeks]                      what pulls you out of focus and what it costs (default 4 weeks)
+  coach on|off                       a gentle nudge when a known distraction pulls you out of focus (off by default)
+  coach ignore|unignore <app|site>   that one isn't a distraction (or is again)
   journal [project] [--days N] [--md] a project's running journal, or the list of projects
   global [on|off <source|all>]       public world feeds: earthquakes, storms, launches, weather, air (all off until turned on)
   global location <lat> <lon>|off    your area for weather and air, rounded to about 10 km
@@ -1284,6 +1287,24 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         "read" => ("read_entry", json!({"id": plain.first().ok_or("Expected an entry ID")?.parse::<i64>()?})),
         "recent" => ("recent_activity", json!({"limit": plain.first().map(|n| n.parse::<u64>()).transpose()?.unwrap_or(20)})),
         "habits" => ("habits", json!({"days": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(28)})),
+        "coach" => {
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            match plain.first().copied() {
+                Some("on" | "off") => {
+                    record.set_focus_coach_nudges(plain[0] == "on").map_err(|err| err.to_string())?;
+                    return print(json!({"nudges": record.focus_coach_nudges()}));
+                }
+                Some(word @ ("ignore" | "unignore")) => {
+                    let target = plain[1..].join(" ");
+                    if target.is_empty() {
+                        return Err("Usage: cortexos agent coach ignore|unignore <app or site>".into());
+                    }
+                    let changed = record.set_focus_coach_ignored(&target, word == "ignore").map_err(|err| err.to_string())?;
+                    return print(json!({"changed": changed, "ignored": record.focus_coach_ignored()}));
+                }
+                _ => ("focus_coach", json!({"weeks": plain.first().map(|n| n.parse::<i64>()).transpose()?.unwrap_or(4)})),
+            }
+        }
         "journal" => {
             let days = flag("--days").map(str::parse::<i64>).transpose()?.unwrap_or(30);
             let project = plain.join(" ");

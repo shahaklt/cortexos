@@ -224,6 +224,7 @@ pub struct TriggerEngine {
     games: HashMap<String, bool>,
     active_since: Option<i64>,
     last_active: Option<i64>,
+    coach: crate::focus_coach::CoachWatch,
 }
 
 impl TriggerEngine {
@@ -244,6 +245,7 @@ impl TriggerEngine {
             }
             self.last_active = Some(now);
         }
+        self.coach.tick(record, now, focus, idle)?;
         if self.rules.is_empty() || record.capture_paused()? {
             return Ok(());
         }
