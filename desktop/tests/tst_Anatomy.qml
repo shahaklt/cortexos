@@ -67,7 +67,7 @@ TestCase {
         atlas.fit()
         verify(!atlas.bodyView)
         atlas.lookFrom("left")
-        compare(Math.round(atlas.camera().yaw), 90)
+        tryVerify(() => Math.round(atlas.camera().yaw) === 90, 2000, "glides to the left view")
         atlas.setCamera(saved)
         verify(atlas.bodyView)
         compare(atlas.camera().zoom, saved.zoom)

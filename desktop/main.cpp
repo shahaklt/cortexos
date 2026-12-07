@@ -1026,7 +1026,17 @@ int main(int argc, char *argv[])
         mono.setColor(QPalette::Dark, QColor(QStringLiteral("#1a1a1a")));
         app.setPalette(mono);
     }
-    const auto args = app.arguments();
+    // --open=VIEW (body for the whole nervous system) picks the first view, like CORTEXOS_OPEN_VIEW.
+    auto args = app.arguments();
+    QString openView = qEnvironmentVariable("CORTEXOS_OPEN_VIEW");
+    for (auto it = args.begin(); it != args.end();) {
+        if (it->startsWith(QStringLiteral("--open="))) {
+            openView = it->mid(7);
+            it = args.erase(it);
+        } else {
+            ++it;
+        }
+    }
     if (args.size() < 2 || args.size() > 4) {
         qCritical("Usage: cortexos-desktop <record executable> [database [atlas.json]]");
         return 2;
@@ -1061,7 +1071,7 @@ int main(int argc, char *argv[])
     engine.rootContext()->setContextProperty("atlasInputPath", args.value(3, QStringLiteral(":/atlas/cortexos.json")));
     engine.rootContext()->setContextProperty("recordBackend", &backend);
     engine.rootContext()->setContextProperty("galleryPage", qEnvironmentVariable("CORTEXOS_VIZ_PAGE"));
-    engine.rootContext()->setContextProperty("startupView", qEnvironmentVariable("CORTEXOS_OPEN_VIEW"));
+    engine.rootContext()->setContextProperty("startupView", openView);
     // Developer: open on one form (CORTEXOS_FORM=wheel), or play the scripted tour that walks
     // through every form, answer, palette and page (CORTEXOS_TOUR=1), for screenshots and video.
     engine.rootContext()->setContextProperty("devForm", qEnvironmentVariable("CORTEXOS_FORM"));

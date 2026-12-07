@@ -18,6 +18,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 println!("{output}");
                 return Ok(());
             }
+            // `cortexos open [body]`: opens the desktop app; `body` starts on the whole nervous system.
+            Some("open") => return open_desktop(std::env::args().nth(2).as_deref()),
             // `cortexos mcp`: the MCP server on the default record, for agents' configs.
             Some("mcp") => {
                 let record = Record::open(&cortexos::record_location::default_record_path()?)?;
@@ -1497,4 +1499,37 @@ fn open_in_browser(url: &str) {
         std::process::Command::new("xdg-open")
     };
     let _ = command.arg(url).spawn();
+}
+
+/// Starts the desktop app installed beside this executable and returns at once.
+fn open_desktop(view: Option<&str>) -> Result<(), Box<dyn Error>> {
+    let view = match view {
+        None | Some("brain") => None,
+        Some("body") => Some("body"),
+        Some(_) => return Err("Usage: cortexos open [brain|body]".into()),
+    };
+    let me = std::env::current_exe()?;
+    let folder = me.parent().ok_or("cortexos has no folder")?;
+    let desktop = folder.join(if cfg!(windows) { "cortexos-desktop.exe" } else { "cortexos-desktop" });
+    let mut command = if desktop.exists() {
+        let mut command = std::process::Command::new(&desktop);
+        // On Windows the app is started directly and needs the record executable; the Linux and
+        // macOS launchers beside cortexos add it themselves.
+        if cfg!(windows) {
+            command.arg(&me);
+        }
+        command
+    } else if cfg!(target_os = "macos") {
+        let mut command = std::process::Command::new("open");
+        command.args(["-b", "org.cortexos.Desktop"]);
+        command
+    } else {
+        return Err(format!("The cortexOS app was not found beside {}", me.display()).into());
+    };
+    if let Some(view) = view {
+        command.env("CORTEXOS_OPEN_VIEW", view);
+    }
+    command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    command.spawn()?;
+    Ok(())
 }
