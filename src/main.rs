@@ -18,6 +18,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                 println!("{output}");
                 return Ok(());
             }
+            // `cortexos backup setup|now|status|verify|restore|off`: encrypted snapshots of the record.
+            Some("backup") => return backup_cli(std::env::args().skip(2).collect()),
             // `cortexos open [body]`: opens the desktop app; `body` starts on the whole nervous system.
             Some("open") => return open_desktop(std::env::args().nth(2).as_deref()),
             // `cortexos mcp`: the MCP server on the default record, for agents' configs.
@@ -81,6 +83,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "gnome_marker": gnome_marker,
             "indexer_excluded": gnome_marker,
             "baloo_excluded": baloo_excluded,
+            "backup": cortexos::backup::quick_status(&path),
         }));
         return Ok(());
     }
@@ -1520,6 +1523,69 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         Ok(value) => print(value),
         Err(message) => Err(message.into()),
     }
+}
+
+const BACKUP_USAGE: &str = "Usage: cortexos backup <command>
+
+  setup <folder> [--every HOURS] [--keep N]  encrypted backups to a folder (asks for a passphrase)
+  now                                         make one now
+  status                                      folder, last backup and the files there
+  verify [file]                               check a backup opens (newest by default)
+  restore <file> <new record path>            decrypt a backup into a new record (asks for the passphrase)
+  off                                         stop scheduled backups (files are kept)
+
+The passphrase is never stored; without it a backup can't be opened, even by cortexOS.
+CORTEXOS_BACKUP_PASSPHRASE supplies it without a prompt.";
+
+fn backup_cli(args: Vec<String>) -> Result<(), Box<dyn Error>> {
+    let flag = |name: &str| args.iter().position(|arg| arg == name).and_then(|i| args.get(i + 1)).cloned();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+    let open = || Record::open(&cortexos::record_location::default_record_path()?).map_err(|err| -> Box<dyn Error> { err.into() });
+    let output = match args.first().map(String::as_str) {
+        Some("setup") => {
+            let folder = args.get(1).filter(|arg| !arg.starts_with("--")).ok_or(BACKUP_USAGE)?;
+            let every = flag("--every").map(|v| v.parse::<i64>()).transpose()?.unwrap_or(24);
+            let keep = flag("--keep").map(|v| v.parse::<usize>()).transpose()?.unwrap_or(7);
+            let passphrase = cortexos::backup::read_passphrase("Backup passphrase (12+ characters): ").map_err(|err| err.to_string())?;
+            if std::env::var_os("CORTEXOS_BACKUP_PASSPHRASE").is_none()
+                && cortexos::backup::read_passphrase("Again: ").map_err(|err| err.to_string())? != passphrase
+            {
+                return Err("The passphrases don't match".into());
+            }
+            let record = open()?;
+            record.configure_backup(std::path::Path::new(folder), &passphrase, every, keep).map_err(|err| err.to_string())?;
+            eprintln!("Write the passphrase down somewhere safe: without it no backup can be restored.");
+            let file = record.backup_now(now).map_err(|err| err.to_string())?;
+            serde_json::json!({"configured": true, "first": file})
+        }
+        Some("now") => serde_json::to_value(open()?.backup_now(now).map_err(|err| err.to_string())?)?,
+        Some("status") | None => serde_json::to_value(open()?.backup_status(now).map_err(|err| err.to_string())?)?,
+        Some("verify") => {
+            let record = open()?;
+            let file = match args.get(1) {
+                Some(file) => PathBuf::from(file),
+                None => PathBuf::from(&record.backup_status(now).map_err(|err| err.to_string())?.files.first().ok_or("No backups yet")?.path),
+            };
+            let passphrase = std::env::var("CORTEXOS_BACKUP_PASSPHRASE").ok();
+            let bytes = record.verify_backup(&file, passphrase.as_deref()).map_err(|err| err.to_string())?;
+            serde_json::json!({"file": file, "ok": true, "record_bytes": bytes})
+        }
+        Some("restore") => {
+            let (Some(file), Some(target)) = (args.get(1), args.get(2)) else {
+                return Err(BACKUP_USAGE.into());
+            };
+            let passphrase = cortexos::backup::read_passphrase("Backup passphrase: ").map_err(|err| err.to_string())?;
+            let bytes = cortexos::backup::restore(std::path::Path::new(file), std::path::Path::new(target), &passphrase).map_err(|err| err.to_string())?;
+            serde_json::json!({"restored": target, "record_bytes": bytes})
+        }
+        Some("off") => {
+            open()?.disable_backup().map_err(|err| err.to_string())?;
+            serde_json::json!({"configured": false})
+        }
+        _ => return Err(BACKUP_USAGE.into()),
+    };
+    println!("{}", serde_json::to_string_pretty(&output)?);
+    Ok(())
 }
 
 /// Opens a URL in the default browser without a shell parsing it.
