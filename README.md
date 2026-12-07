@@ -26,6 +26,8 @@ it; see `packaging/<os>/README.md`):
 | Ubuntu 26.04+ / Debian 13+ | `cortexos.deb` | `sudo apt install ./cortexos.deb` |
 | macOS 14+ (Apple Silicon) | `cortexos-macos-arm64.dmg` | Window titles need the Screen Recording permission |
 
+Linux: build and install on the machine with `tools/build-linux.sh --deps --install` (see [docs/linux.md](docs/linux.md)).
+
 The Windows installer offers two options, both on by default. On Linux and macOS, the first launch
 does both once.
 
