@@ -90,6 +90,25 @@ TestCase {
         verify(!Palettes.names.includes("Test anatomy palette"))
     }
 
+    function test_replayLightsEntriesAsTheClockPasses() {
+        atlas.records = [
+            {id: 1, occurred_at: 1000, folder_id: 1, folder_name: "A"},
+            {id: 2, occurred_at: 5000, folder_id: 1, folder_name: "A"},
+            {id: 3, occurred_at: 50, folder_id: null},
+        ]
+        compare(atlas.replayTime, -1)
+        compare(atlas.replayCount(), 0, "no replay, nothing counted")
+        atlas.replayFrom = 100
+        atlas.replayTime = 2000
+        compare(atlas.replayCount(), 1, "only the entry the clock has passed, not the one before the day")
+        atlas.replayTime = 6000
+        compare(atlas.replayCount(), 2)
+        atlas.replayTime = -1
+        compare(atlas.replayCount(), 0)
+        atlas.replayFrom = 0
+        atlas.records = []
+    }
+
     function test_viewPanelDrivesTheAnatomy() {
         const panel = createTemporaryObject(panelComponent, root, {atlas: atlas})
         verify(panel)

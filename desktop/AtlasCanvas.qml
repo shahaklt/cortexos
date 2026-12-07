@@ -213,6 +213,149 @@ Item {
     Shortcut { sequence: "["; onActivated: canvas.pointSize = Math.max(0.5, canvas.pointSize - 0.2) }
     Shortcut { sequence: "]"; onActivated: canvas.pointSize = Math.min(4, canvas.pointSize + 0.2) }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: surface.saveSnapshot() }
+    // R replays the day (again: pause / play); Shift+R stops.
+    Shortcut { sequence: "R"; onActivated: surface.replaying ? (surface.replayPlaying = !surface.replayPlaying) : surface.startReplay() }
+    Shortcut { sequence: "Shift+R"; enabled: surface.replaying; onActivated: surface.stopReplay() }
+
+    // Day replay: a clock sweeps the selected day (today when none) and each entry lights up as
+    // the clock reaches it, then settles; spine rungs fill in minute by minute.
+    property bool replaying: false
+    property bool replayPlaying: false
+    property real replayStartTime: 0
+    property real replayEndTime: 0
+    property real replayClock: 0
+    // A whole day plays in this many seconds.
+    property int replayDaySeconds: 60
+    property int replayLit: 0
+    function localDay(seconds) {
+        const start = new Date(seconds * 1000)
+        start.setHours(0, 0, 0, 0)
+        const end = new Date(start)
+        end.setDate(end.getDate() + 1)
+        return [start.getTime() / 1000, end.getTime() / 1000]
+    }
+    // The day on the ribbon, or today; when that day has no entries, the latest day that has.
+    function replayRange() {
+        const range = surface.dayEnd > surface.firstHour ? [surface.firstHour, surface.dayEnd] : localDay(Date.now() / 1000)
+        let latest = 0
+        for (const entry of surface.entries) {
+            const at = entry.occurred_at || 0
+            if (at >= range[0] && at < range[1])
+                return range
+            if (at < range[1] && at > latest)
+                latest = at
+        }
+        return latest > 0 ? localDay(latest) : range
+    }
+    function startReplay() {
+        const range = replayRange()
+        let first = range[1]
+        for (const entry of surface.entries) {
+            const at = entry.occurred_at || 0
+            if (at >= range[0] && at < range[1] && at < first)
+                first = at
+        }
+        replayStartTime = range[0]
+        replayEndTime = range[1]
+        // Start just before the day's first entry, so the replay doesn't open on an empty night.
+        replayClock = first < range[1] ? Math.max(range[0], first - 600) : range[0]
+        replaying = true
+        replayPlaying = true
+    }
+    function stopReplay() {
+        replaying = false
+        replayPlaying = false
+    }
+    Timer {
+        interval: 33
+        repeat: true
+        running: surface.replaying && surface.replayPlaying
+        onTriggered: {
+            const step = (surface.replayEndTime - surface.replayStartTime) / (surface.replayDaySeconds * 1000 / interval)
+            const next = surface.replayClock + step
+            if (next >= surface.replayEndTime) {
+                surface.replayClock = surface.replayEndTime
+                surface.replayPlaying = false
+            } else {
+                surface.replayClock = next
+            }
+        }
+    }
+    Timer {
+        interval: 250
+        repeat: true
+        running: surface.replaying
+        triggeredOnStart: true
+        onTriggered: surface.replayLit = canvas.replayCount()
+    }
+    Rectangle {
+        id: replayBar
+        z: 7
+        visible: surface.replaying
+        // Top centre: the bottom of the canvas belongs to the ribbon and the resume card.
+        anchors.top: parent.top
+        anchors.topMargin: 16
+        anchors.horizontalCenter: canvas.horizontalCenter
+        width: Math.min(660, canvas.width - 140)
+        height: 44
+        radius: 8
+        color: "#e6000000"
+        border.width: 1
+        border.color: "#383838"
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Day replay")
+        RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: 8
+            anchors.rightMargin: 8
+            spacing: 8
+            ToolButton {
+                text: surface.replayPlaying ? "❚❚" : "▶"
+                font.pixelSize: 13
+                Accessible.name: surface.replayPlaying ? qsTr("Pause replay") : qsTr("Play replay")
+                onClicked: {
+                    if (!surface.replayPlaying && surface.replayClock >= surface.replayEndTime)
+                        surface.replayClock = surface.replayStartTime
+                    surface.replayPlaying = !surface.replayPlaying
+                }
+            }
+            Label {
+                text: Qt.formatDateTime(new Date(surface.replayClock * 1000), "ddd d MMM  HH:mm")
+                color: "#ffffff"
+                font.family: "Consolas"
+                font.pixelSize: 13
+                Layout.preferredWidth: 128
+            }
+            Slider {
+                id: replaySlider
+                Layout.fillWidth: true
+                from: surface.replayStartTime
+                to: Math.max(surface.replayStartTime + 1, surface.replayEndTime)
+                value: surface.replayClock
+                Accessible.name: qsTr("Replay time")
+                onMoved: surface.replayClock = value
+            }
+            Label {
+                text: qsTr("%n lit", "", surface.replayLit)
+                color: "#a0a0a0"
+                font.pixelSize: 11
+            }
+            ComboBox {
+                id: replaySpeed
+                model: [qsTr("30 s"), qsTr("1 min"), qsTr("3 min")]
+                readonly property var seconds: [30, 60, 180]
+                currentIndex: 1
+                onActivated: index => surface.replayDaySeconds = seconds[index]
+                Layout.preferredWidth: 84
+                Accessible.name: qsTr("Replay length")
+            }
+            ToolButton {
+                text: "✕"
+                Accessible.name: qsTr("Stop replay")
+                onClicked: surface.stopReplay()
+            }
+        }
+    }
 
     // Anatomy look, kept between runs: per-system opacity and colour, point size, impulses.
     Settings {
@@ -401,6 +544,8 @@ Item {
         dayStart: surface.firstHour
         dayEnd: surface.dayEnd
         ribbonTime: surface.ribbonTime
+        replayTime: surface.replaying ? Math.round(surface.replayClock) : -1
+        replayFrom: Math.round(surface.replayStartTime)
         onSelectedChanged: {
             surface.clearPreview()
             surface.entry = null

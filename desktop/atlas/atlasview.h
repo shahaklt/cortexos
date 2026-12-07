@@ -32,6 +32,10 @@ class AtlasView : public QQuickPaintedItem
     Q_PROPERTY(qint64 selected READ selected WRITE setSelected NOTIFY selectedChanged)
     Q_PROPERTY(QVariantList rungs WRITE setRungs)
     Q_PROPERTY(qint64 ribbonTime WRITE setRibbonTime)
+    // Day replay: entries light up as the clock passes them; -1 is off. replayFrom is the start
+    // of the day being replayed (earlier entries stay dim).
+    Q_PROPERTY(qint64 replayTime READ replayTime WRITE setReplayTime NOTIFY replayChanged)
+    Q_PROPERTY(qint64 replayFrom READ replayFrom WRITE setReplayFrom NOTIFY replayChanged)
     Q_PROPERTY(qint64 dayStart WRITE setDayStart)
     Q_PROPERTY(qint64 dayEnd WRITE setDayEnd)
     Q_PROPERTY(bool brainFocused READ brainFocused WRITE setBrainFocused NOTIFY brainFocusedChanged)
@@ -142,6 +146,14 @@ public:
     qreal pointSize() const { return pointSizeValue; }
     void setPointSize(qreal size);
     bool impulses() const { return impulsesOn; }
+    qint64 replayTime() const { return replayClock; }
+    void setReplayTime(qint64 time);
+    qint64 replayFrom() const { return replayStart; }
+    void setReplayFrom(qint64 time);
+    // How lit an entry is during a replay: 1 just happened, less as it ages, faint before it happens.
+    float replayEmphasis(qint64 time) const;
+    // Entries of the replayed day the clock has reached.
+    Q_INVOKABLE int replayCount() const;
     void setImpulses(bool enabled);
     bool bodyView() const { return bodyViewOn; }
     // A system's colour (alpha is its chrome strength) and its current fade: user opacity times
@@ -212,6 +224,7 @@ signals:
     void motionChanged();
     void morphingChanged();
     void anatomyChanged();
+    void replayChanged(qint64 previous);
     void cameraChanged();
 
 private:
@@ -314,6 +327,8 @@ private:
 
     QVector<Rung> rungs;
     qint64 ribbonTime = -1;
+    qint64 replayClock = -1;
+    qint64 replayStart = 0;
     qint64 dayStart = 0;
     qint64 dayEnd = 0;
     QVector3D cordTop;

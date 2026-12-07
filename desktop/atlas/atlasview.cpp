@@ -309,7 +309,11 @@ void AtlasView::paint(QPainter *painter)
             const qreal span = 3 + std::min(25.0, std::log1p(rung.events) * 4);
             const bool highlighted = ribbonTime < 0 || (rung.time >= ribbonTime && rung.time < ribbonTime + 300);
             auto colour = recordColour(QStringLiteral("project"), QString::number(rung.project), dataPalette);
-            colour.setAlpha(highlighted ? 235 : 40);
+            if (replayClock >= 0)
+                // Replay: the current five minutes bright, what already happened lit, the rest faint.
+                colour.setAlpha(rung.time > replayClock ? 25 : (replayClock - rung.time < 300 ? 255 : 150));
+            else
+                colour.setAlpha(highlighted ? 235 : 40);
             painter->setPen(QPen(opacity(colour), 1.3));
             const QPointF endpoint = screen + QPointF(span, 0);
             painter->drawLine(screen - QPointF(span, 0), endpoint);
@@ -334,6 +338,7 @@ void AtlasView::paint(QPainter *painter)
         if (!pointsDrawn)
             continue;
         auto colour = opacity(point.colour);
+        colour.setAlphaF(colour.alphaF() * replayEmphasis(point.time));
         const bool match = filtering && matchingIds.contains(point.id);
         if (filtering && !match)
             colour.setAlphaF(colour.alphaF() * 0.12);
@@ -746,6 +751,46 @@ void AtlasView::setBrainFocused(bool enabled)
 }
 
 void AtlasView::setRibbonTime(qint64 time) { ribbonTime = time; moveCamera(180); }
+
+void AtlasView::setReplayTime(qint64 time)
+{
+    time = std::max<qint64>(-1, time);
+    if (time == replayClock)
+        return;
+    const auto previous = replayClock;
+    replayClock = time;
+    emit replayChanged(previous);
+    update();
+}
+
+void AtlasView::setReplayFrom(qint64 time)
+{
+    if (time == replayStart)
+        return;
+    replayStart = time;
+    emit replayChanged(replayClock);
+    update();
+}
+
+float AtlasView::replayEmphasis(qint64 time) const
+{
+    if (replayClock < 0)
+        return 1;
+    if (time < replayStart || time > replayClock)
+        return 0.06f;
+    // Fresh for fifteen minutes of replayed time, then settles at half.
+    const auto age = double(replayClock - time);
+    return float(0.5 + 0.5 * std::clamp(1.0 - age / 900.0, 0.0, 1.0));
+}
+
+int AtlasView::replayCount() const
+{
+    if (replayClock < 0)
+        return 0;
+    return int(std::count_if(points.cbegin(), points.cend(), [this](const RecordPoint &point) {
+        return point.time >= replayStart && point.time <= replayClock;
+    }));
+}
 void AtlasView::setDayStart(qint64 time) { dayStart = time; moveCamera(180); }
 void AtlasView::setDayEnd(qint64 time) { dayEnd = time; moveCamera(180); }
 
