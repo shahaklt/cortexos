@@ -639,6 +639,26 @@ impl App {
                 }
             }
             "login" => self.push(Item::Text("## logging in\ncortex-cli uses your subscriptions, never API keys.\n- Claude Code: run `claude` once and sign in (or `claude login`)\n- Codex: `codex login`\n- Gemini: `gemini` and sign in\n- Local: install Ollama and `ollama pull qwen2.5-coder:7b`\nThen `/models detect`.".into())),
+            "night" => match rest.first().copied() {
+                Some(state @ ("on" | "off")) => {
+                    self.cfg.night.enabled = state == "on";
+                    let _ = self.cfg.save();
+                    self.notice(if self.cfg.night.enabled { format!("night mode on: from {} until {} it continues unfinished projects on branches, and leaves your usage alone after {}. Keep the computer awake and plugged in.", self.cfg.night.start, self.cfg.night.wake, self.cfg.night.wake) } else { "night mode off".into() });
+                }
+                Some("ideas") => {
+                    let ideas = cortexos::night::mine(&self.record, &self.cfg, now());
+                    if ideas.is_empty() { self.notice("nothing unfinished found (needs cortexOS projects with a git folder)"); } else {
+                        self.table("tonight's candidates", ideas.into_iter().map(|i| (format!("{} {}", i.score, i.project), i.why.join("; "))).collect());
+                    }
+                }
+                Some("report") => match cortexos::night::latest_report() { Ok(text) => self.push(Item::Text(text)), Err(error) => self.error(error) },
+                Some("skip") if rest.len() > 1 => {
+                    self.cfg.night.skip.push(rest[1..].join(" "));
+                    let _ = self.cfg.save();
+                    self.notice(format!("night mode will leave alone anything matching {}", rest[1..].join(" ")));
+                }
+                _ => self.notice(format!("night mode is {}: {} to {}, up to {} tasks. /night on|off|ideas|report|skip <word>. `cortex-cli night run` starts one now.", if self.cfg.night.enabled { "on" } else { "off" }, self.cfg.night.start, self.cfg.night.wake, self.cfg.night.max_tasks)),
+            },
             "update" => {
                 let apply = arg != "check";
                 self.flash(if apply { "updating…" } else { "checking for updates…" });

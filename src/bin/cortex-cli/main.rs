@@ -29,7 +29,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -80,6 +80,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
             println!("{}", config.auto_update);
         }
+        Some("night") => night_command(&mut config, &plain, json)?,
         Some("local") => {
             const PICKS: [(&str, &str, &str); 4] = [
                 ("qwen2.5-coder:1.5b", "1 GB", "the router: labels every request in ~0.3 s"),
@@ -207,6 +208,54 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             if !result.ok { std::process::exit(2); }
         }
         Some(other) => return Err(format!("Unknown command {other}. Try `cortex-cli help`.").into()),
+    }
+    Ok(())
+}
+
+/// `cortex-cli night ...`: also used by the TUI's /night.
+pub fn night_command(config: &mut cortexos::cortex::models::Config, plain: &[&str], json: bool) -> Result<(), Box<dyn Error>> {
+    use cortexos::night;
+    match plain.first().copied() {
+        Some("on") | Some("off") => {
+            config.night.enabled = plain[0] == "on";
+            config.save()?;
+            println!("night mode: {}", if config.night.enabled { format!("on, {} to {}", config.night.start, config.night.wake) } else { "off".into() });
+            if config.night.enabled { println!("keep this computer awake and plugged in overnight; cortexOS starts the run by itself. `cortex-cli night ideas` shows what it would pick."); }
+        }
+        Some("skip") => {
+            let word = plain[1..].join(" ");
+            if word.is_empty() { return Err("night skip <project name or folder>".into()); }
+            config.night.skip.push(word.clone());
+            config.save()?;
+            println!("night mode will leave alone anything matching \"{word}\"");
+        }
+        Some("wake") => {
+            let time = plain.get(1).ok_or("night wake HH:MM")?;
+            if night::minutes(time).is_none() { return Err("time is HH:MM, like 07:00".into()); }
+            config.night.wake = (*time).to_owned();
+            config.save()?;
+            println!("usage is left alone from {} on", config.night.wake);
+        }
+        Some("ideas") => {
+            let record = open_record()?;
+            let ideas = night::mine(&record, config, now());
+            if json { println!("{}", serde_json::to_string_pretty(&ideas)?); } else if ideas.is_empty() { println!("nothing unfinished found (needs cortexOS projects with a git folder)"); } else {
+                for i in ideas { println!("{:>3}  {}  {}\n       {}", i.score, i.project, i.path, i.why.join("; ")); }
+            }
+        }
+        Some("report") => println!("{}", night::latest_report()?),
+        Some("run") => {
+            let record = std::sync::Arc::new(open_record()?);
+            let dry = std::env::args().any(|a| a == "--dry-run");
+            let report = night::run(&record, config, &night::Options { dry_run: dry, wake_at: None }, &|m| eprintln!("night: {m}"))?;
+            println!("{report}");
+        }
+        _ => {
+            let n = &config.night;
+            println!("night mode: {}  ({} to {}, up to {} tasks, {} h usage windows)", if n.enabled { "on" } else { "off" }, n.start, n.wake, n.max_tasks, n.window_hours);
+            println!("never touches: {}", if n.skip.is_empty() { "(nothing skipped)".into() } else { n.skip.join(", ") });
+            println!("commands: on, off, ideas, run [--dry-run], report, skip <word>, wake HH:MM");
+        }
     }
     Ok(())
 }

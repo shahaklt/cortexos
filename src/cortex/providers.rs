@@ -196,6 +196,9 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }
+            if config.guard {
+                command.args(["--disallowedTools", "Bash(git push:*)", "Bash(gh:*)", "Bash(npm publish:*)"]);
+            }
             let output = run_process(command, Some(prompt), timeout, &config.cancel, &mut |line| {
                 for item in claude_activity(line) {
                     on_activity(item);

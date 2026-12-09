@@ -93,6 +93,12 @@ pub struct Config {
     /// `install` updates in the background, `notify` only says a release exists, `off` never checks.
     #[serde(default = "default_auto_update")]
     pub auto_update: String,
+    /// Night mode: spend leftover usage on unfinished projects while you sleep (off until enabled).
+    #[serde(default)]
+    pub night: crate::night::NightConfig,
+    /// Set for unattended runs: agents get `git push` and `gh` blocked at the tool level.
+    #[serde(skip)]
+    pub guard: bool,
     /// A small local Ollama model labels each request before it is routed. Off or missing: the rules route alone.
     #[serde(default = "yes")]
     pub router: bool,
@@ -126,6 +132,8 @@ impl Default for Config {
             timeout_secs: 900,
             bias: 0,
             router: true,
+            night: Default::default(),
+            guard: false,
             router_model: default_router_model(),
             allow_api_keys: false,
             auto_update: default_auto_update(),
