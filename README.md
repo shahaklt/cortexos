@@ -87,3 +87,13 @@ and their rules.
 
 [DECISIONS.md](DECISIONS.md) records how and why things work as they do: privacy rules, tiers,
 retention, the linking protocol and the low-load measures.
+
+## Install / update
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shahaklt/cortexos/main/install.sh | sh   # macOS, Linux
+irm https://raw.githubusercontent.com/shahaklt/cortexos/main/install.ps1 | iex        # Windows
+cortex-cli update          # manual; also runs itself once a day (cortex-cli auto-update off to stop)
+```
+
+Releases are built by pushing a `v*` tag (`.github/workflows/release.yml`). Private repo: `gh auth login` first.

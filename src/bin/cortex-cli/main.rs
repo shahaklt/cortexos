@@ -26,6 +26,9 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli usage [days] [--json]
                                   what every agent used, and what routing saved (default 7 days)
   cortex-cli bias <number>        make prompts score harder (+) or easier (-)
+  cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
+  cortex-cli auto-update install|notify|off
+                                  what the daily check does (default install)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -64,6 +67,19 @@ fn real_main() -> Result<(), Box<dyn Error>> {
     match arguments.first().map(String::as_str) {
         None | Some("tui") => return tui::run(config),
         Some("help" | "--help" | "-h") => println!("{USAGE}"),
+        Some("update" | "upgrade") => {
+            let outcome = cortexos::update::update(plain.first().copied() != Some("check"))?;
+            println!("{}", outcome.describe());
+        }
+        Some("auto-update") => {
+            if let Some(mode) = plain.first() {
+                if !matches!(*mode, "install" | "notify" | "off") { return Err("auto-update is install, notify or off".into()); }
+                config.auto_update = (*mode).to_owned();
+                config.save()?;
+            }
+            println!("{}", config.auto_update);
+        }
+        Some("version" | "--version" | "-V") => println!("cortex-cli {}", env!("CARGO_PKG_VERSION")),
         Some("config") => println!("{}", Config::path()?.display()),
         Some("route") => {
             let prompt = plain.join(" ");
@@ -147,6 +163,8 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                         Event::Planned { subtasks } => for (id, task, level) in subtasks { eprintln!("  ▸ {id} (L{level}) {task}") },
                         Event::AgentStarted { agent, model, level, .. } => eprintln!("  … {agent} on {model} (L{level})"),
                         Event::AgentDone { agent, ok, tokens_in, tokens_out, cached, .. } => eprintln!("  {} {agent}: {tokens_in} in / {tokens_out} out{}", if ok { "✓" } else { "✗" }, if cached { " (cached)" } else { "" }),
+                        Event::Activity { agent, kind, detail } if kind != "usage" => eprintln!("    ⎿ {agent}: {kind} {detail}"),
+                        Event::Activity { .. } => {}
                         Event::Note(note) => eprintln!("  ! {note}"),
                         Event::Finished { cost, baseline, tokens, .. } => eprintln!("◆ {tokens} tokens · API-equivalent ${cost:.3} · saved ${:.3}", (baseline - cost).max(0.0)),
                     }

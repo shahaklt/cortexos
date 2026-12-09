@@ -49,6 +49,7 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| link_serve_loop(record));
         scope.spawn(|| backup_loop(record));
         scope.spawn(|| skills_loop(record));
+        scope.spawn(update_loop);
         #[cfg(windows)]
         scope.spawn(|| crate::screen_grab::hotkey_loop(record));
     });
@@ -333,6 +334,18 @@ fn skills_loop(record: &Record) {
             }
         }
         std::thread::sleep(Duration::from_secs(120));
+    }
+}
+
+/// Once a day: installs a newer release over the cortexos and cortex-cli binaries beside this one
+/// (or only says one exists, per the cortex-cli `auto_update` setting). Quiet when offline.
+fn update_loop() {
+    loop {
+        let mode = crate::cortex::models::Config::load().map(|c| c.auto_update).unwrap_or_else(|_| "install".into());
+        if let Some(Ok(outcome)) = crate::update::auto(&mode) {
+            eprintln!("Update: {}", outcome.describe());
+        }
+        std::thread::sleep(Duration::from_secs(6 * 3600));
     }
 }
 

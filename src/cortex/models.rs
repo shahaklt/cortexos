@@ -7,6 +7,8 @@
 use super::difficulty::Level;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelSpec {
@@ -39,6 +41,10 @@ pub struct ModelSpec {
     pub edits: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
+}
+
+fn default_auto_update() -> String {
+    "install".into()
 }
 
 fn yes() -> bool {
@@ -80,9 +86,21 @@ pub struct Config {
     /// Turn on only to allow the `openai` provider and keep API keys in agents' environments.
     #[serde(default)]
     pub allow_api_keys: bool,
+    /// `install` updates in the background, `notify` only says a release exists, `off` never checks.
+    #[serde(default = "default_auto_update")]
+    pub auto_update: String,
     /// Added to every difficulty score; `/route harder|easier` moves it.
     #[serde(default)]
     pub bias: i32,
+    /// Set to stop a run: running agents are killed and nothing new starts. Shared by clones.
+    #[serde(skip)]
+    pub cancel: Arc<AtomicBool>,
+    /// Extra context for one run (attached files and skills, the previous exchange), after the shared memory.
+    #[serde(skip)]
+    pub extra_context: String,
+    /// A model the user pinned for this session: it takes every task and planning call.
+    #[serde(skip)]
+    pub pinned: Option<String>,
 }
 
 impl Default for Config {
@@ -99,6 +117,10 @@ impl Default for Config {
             timeout_secs: 900,
             bias: 0,
             allow_api_keys: false,
+            auto_update: default_auto_update(),
+            cancel: Arc::default(),
+            extra_context: String::new(),
+            pinned: None,
         }
     }
 }
@@ -168,6 +190,9 @@ impl Config {
     /// The model to use for a level. One model per agent for its whole life: switching mid-session
     /// would throw away the provider's prompt cache, so escalation starts a fresh call instead.
     pub fn pick(&self, level: Level, avoid: &[String]) -> Option<&ModelSpec> {
+        if let Some(pinned) = self.models.iter().find(|m| m.enabled && self.pinned.as_deref() == Some(m.id.as_str()) && !avoid.contains(&m.id)) {
+            return Some(pinned);
+        }
         let effective = match self.mode.as_str() {
             "eco" => level.down(),
             "max" => level.up(),
@@ -196,6 +221,9 @@ impl Config {
 
     /// Who plans and combines: an orchestrator-capable model that covers the whole task's level.
     pub fn pick_orchestrator(&self, level: Level) -> Option<&ModelSpec> {
+        if let Some(pinned) = self.models.iter().find(|m| m.enabled && self.pinned.as_deref() == Some(m.id.as_str())) {
+            return Some(pinned);
+        }
         let capable = |m: &&ModelSpec| m.enabled && m.orchestrator;
         let by_cost = |a: &&ModelSpec, b: &&ModelSpec| a.blended().total_cmp(&b.blended());
         self.models
@@ -255,6 +283,15 @@ mod tests {
         assert_eq!(c.pick(Level::Frontier, &[]).unwrap().id, "sonnet");
         assert_eq!(c.pick_orchestrator(Level::Frontier).unwrap().id, "sonnet");
         assert_eq!(c.baseline().unwrap().id, "sonnet");
+    }
+
+    #[test]
+    fn a_pinned_model_takes_everything_until_it_fails() {
+        let mut c = registry("balanced");
+        c.pinned = Some("opus".into());
+        assert_eq!(id(&c, Level::Light), "opus");
+        assert_eq!(c.pick_orchestrator(Level::Light).unwrap().id, "opus");
+        assert_ne!(c.pick(Level::Light, &["opus".into()]).unwrap().id, "opus");
     }
 
     #[test]

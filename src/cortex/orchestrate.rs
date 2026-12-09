@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 
 #[derive(Clone, Debug)]
@@ -30,6 +31,8 @@ pub enum Event {
     AgentStarted { agent: String, role: String, model: String, level: u8, task: String },
     AgentDone { agent: String, ok: bool, text: String, tokens_in: u64, tokens_out: u64, cost: f64, millis: u64, cached: bool },
     Finished { run: i64, ok: bool, text: String, cost: f64, baseline: f64, tokens: u64 },
+    /// What an agent is doing or fetching: see `providers::Activity`. `memory` is the shared-memory fetch.
+    Activity { agent: String, kind: String, detail: String },
     Note(String),
 }
 
@@ -128,6 +131,9 @@ pub fn shared_context(record: &Record, config: &Config, task: &str, cwd: &Path) 
 }
 
 fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level, system: &str, prompt: &str, label: &str) -> Result<Completion, String> {
+    if ctx.config.cancel.load(Ordering::Relaxed) {
+        return Err("cancelled".into());
+    }
     let _ = ctx.tx.send(Event::AgentStarted { agent: agent.into(), role: role.into(), model: spec.id.clone(), level: level.number(), task: clip(label, 120) });
     let baseline = ctx.config.baseline();
     let price = |tokens_in: u64, tokens_out: u64| baseline.map_or(0.0, |m| m.cost(tokens_in, tokens_out));
@@ -143,10 +149,13 @@ fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level
             now(),
         );
         ctx.ledger.lock().unwrap().baseline += price(tokens_in, tokens_out);
+        let _ = ctx.tx.send(Event::Activity { agent: agent.into(), kind: "cache".into(), detail: "answered from the cache, no tokens used".into() });
         let _ = ctx.tx.send(Event::AgentDone { agent: agent.into(), ok: true, text: text.clone(), tokens_in: 0, tokens_out: 0, cost: 0.0, millis: 0, cached: true });
         return Ok(Completion { text, tokens_in: 0, tokens_out: 0, exact: true, cost_usd: Some(0.0), millis: 0 });
     }
-    let outcome = providers::complete(spec, ctx.config, system, prompt, ctx.cwd);
+    let outcome = providers::complete_with(spec, ctx.config, system, prompt, ctx.cwd, &mut |a| {
+        let _ = ctx.tx.send(Event::Activity { agent: agent.into(), kind: a.kind, detail: a.detail });
+    });
     match outcome {
         Ok(done) => {
             let cost = done.cost_usd.unwrap_or_else(|| spec.cost(done.tokens_in, done.tokens_out));
@@ -204,6 +213,10 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
         prompt.push_str(ctx.prefix);
         prompt.push_str("\n\n");
     }
+    let have: Vec<&str> = sub.deps.iter().filter(|d| matches!(finished.get(*d), Some(Ok(_)))).map(String::as_str).collect();
+    if !have.is_empty() {
+        let _ = ctx.tx.send(Event::Activity { agent: sub.id.clone(), kind: "memory".into(), detail: format!("results of {}", have.join(", ")) });
+    }
     for dep in &sub.deps {
         if let Some(Ok(result)) = finished.get(dep) {
             prompt.push_str(&format!("# Result of {dep}\n{}\n\n", clip(result, 800)));
@@ -219,6 +232,9 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
             failure => {
                 // One retry on a stronger model, as a fresh call: a switch mid-session would lose the cache.
                 let reason = failure.err().unwrap_or_else(|| "empty answer".into());
+                if ctx.config.cancel.load(Ordering::Relaxed) {
+                    return Err("cancelled".into());
+                }
                 avoid.push(spec.id.clone());
                 let next = level.up();
                 if avoid.len() > 1 || ctx.config.pick(next, &avoid).is_none() {
@@ -249,7 +265,15 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
     let project = cwd.to_str().map(str::to_owned);
     let run = record.cortex_start_run(task, project.as_deref(), &config.mode, level.number(), now()).map_err(|e| e.to_string())?;
     let _ = tx.send(Event::RunStarted { run, level, score, reasons, mode: config.mode.clone() });
-    let prefix = shared_context(record, config, task, cwd);
+    let mut prefix = shared_context(record, config, task, cwd);
+    if !config.extra_context.trim().is_empty() {
+        prefix = format!("{prefix}\n\n{}", config.extra_context.trim()).trim().to_owned();
+    }
+    let _ = tx.send(Event::Activity {
+        agent: "memory".into(),
+        kind: "memory".into(),
+        detail: if prefix.is_empty() { "nothing relevant in cortexOS yet".into() } else { format!("shared memory from cortexOS, about {} tokens, given to every agent", providers::estimate_tokens(&prefix)) },
+    });
     let ledger = Mutex::new(Ledger::default());
     let ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix };
 
@@ -287,6 +311,13 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
     let mut order: Vec<String> = Vec::new();
     let mut pending = subs.clone();
     while !pending.is_empty() {
+        if config.cancel.load(Ordering::Relaxed) {
+            for sub in pending.drain(..) {
+                order.push(sub.id.clone());
+                finished.insert(sub.id, Err("cancelled".into()));
+            }
+            break;
+        }
         let mut claimed: HashSet<String> = HashSet::new();
         let (mut wave, mut rest): (Vec<Sub>, Vec<Sub>) = (Vec::new(), Vec::new());
         for sub in pending {

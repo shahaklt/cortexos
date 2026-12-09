@@ -380,6 +380,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+ "unicode-width",
  "ureq",
  "url",
  "wayland-client",
