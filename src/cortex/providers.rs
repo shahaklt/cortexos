@@ -142,7 +142,7 @@ fn run_process(mut command: Command, stdin: Option<&str>, timeout: Duration, can
     }
 }
 
-fn http_json(url: &str, key: Option<&str>, body: &Value, timeout: Duration) -> Result<Value, String> {
+pub(crate) fn http_json(url: &str, key: Option<&str>, body: &Value, timeout: Duration) -> Result<Value, String> {
     let mut request = ureq::post(url).timeout(timeout).set("Content-Type", "application/json");
     if let Some(key) = key {
         request = request.set("Authorization", &format!("Bearer {key}"));

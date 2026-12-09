@@ -7,10 +7,12 @@
 //! - `providers`: one `complete` call over Claude Code, Codex, Gemini, Ollama, any
 //!   OpenAI-compatible API, or a custom command.
 //! - `usage`: what every spawned agent used, kept in the record for the app and the CLI to show.
+//! - `router`: a small local model labels each request (difficulty, edits files or not).
 //! - `orchestrate`: plan, route, run in parallel, escalate on failure, combine, remember.
 
 pub mod difficulty;
 pub mod models;
 pub mod orchestrate;
 pub mod providers;
+pub mod router;
 pub mod usage;

@@ -47,6 +47,10 @@ fn default_auto_update() -> String {
     "install".into()
 }
 
+fn default_router_model() -> String {
+    "qwen2.5-coder:1.5b".into()
+}
+
 fn yes() -> bool {
     true
 }
@@ -89,6 +93,11 @@ pub struct Config {
     /// `install` updates in the background, `notify` only says a release exists, `off` never checks.
     #[serde(default = "default_auto_update")]
     pub auto_update: String,
+    /// A small local Ollama model labels each request before it is routed. Off or missing: the rules route alone.
+    #[serde(default = "yes")]
+    pub router: bool,
+    #[serde(default = "default_router_model")]
+    pub router_model: String,
     /// Added to every difficulty score; `/route harder|easier` moves it.
     #[serde(default)]
     pub bias: i32,
@@ -110,12 +119,14 @@ impl Default for Config {
             mode: "balanced".into(),
             budget_usd_day: None,
             brief_tokens: 1200,
-            max_subtasks: 5,
-            parallel: 3,
+            max_subtasks: 8,
+            parallel: 8,
             permission: "acceptEdits".into(),
             max_output_tokens: 4000,
             timeout_secs: 900,
             bias: 0,
+            router: true,
+            router_model: default_router_model(),
             allow_api_keys: false,
             auto_update: default_auto_update(),
             cancel: Arc::default(),
@@ -151,8 +162,11 @@ impl Config {
         if on_path("gemini") {
             config.models.push(spec("gemini", "gemini", "", (1, 3), (0.3, 2.5), true, true));
         }
-        if on_path("ollama") {
-            config.models.push(spec("ollama-local", "ollama", "qwen2.5-coder:7b", (1, 1), (0.0, 0.0), false, false));
+        // Local models are free and private, but cannot edit files themselves: they take
+        // questions, summaries, reviews and other read-only work that is small enough for them.
+        for name in super::router::installed_models().into_iter().filter(|n| !n.contains("embed")) {
+            let top = if ["32b", "70b", "72b"].iter().any(|s| name.contains(s)) { 3 } else if ["7b", "8b", "9b", "14b"].iter().any(|s| name.contains(s)) { 2 } else { 1 };
+            config.models.push(spec(&format!("local-{}", name.replace([':', '/'], "-")), "ollama", &name, (1, top), (0.0, 0.0), false, false));
         }
         config
     }
@@ -190,6 +204,16 @@ impl Config {
     /// The model to use for a level. One model per agent for its whole life: switching mid-session
     /// would throw away the provider's prompt cache, so escalation starts a fresh call instead.
     pub fn pick(&self, level: Level, avoid: &[String]) -> Option<&ModelSpec> {
+        self.pick_for(level, avoid, true)
+    }
+
+    /// Like `pick`; `edits` says the task must change files, which only some models can do.
+    pub fn pick_for(&self, level: Level, avoid: &[String], edits: bool) -> Option<&ModelSpec> {
+        let found = self.pick_inner(level, avoid, edits);
+        if found.is_none() && edits { self.pick_inner(level, avoid, false) } else { found }
+    }
+
+    fn pick_inner(&self, level: Level, avoid: &[String], edits: bool) -> Option<&ModelSpec> {
         if let Some(pinned) = self.models.iter().find(|m| m.enabled && self.pinned.as_deref() == Some(m.id.as_str()) && !avoid.contains(&m.id)) {
             return Some(pinned);
         }
@@ -198,7 +222,7 @@ impl Config {
             "max" => level.up(),
             _ => level,
         };
-        let usable = |model: &&ModelSpec| model.enabled && !avoid.contains(&model.id);
+        let usable = |model: &&ModelSpec| model.enabled && !avoid.contains(&model.id) && (!edits || model.edits);
         let covering: Vec<&ModelSpec> = self.models.iter().filter(usable).filter(|m| m.covers(effective)).collect();
         let choice = match self.mode.as_str() {
             "balanced" => covering.iter().copied().min_by(|a, b| {
@@ -263,7 +287,8 @@ mod tests {
     #[test]
     fn balanced_right_sizes_each_level() {
         let c = registry("balanced");
-        assert_eq!(id(&c, Level::Light), "local");
+        assert_eq!(id(&c, Level::Light), "haiku", "a task that edits files needs a model that can");
+        assert_eq!(c.pick_for(Level::Light, &[], false).unwrap().id, "local", "read-only light work goes to the free local model");
         assert_eq!(id(&c, Level::Standard), "haiku");
         assert_eq!(id(&c, Level::Heavy), "sonnet");
         assert_eq!(id(&c, Level::Frontier), "opus");

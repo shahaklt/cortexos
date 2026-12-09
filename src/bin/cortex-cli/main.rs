@@ -29,6 +29,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
+  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -79,17 +80,41 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
             println!("{}", config.auto_update);
         }
+        Some("local") => {
+            const PICKS: [(&str, &str, &str); 4] = [
+                ("qwen2.5-coder:1.5b", "1 GB", "the router: labels every request in ~0.3 s"),
+                ("qwen2.5-coder:7b", "4.7 GB", "worker for read-only work: questions, summaries, reviews, commit messages"),
+                ("qwen2.5-coder:14b", "9 GB", "stronger local worker (wants 24 GB+ RAM)"),
+                ("llama3.2:3b", "2 GB", "lighter all-round worker for small machines"),
+            ];
+            let have = cortexos::cortex::router::installed_models();
+            if plain.first() == Some(&"pull") {
+                let name = plain.get(1).ok_or("local pull <model>")?;
+                let status = std::process::Command::new("ollama").args(["pull", name]).status().map_err(|_| "ollama is not installed: get it from https://ollama.com/download")?;
+                if status.success() { println!("pulled {name}. Run `cortex-cli models detect` to add it."); }
+            } else {
+                println!("ollama: {}", if have.is_empty() { "not running, or no models (install from https://ollama.com/download)" } else { "running" });
+                for (name, size, why) in PICKS {
+                    println!("{} {name:<20} {size:>7}  {why}", if have.iter().any(|h| h == name) { "●" } else { "○" });
+                }
+                println!("router model: {}  (on: {})", config.router_model, config.router);
+                println!("get one:  cortex-cli local pull <model>   then   cortex-cli models detect");
+            }
+        }
         Some("version" | "--version" | "-V") => println!("cortex-cli {}", env!("CARGO_PKG_VERSION")),
         Some("config") => println!("{}", Config::path()?.display()),
         Some("route") => {
             let prompt = plain.join(" ");
-            let a = assess(&prompt, &Signals::default(), config.bias);
-            let worker = config.pick(a.level, &[]).map(|m| m.id.clone());
+            let mut a = assess(&prompt, &Signals::default(), config.bias);
+            let routed = cortexos::cortex::router::route(&config, &prompt, &a);
+            if !routed.note.is_empty() { a.reasons.insert(0, format!("{}: {}", routed.by, routed.note)); }
+            a.level = routed.level;
+            let worker = config.pick_for(a.level, &[], routed.edits).map(|m| m.id.clone());
             let planner = (a.level >= cortexos::cortex::difficulty::Level::Heavy).then(|| config.pick_orchestrator(a.level).map(|m| m.id.clone())).flatten();
             if json {
                 println!("{}", serde_json::json!({"score": a.score, "level": a.level, "reasons": a.reasons, "worker": worker, "planner": planner, "mode": config.mode}));
             } else {
-                println!("difficulty {} / 100 → {} ({})", a.score, a.level.name(), config.mode);
+                println!("difficulty {} / 100 → {} ({}) · {}", a.score, a.level.name(), config.mode, if routed.edits { "edits files" } else { "read-only" });
                 for reason in &a.reasons { println!("  {reason}"); }
                 println!("planner: {}", planner.as_deref().unwrap_or("none (this task goes straight to one agent)"));
                 println!("worker:  {}", worker.as_deref().unwrap_or("no enabled model"));

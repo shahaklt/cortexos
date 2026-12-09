@@ -699,8 +699,11 @@ impl App {
 
     fn cmd_route(&mut self, prompt: &str) {
         if prompt.is_empty() { return self.error("/route <prompt>"); }
-        let a = assess(prompt, &Signals::default(), self.cfg.bias);
-        let worker = self.cfg.pick(a.level, &[]).map_or("none".into(), |m| m.id.clone());
+        let mut a = assess(prompt, &Signals::default(), self.cfg.bias);
+        let routed = cortexos::cortex::router::route(&self.cfg, prompt, &a);
+        if !routed.note.is_empty() { a.reasons.insert(0, format!("{}: {}", routed.by, routed.note)); }
+        a.level = routed.level;
+        let worker = self.cfg.pick_for(a.level, &[], routed.edits).map_or("none".into(), |m| m.id.clone());
         let planner = (a.level >= Level::Heavy).then(|| self.cfg.pick_orchestrator(a.level).map(|m| m.id.clone())).flatten();
         let mut rows = vec![("difficulty".to_owned(), format!("{} / 100 → {}", a.score, a.level.name())), ("planner".to_owned(), planner.unwrap_or_else(|| "none: goes straight to one agent".into())), ("worker".to_owned(), worker), ("mode".to_owned(), self.cfg.mode.clone())];
         rows.extend(a.reasons.into_iter().map(|r| ("why".to_owned(), r)));
@@ -1082,6 +1085,10 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
                 let _ = tx.send(Bg::Update(result.map(|o| o.describe())));
             }
         });
+    }
+    {
+        let config = app.cfg.clone();
+        std::thread::spawn(move || cortexos::cortex::router::warm(&config));
     }
     let mut terminal = ratatui::init();
     let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
