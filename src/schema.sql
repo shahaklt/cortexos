@@ -508,3 +508,28 @@ CREATE TABLE IF NOT EXISTS cortex_run_branch (
     run_id INTEGER PRIMARY KEY REFERENCES cortex_runs(id),
     branch TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cortex_locks (
+    project TEXT NOT NULL,
+    path TEXT NOT NULL,
+    holder TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (project, path)
+);
+CREATE TABLE IF NOT EXISTS cortex_cache_use (
+    run_id INTEGER NOT NULL,
+    agent TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    cache_read INTEGER NOT NULL,
+    cache_created INTEGER NOT NULL,
+    PRIMARY KEY (run_id, agent)
+);
+CREATE TABLE IF NOT EXISTS cortex_prefix (
+    run_id INTEGER PRIMARY KEY,
+    project TEXT,
+    rules TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    handoff TEXT NOT NULL,
+    extra TEXT NOT NULL,
+    tokens INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);

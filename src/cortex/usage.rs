@@ -187,3 +187,39 @@ mod tests {
         assert_eq!(record.cortex_cache_get(&[8; 32]).unwrap(), None);
     }
 }
+
+impl Record {
+    pub fn cortex_add_cache_use(&self, run: i64, agent: &str, input_tokens: u64, cache_read: u64, cache_created: u64) -> Result<()> {
+        self.writer.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO cortex_cache_use(run_id, agent, input_tokens, cache_read, cache_created) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![run, agent, input_tokens as i64, cache_read as i64, cache_created as i64],
+        )?;
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn cortex_prefix_add(&self, run: i64, project: Option<&str>, rules: &str, brief: &str, handoff: &str, extra: &str, tokens: u64, now: i64) -> Result<()> {
+        self.writer.lock().unwrap().execute(
+            "INSERT OR REPLACE INTO cortex_prefix(run_id, project, rules, brief, handoff, extra, tokens, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![run, project, rules, brief, handoff, extra, tokens as i64, now],
+        )?;
+        Ok(())
+    }
+
+    /// Per recent run: shared-prefix size, which parts changed since the run before it in the same
+    /// project, and (when the provider reports it) the share of prompt tokens served from its cache.
+    pub fn cortex_cache_report(&self, limit: u32) -> Result<Vec<Value>> {
+        self.read(|db| {
+            let mut statement = db.prepare("SELECT run_id, COALESCE(project, ''), rules, brief, handoff, extra, tokens FROM cortex_prefix ORDER BY run_id DESC LIMIT ?1")?;
+            let rows: Vec<(i64, String, String, String, String, String, i64)> = statement.query_map([limit + 20], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?.collect::<Result<_>>()?;
+            let mut out = Vec::new();
+            for (i, row) in rows.iter().enumerate().take(limit as usize) {
+                let before = rows.iter().skip(i + 1).find(|p| p.1 == row.1);
+                let changed: Vec<&str> = before.map_or(vec![], |p| [("rules", p.2 != row.2), ("brief", p.3 != row.3), ("handoff", p.4 != row.4), ("extra", p.5 != row.5)].into_iter().filter(|(_, c)| *c).map(|(n, _)| n).collect());
+                let (input, read): (i64, i64) = db.query_row("SELECT COALESCE(SUM(input_tokens), 0), COALESCE(SUM(cache_read), 0) FROM cortex_cache_use WHERE run_id = ?1", [row.0], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                out.push(json!({"run": row.0, "prefix_tokens": row.6, "changed": changed, "first_in_project": before.is_none(), "prompt_tokens": input, "cache_read": read, "hit_percent": if input > 0 { Some(read * 100 / input) } else { None }}));
+            }
+            Ok(out)
+        })
+    }
+}

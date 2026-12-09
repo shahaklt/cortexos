@@ -16,6 +16,7 @@ pub struct Rules {
     pub model: Option<String>,
     pub test_command: Option<String>,
     pub test_gate: Option<bool>,
+    pub isolate: Option<bool>,
     pub never_edit: Vec<String>,
     pub notes: String,
 }
@@ -46,6 +47,9 @@ pub fn apply(rules: &Rules, config: &mut Config) {
     }
     if let Some(g) = rules.test_gate {
         config.test_gate = g;
+    }
+    if let Some(i) = rules.isolate {
+        config.isolate = i;
     }
     config.test_command = rules.test_command.clone();
 }

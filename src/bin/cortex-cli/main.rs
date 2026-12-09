@@ -163,6 +163,66 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             let f = cortexos::cortex::forecast::forecast(&open_record()?, &config, now());
             println!("{}", cortexos::cortex::forecast::describe(&f, now(), cortexos::habits::local_utc_offset_minutes()));
         }
+        Some("cache") => {
+            let rows = open_record()?.cortex_cache_report(10)?;
+            if json { println!("{}", serde_json::to_string_pretty(&rows)?); } else if rows.is_empty() { println!("no runs recorded yet"); } else {
+                println!("{:>6} {:>8}  {:<24} {}", "run", "prefix", "changed since last run", "cache hit");
+                for r in rows {
+                    let changed = r["changed"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+                    let changed = if r["first_in_project"] == true { "(first run here)".to_owned() } else if changed.is_empty() { "nothing: prefix identical".to_owned() } else { changed };
+                    let hit = r["hit_percent"].as_i64().map_or("n/a (provider does not report)".to_owned(), |h| format!("{h}%"));
+                    println!("{:>6} {:>7}t  {:<24} {}", r["run"], r["prefix_tokens"], changed, hit);
+                }
+                println!("A changed brief or handoff means the provider's prompt cache starts cold for the next run; rules and extra context rarely change.");
+            }
+        }
+        Some("locks") => {
+            let rows = open_record()?.locks(None, now())?;
+            if rows.is_empty() { println!("no files are locked"); }
+            for (path, holder, age) in rows { println!("{path:<40} {holder}  ({age}s)"); }
+        }
+        Some("focus") => {
+            let task = plain.join(" ");
+            for f in cortexos::cortex::focus::files(&std::env::current_dir()?, &task, 10) { println!("{f}"); }
+        }
+        Some("decisions") => {
+            let cwd = std::env::current_dir()?;
+            let record = open_record()?;
+            let project = cwd.to_str().and_then(|p| record.resolve_project(p).ok().flatten());
+            let hits = cortexos::cortex::decisions::conflicts(&record, project, &plain.join(" "), now());
+            if hits.is_empty() { println!("no recorded decision conflicts with that"); }
+            for h in hits { println!("{h}"); }
+        }
+        Some("distill") => {
+            let made = cortexos::cortex::distill::run(&open_record()?, &config, now());
+            if made.is_empty() { println!("no kind of task has been solved three times yet"); }
+            for name in made { println!("wrote skill {name}"); }
+        }
+        Some("replay") => {
+            use cortexos::cortex::replay;
+            let Some(run) = plain.first().and_then(|r| r.parse::<i64>().ok()) else {
+                let runs = replay::runs();
+                if runs.is_empty() { println!("no run logs yet"); } else { println!("runs with a log: {}", runs.iter().take(15).map(i64::to_string).collect::<Vec<_>>().join(", ")); }
+                return Ok(());
+            };
+            let lines = replay::load(run)?;
+            let arg = |name: &str| std::env::args().skip_while(|a| a != name).nth(1);
+            if let Some(step) = arg("--step") {
+                println!("{}", replay::detail(&lines, step.parse()?).ok_or("no such step")?);
+            } else if let Some(wave) = arg("--from") {
+                let cp = replay::checkpoint_at(&lines, wave.parse()?).ok_or("no checkpoint with that number (0 is right after planning)")?;
+                let cp = replay::restart_point(cp, arg("--sub").as_deref(), &arg("--say").unwrap_or_default())?;
+                let (tx, rx) = channel();
+                let printer = std::thread::spawn(move || for event in rx { if let Event::Note(n) = event { eprintln!("  ! {n}"); } });
+                let result = orchestrate::resume_from(&open_record()?, &config, &std::env::current_dir()?, &tx, cp);
+                drop(tx);
+                let _ = printer.join();
+                println!("{}", result?.text);
+            } else {
+                println!("{}", replay::render(&lines));
+                println!("\n--step N shows one step in full; --from W [--sub ID] [--say \"new instruction\"] restarts after checkpoint W");
+            }
+        }
         Some("branches") => {
             let days: i64 = plain.first().map(|d| d.parse()).transpose()?.unwrap_or(30);
             let rows = open_record()?.cortex_by_branch(now() - days * 86_400)?;

@@ -51,6 +51,10 @@ fn default_router_model() -> String {
     "qwen2.5-coder:1.5b".into()
 }
 
+fn default_lock_wait() -> u64 {
+    120
+}
+
 fn yes() -> bool {
     true
 }
@@ -96,6 +100,21 @@ pub struct Config {
     /// Night mode: spend leftover usage on unfinished projects while you sleep (off until enabled).
     #[serde(default)]
     pub night: crate::night::NightConfig,
+    /// A free local model drafts read-only answers that a stronger model then only checks.
+    #[serde(default = "yes")]
+    pub speculate: bool,
+    /// High-stakes tasks (migrations, auth, money, deletion) get an independent second opinion.
+    #[serde(default = "yes")]
+    pub second_opinion: bool,
+    /// Rank the files a task probably concerns and tell the agent to start there.
+    #[serde(default = "yes")]
+    pub focus: bool,
+    /// Each editing agent works in its own git worktree; a conductor merges and tests the branches.
+    #[serde(default)]
+    pub isolate: bool,
+    /// How long a worker waits for files another agent holds before giving up.
+    #[serde(default = "default_lock_wait")]
+    pub lock_wait_secs: u64,
     /// Run the project's tests after editing agents finish, with one fix attempt on failure.
     #[serde(default = "yes")]
     pub test_gate: bool,
@@ -141,6 +160,11 @@ impl Default for Config {
             night: Default::default(),
             guard: false,
             test_gate: true,
+            speculate: true,
+            second_opinion: true,
+            focus: true,
+            isolate: false,
+            lock_wait_secs: default_lock_wait(),
             test_command: None,
             router_model: default_router_model(),
             allow_api_keys: false,
