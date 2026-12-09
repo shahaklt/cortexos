@@ -8,6 +8,7 @@
     <file>Omnibox.qml</file>
     <file>SpaceDialog.qml</file>
     <file>NumbersDialog.qml</file>
+    <file>CortexCliDialog.qml</file>
     <file>YouDialog.qml</file>
     <file>ResumeCard.qml</file>
     <file>NudgeCard.qml</file>

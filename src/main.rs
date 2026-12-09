@@ -567,6 +567,39 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", record.waves(today, days)?);
             return Ok(());
         }
+        if query == "--cortex-panel" {
+            // `--cortex-panel DAYS [--set-model ID on|off | --set-mode MODE | --set-budget N|off]`: the cortex-cli
+            // panel in the app. Applies the one change asked for, then prints usage and settings.
+            use cortexos::cortex::models::Config;
+            let days: i64 = arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected a number of days")?.parse()?;
+            let mut config = Config::load()?;
+            match arguments.next().and_then(|a| a.into_string().ok()).as_deref() {
+                Some("--set-model") => {
+                    let id = arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected a model id")?;
+                    let on = arguments.next().and_then(|a| a.into_string().ok()).as_deref() == Some("on");
+                    config.models.iter_mut().find(|m| m.id == id).ok_or("No such model")?.enabled = on;
+                    config.save()?;
+                }
+                Some("--set-mode") => {
+                    let mode = arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected a mode")?;
+                    if !matches!(mode.as_str(), "eco" | "balanced" | "max") { return Err("Mode is eco, balanced or max".into()); }
+                    config.mode = mode;
+                    config.save()?;
+                }
+                Some("--set-budget") => {
+                    let value = arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected a budget")?;
+                    config.budget_usd_day = if value == "off" { None } else { Some(value.parse()?) };
+                    config.save()?;
+                }
+                _ => {}
+            }
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            println!("{}", serde_json::json!({
+                "settings": {"mode": config.mode, "budget_usd_day": config.budget_usd_day, "bias": config.bias, "allow_api_keys": config.allow_api_keys, "models": config.models},
+                "usage": record.cortex_usage(now - days.clamp(1, 365) * 86_400, 12)?,
+            }));
+            return Ok(());
+        }
         if query == "--numbers" {
             // `--numbers` alone: all time. `--numbers FROM TO`: entries in [FROM, TO), unix seconds.
             let period = (arguments.next(), arguments.next());
@@ -1246,6 +1279,17 @@ Use the record (JSON output, default record):
   games [days]                       game sessions and time per game (default 7 days)
   game <app> game|not-game|clear     mark an app as a game or not (detection never overrides it)
   log <summary> [--project PATH]     record what an agent just did
+  event <kind> <summary> [--project PATH] [--files a,b] [--commands a,b] [--next TEXT] [--outcome O]
+                                     record a decision, failure, lesson, todo or handoff for the next session
+  handoff [project]                  the latest handoff an agent left for a project
+  events [kind] [--project P] [--client C] [--days N] [--limit N] [--full]
+                                     what agents recorded, newest first
+  skills [words]                     your skills, synced across devices through cortexOS
+  skill <name> [file]                one skill's SKILL.md (or a helper file)
+  skills-sync [--dry-run]            put new local skills into cortexOS and install the others here
+                                     (background recording does this every two minutes)
+  skills-remove <name>               delete a skill everywhere
+  health                             is the record working: sources, pauses, agent clients, warnings
   call <tool> [json]                 any MCP tool, e.g. call timeline '{\"start\":0,\"end\":9}'";
 
 fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
@@ -1260,7 +1304,7 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         let mut skip = false;
         for word in &rest {
             if skip { skip = false; continue; }
-            if matches!(*word, "--only" | "--limit" | "--project" | "--days" | "--budget") { skip = true; continue; }
+            if matches!(*word, "--only" | "--limit" | "--project" | "--days" | "--budget" | "--files" | "--commands" | "--next" | "--outcome" | "--client") { skip = true; continue; }
             if !word.starts_with("--") { plain.push(*word); }
         }
         plain
@@ -1507,6 +1551,51 @@ fn agent(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
             }
             ("log_work", arguments)
         }
+        "skills" | "skill" | "skills-sync" | "skills-remove" => {
+            let record = Record::open(&cortexos::record_location::default_record_path()?)?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            match command {
+                "skills" => ("skills", json!({"query": plain.join(" ")})),
+                "skill" => {
+                    let mut arguments = json!({"name": *plain.first().ok_or("Usage: cortexos agent skill <name> [file]")?});
+                    if let Some(file) = plain.get(1) { arguments["file"] = json!(file); }
+                    ("skill", arguments)
+                }
+                "skills-remove" => {
+                    let name = plain.first().ok_or("Usage: cortexos agent skills-remove <name>")?;
+                    return print(json!({"removed": record.skill_remove(name)?, "note": "Deleted from the record and every linked device. Copies already in agents' folders are left alone."}));
+                }
+                _ => {
+                    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(std::path::PathBuf::from).ok_or("No home folder")?;
+                    let dirs = cortexos::skills::default_dirs(&home);
+                    let report = record.skills_sync(&dirs, now, !rest.contains(&"--dry-run"));
+                    return print(json!({"folders": dirs.iter().map(|d| d.path.display().to_string()).collect::<Vec<_>>(), "report": report}));
+                }
+            }
+        }
+        "event" => {
+            let kind = *plain.first().ok_or("Usage: cortexos agent event <work|decision|failure|lesson|handoff|todo> <summary> [--project PATH] [--files a,b] [--commands a,b] [--next TEXT] [--outcome success|failure|partial]")?;
+            let mut arguments = json!({"kind": kind, "summary": plain[1..].join(" ")});
+            let list = |value: &str| value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect::<Vec<_>>();
+            if let Some(project) = flag("--project") { arguments["project_path"] = json!(project); }
+            if let Some(files) = flag("--files") { arguments["files"] = json!(list(files)); }
+            if let Some(commands) = flag("--commands") { arguments["commands"] = json!(list(commands)); }
+            if let Some(next) = flag("--next") { arguments["next_steps"] = json!(next); }
+            if let Some(outcome) = flag("--outcome") { arguments["outcome"] = json!(outcome); }
+            ("log_event", arguments)
+        }
+        "handoff" => ("handoff", json!({"project": plain.join(" ")})),
+        "events" => {
+            let mut arguments = json!({});
+            if let Some(kind) = plain.first() { arguments["kind"] = json!(kind); }
+            if let Some(project) = flag("--project") { arguments["project"] = json!(project); }
+            if let Some(client) = flag("--client") { arguments["client"] = json!(client); }
+            if let Some(days) = flag("--days") { arguments["days"] = json!(days.parse::<i64>()?); }
+            if let Some(limit) = flag("--limit") { arguments["limit"] = json!(limit.parse::<u64>()?); }
+            if rest.contains(&"--full") { arguments["full"] = json!(true); }
+            ("agent_events", arguments)
+        }
+        "health" | "doctor" => ("record_health", json!({})),
         "call" => {
             let tool = *plain.first().ok_or("Expected a tool name")?;
             let arguments = match plain.get(1) {

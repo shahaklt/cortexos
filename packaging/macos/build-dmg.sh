@@ -34,6 +34,8 @@ resources="$contents/Resources"
 mkdir -p "$macos" "$resources/browser-extension" "$resources/hooks" "$resources/doc" "$resources/launchagents"
 
 install -m 755 "$backend" "$macos/cortexos"
+# cortex-cli is built by the same cargo build, so it sits beside the backend binary.
+install -m 755 "$(dirname -- "$backend")/cortex-cli" "$macos/cortex-cli"
 install -m 755 "$desktop" "$macos/cortexos-desktop"
 install -m 755 "$repo/packaging/macos/cortexos-launcher" "$macos/cortexos-launcher"
 install -m 755 "$repo/packaging/macos/cortexos-maintenance" "$macos/cortexos-maintenance"

@@ -18,6 +18,7 @@ New-Item -ItemType Directory -Force -Path $stage,
     (Join-Path $stage "doc") | Out-Null
 
 Copy-Item -Force $BackendBinary (Join-Path $stage "cortexos.exe")
+Copy-Item -Force (Join-Path (Split-Path -Parent $BackendBinary) "cortex-cli.exe") (Join-Path $stage "cortex-cli.exe")
 Copy-Item -Force $DesktopBinary (Join-Path $stage "cortexos-desktop.exe")
 Copy-Item -Force (Join-Path $repo "packaging\windows\cortexos-maintenance.ps1") (Join-Path $stage "cortexos-maintenance.ps1")
 Copy-Item -Force (Join-Path $repo "packaging\windows\cortexos-maintenance-task.xml") (Join-Path $stage "cortexos-maintenance-task.xml")

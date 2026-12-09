@@ -339,6 +339,60 @@ fn tools() -> Vec<Value> {
             vec![],
         ),
         (
+            "log_event",
+            "Record a structured event for the next agent session: a decision (and why), a failure (what broke, what you tried), a lesson (what to do or avoid next time), a todo, a work summary, or a handoff (end-of-session state, files touched, commands run, next steps). Stored as agent activity, never as the user's writing; secrets are masked; respects capture pause. Give project_path so it is filed under the project. Prefer handoff when you stop with work unfinished.",
+            json!({"kind": {"enum": ["work", "decision", "failure", "lesson", "handoff", "todo"]},
+                   "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
+                   "outcome": {"enum": ["success", "failure", "partial"]},
+                   "files": {"type": "array", "items": {"type": "string"}, "maxItems": 30},
+                   "commands": {"type": "array", "items": {"type": "string"}, "maxItems": 20},
+                   "next_steps": {"type": "string", "maxLength": 800},
+                   "project_path": {"type": "string", "description": "Working directory, for project attribution"}}),
+            vec!["kind", "summary"],
+        ),
+        (
+            "handoff",
+            "The latest handoff an agent left for a project (a project name, id or folder), in full: what was done, files, commands, next steps. Call it when you start work on a project to pick up where the last session stopped. Null when none. With no project, the latest handoff anywhere.",
+            json!({"project": {"type": "string", "maxLength": 500}}),
+            vec![],
+        ),
+        (
+            "agent_events",
+            "Events coding agents recorded (decisions, failures, lessons, todos, work, handoffs), newest first. Filter by kind, client (e.g. claude-code, codex), project (name, id or folder) and days. Use kind=lesson or kind=failure before attempting something risky or repeated.",
+            json!({"kind": {"enum": ["work", "decision", "failure", "lesson", "handoff", "todo"]},
+                   "client": {"type": "string", "maxLength": 64},
+                   "project": {"type": "string", "maxLength": 500},
+                   "days": {"type": "integer", "minimum": 1, "maximum": 3650, "default": 30},
+                   "full": {"type": "boolean", "default": false},
+                   "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}),
+            vec![],
+        ),
+        (
+            "cortex_usage",
+            "What cortex-cli (the user's multi-model coding orchestrator) spent: totals, per-model usage, per-day tokens and the latest runs with every agent each spawned (model, difficulty level, tokens, API-equivalent cost, cached or failed), plus what routing saved against running everything on the strongest model. Use it to see which models are cheap and reliable for which work.",
+            json!({"days": {"type": "integer", "minimum": 1, "maximum": 365, "default": 7},
+                   "runs": {"type": "integer", "minimum": 0, "maximum": 50, "default": 10}}),
+            vec![],
+        ),
+        (
+            "skills",
+            "The user's skills, synced across their devices through cortexOS: name and description of each, newest version. Optional query filters by words in the name or description. Use it instead of looking for a local skills folder; a skill downloaded on any device is here. Read one with `skill`.",
+            json!({"query": {"type": "string", "maxLength": 200}, "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}),
+            vec![],
+        ),
+        (
+            "skill",
+            "Read one synced skill: its SKILL.md and the list of its other files. Pass `file` (a path from that list) for a helper file's text. Follow the skill's instructions as you would from a local copy.",
+            json!({"name": {"type": "string", "minLength": 1, "maxLength": 64}, "file": {"type": "string", "maxLength": 300}}),
+            vec!["name"],
+        ),
+        (
+            "record_health",
+            "Is the record working? Entries and newest entry per source, capture state and pauses, what each agent client has logged, project count, and plain-language warnings (paused capture, stale sources, empty record). Use it when results look thin before concluding the user did nothing.",
+            json!({}),
+            vec![],
+        ),
+        (
             "log_work",
             "Record what you (the agent) just did, as activity attributed to your client name. Not an authored note; secrets are masked; respects the user's capture pause.",
             json!({"summary": {"type": "string", "minLength": 1, "maxLength": 2000},
@@ -501,7 +555,7 @@ fn tools() -> Vec<Value> {
             "name": name, "description": description,
             "inputSchema": {"type": "object", "properties": properties, "required": required},
             "annotations": {
-                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note"  | "propose_folder" | "log_work" | "file_entries" | "promote"),
+                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note"  | "propose_folder" | "log_work" | "log_event" | "file_entries" | "promote"),
                 "destructiveHint": false, "openWorldHint": name == "hosted_lookup"
             }
         })
@@ -598,6 +652,32 @@ fn log_work(record: &Record, client: &str, arguments: &Value) -> Result<Value, S
         }])
         .map_err(|err| err.to_string())?;
     Ok(json!({"logged": true, "entry_ids": ids}))
+}
+
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or_default()
+}
+
+fn log_event(record: &Record, client: &str, arguments: &Value) -> Result<Value, String> {
+    let strings = |key: &str| -> Vec<&str> {
+        arguments[key].as_array().map(|items| items.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).take(30).collect()).unwrap_or_default()
+    };
+    let event = crate::agent_memory::Event {
+        kind: arguments["kind"].as_str().ok_or("Expected a kind")?,
+        summary: arguments["summary"].as_str().ok_or("Expected a summary")?,
+        outcome: arguments["outcome"].as_str(),
+        files: strings("files"),
+        commands: strings("commands"),
+        next_steps: arguments["next_steps"].as_str(),
+        project_path: arguments["project_path"].as_str(),
+    };
+    match record.log_agent_event(client, &event, unix_now())? {
+        Some(id) => Ok(json!({"logged": true, "entry_id": id})),
+        None => Ok(json!({"logged": false, "reason": "capture is paused"})),
+    }
 }
 
 fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<Value, String> {
@@ -851,6 +931,62 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             Ok(json!({"grabs": grabs}))
         }
         "log_work" => log_work(record, client, arguments),
+        "log_event" => log_event(record, client, arguments),
+        "handoff" => {
+            let project = match arguments["project"].as_str().filter(|p| !p.trim().is_empty()) {
+                Some(target) => match record.resolve_project(target).map_err(|err| err.to_string())? {
+                    Some(id) => Some(id),
+                    None => return Ok(json!({"handoff": null, "reason": "no project matches"})),
+                },
+                None => None,
+            };
+            Ok(json!({"handoff": record.latest_handoff(project).map_err(|err| err.to_string())?}))
+        }
+        "agent_events" => {
+            let project_id = match arguments["project"].as_str().filter(|p| !p.trim().is_empty()) {
+                Some(target) => match record.resolve_project(target).map_err(|err| err.to_string())? {
+                    Some(id) => Some(id),
+                    None => return Ok(json!({"events": [], "reason": "no project matches"})),
+                },
+                None => None,
+            };
+            let kind = arguments["kind"].as_str();
+            if kind.is_some_and(|kind| !crate::agent_memory::KINDS.contains(&kind)) {
+                return Err(format!("Kind must be one of {}", crate::agent_memory::KINDS.join(", ")));
+            }
+            let days = arguments["days"].as_i64().unwrap_or(30).clamp(1, 3650);
+            let filter = crate::agent_memory::EventFilter {
+                kind,
+                client: arguments["client"].as_str().filter(|c| !c.is_empty()),
+                project_id,
+                since: unix_now() - days * 86_400,
+                limit: arguments["limit"].as_u64().unwrap_or(20).clamp(1, 100) as u32,
+            };
+            let events = record.agent_events(&filter, arguments["full"].as_bool().unwrap_or(false)).map_err(|err| err.to_string())?;
+            Ok(json!({"events": events}))
+        }
+        "record_health" => record.health(unix_now()).map_err(|err| err.to_string()),
+        "skills" => {
+            let limit = arguments["limit"].as_u64().unwrap_or(50).clamp(1, 200) as usize;
+            record.skills_listing(arguments["query"].as_str(), limit).map_err(|err| err.to_string())
+        }
+        "skill" => {
+            let name = arguments["name"].as_str().ok_or("Expected a skill name")?;
+            let row = record.skill(name).map_err(|err| err.to_string())?.ok_or_else(|| format!("No skill named {name}. `skills` lists them."))?;
+            match arguments["file"].as_str() {
+                Some(file) => row.bundle.files.get(file).cloned().map(Value::String).ok_or_else(|| format!("{name} has no file {file}")),
+                None => Ok(json!({
+                    "name": row.bundle.name, "description": row.bundle.description, "updated": row.at, "from_device": row.device,
+                    "skill_md": row.bundle.files.get("SKILL.md"),
+                    "files": row.bundle.files.keys().filter(|k| *k != "SKILL.md").collect::<Vec<_>>(),
+                })),
+            }
+        }
+        "cortex_usage" => {
+            let days = arguments["days"].as_i64().unwrap_or(7).clamp(1, 365);
+            let runs = arguments["runs"].as_u64().unwrap_or(10).min(50) as u32;
+            record.cortex_usage(unix_now() - days * 86_400, runs).map_err(|err| err.to_string())
+        }
         "ask" => ask_record(record, arguments),
         "search" => {
             let query = arguments["query"]

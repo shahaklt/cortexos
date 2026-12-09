@@ -466,3 +466,41 @@ CREATE TABLE IF NOT EXISTS screen_grabs (
     text TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS screen_grabs_at ON screen_grabs(at);
+
+-- cortex-cli: one row per orchestrated run, one per model call (agent), and an exact-match cache.
+CREATE TABLE IF NOT EXISTS cortex_runs (
+    id INTEGER PRIMARY KEY,
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    task TEXT NOT NULL,
+    project TEXT,
+    mode TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'running'
+);
+CREATE TABLE IF NOT EXISTS cortex_calls (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL REFERENCES cortex_runs(id),
+    agent TEXT NOT NULL,
+    role TEXT NOT NULL,
+    model TEXT NOT NULL,
+    level INTEGER NOT NULL,
+    task TEXT NOT NULL,
+    tokens_in INTEGER NOT NULL,
+    tokens_out INTEGER NOT NULL,
+    exact INTEGER NOT NULL,
+    cost_usd REAL NOT NULL,
+    baseline_usd REAL NOT NULL,
+    millis INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    cached INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cortex_calls_run ON cortex_calls(run_id);
+CREATE INDEX IF NOT EXISTS cortex_calls_at ON cortex_calls(at);
+CREATE TABLE IF NOT EXISTS cortex_cache (
+    key BLOB PRIMARY KEY CHECK(length(key) = 32),
+    text TEXT NOT NULL,
+    tokens_out INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);

@@ -210,26 +210,7 @@ impl Record {
     }
 }
 
-pub(crate) fn looks_sensitive(text: &str) -> bool {
-    let lower = text.to_ascii_lowercase();
-    [
-        "password",
-        "api key",
-        "api_key",
-        "access token",
-        "secret key",
-        "private key",
-        "verification code",
-        "recovery code",
-        "bearer ",
-        "postgres://",
-        "postgresql://",
-        "mongodb://",
-        "otpauth://",
-    ]
-    .iter()
-    .any(|phrase| lower.contains(phrase))
-}
+pub(crate) use crate::secret_screen::looks_sensitive;
 
 #[cfg(target_os = "linux")]
 pub(crate) fn check_tools() -> SourceResult<()> {

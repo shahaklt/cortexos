@@ -10,6 +10,10 @@ if [ ! -e "$marker" ] && [ -z "${CORTEXOS_NO_AGENTS:-}" ]; then
   # Background recording at sign-in, once (CORTEXOS_NO_BACKGROUND=1 skips it; undo with
   # "cortexos background uninstall").
   [ -n "${CORTEXOS_NO_BACKGROUND:-}" ] || "$macos_dir/cortexos" background install >/dev/null 2>&1 || true
+  # cortex-cli on PATH for this user, without admin (CORTEXOS_NO_CLI=1 skips it; delete the link to undo).
+  if [ -z "${CORTEXOS_NO_CLI:-}" ] && [ ! -e "$HOME/.local/bin/cortex-cli" ]; then
+    mkdir -p "$HOME/.local/bin" && ln -s "$macos_dir/cortex-cli" "$HOME/.local/bin/cortex-cli" 2>/dev/null || true
+  fi
   : > "$marker"
 fi
 exec "$macos_dir/cortexos-desktop" "$macos_dir/cortexos" "$@"

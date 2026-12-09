@@ -38,6 +38,11 @@ cortexos agent games 7
 cortexos agent context "$PWD"   # everything recent about this project
 cortexos agent habits
 cortexos agent log "what you did" --project "<working directory>"
+cortexos agent event decision "why X over Y" --project "$PWD"
+cortexos agent event handoff "state" --files a.rs,b.rs --next "what to do next" --project "$PWD"
+cortexos agent handoff "$PWD"   # what the last agent session left for this project
+cortexos agent events lesson --project "$PWD"
+cortexos agent health           # is capture working? sources, pauses, warnings
 cortexos agent call <tool> '<json arguments>'
 ```
 
@@ -81,6 +86,22 @@ Cite what you found by entry ID, so the user can open it in the app.
 - `log_work`: when you finish a meaningful piece of work, record one or two sentences on what
   changed and why, with `project_path`. It is stored as activity, attributed to you, with secrets
   masked. It is never presented as the user's own writing. Don't log trivia or every step.
+- `log_event`: structured memory for the next agent session. `kind` is `decision` (what and why),
+  `failure` (what broke, what you tried), `lesson` (what to do or avoid next time), `todo`, `work`
+  or `handoff`. Optional `files`, `commands`, `outcome`, `next_steps`; always pass `project_path`.
+  **When you stop with work unfinished, log a `handoff`.** Log a `lesson` when you learn something
+  that would have saved you time. Same rules as `log_work`: masked, never the user's writing,
+  honours capture pause.
+- `handoff`: call it when you start on a project; it returns the latest handoff in full. `context_pack`
+  also carries it, with recent decisions, lessons and failures in `agent_notes`.
+- `agent_events`: filter what agents recorded by kind, client, project and days. Check
+  `kind=failure` or `kind=lesson` before repeating something risky.
+- `skills` and `skill`: the user's skills live in cortexOS and sync across their devices; a skill
+  downloaded on any device is available on all of them. Call `skills` (optionally with words) to
+  find one and `skill` to read it, instead of looking for a local copy. Background recording
+  also keeps the agents' own skill folders in step, so disk-based loaders see the same skills.
+- `record_health`: when results look thin, check whether capture is paused or a source has gone
+  quiet before telling the user they did nothing.
 - `write_note`: only for text the user wrote or dictated and asked you to save. Pass
   `user_authorized: true` only after the user has said yes to this exact text.
 - `propose_folder`: suggests a folder. It enters Review; the user decides.

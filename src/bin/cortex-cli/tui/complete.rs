@@ -1,0 +1,243 @@
+//! Autocomplete for the prompt: `/commands` and their arguments, `@files`.
+
+use std::path::Path;
+
+/// name, argument hint, description. A command with an argument hint waits for the argument.
+pub const COMMANDS: &[(&str, &str, &str)] = &[
+    ("help", "", "Commands and keyboard shortcuts"),
+    ("clear", "", "Clear the screen and start a fresh conversation"),
+    ("model", "[id|auto]", "Pin one model for everything, or let cortex choose (auto)"),
+    ("models", "[detect]", "List your models; detect finds newly installed ones"),
+    ("mode", "[eco|balanced|max]", "How hard to save usage: eco, balanced or max"),
+    ("route", "<prompt>", "Score a prompt and show which models would take it"),
+    ("usage", "[days]", "What agents used and what routing saved (also /cost, /stats)"),
+    ("budget", "<dollars|off>", "Daily cap in API-equivalent dollars"),
+    ("dash", "[auto|on|off]", "Live dashboard: usage, models, who fetches what"),
+    ("verbose", "", "Show every fetch and each agent's full output (Ctrl+O)"),
+    ("resume", "[number]", "Past runs; put one back in the prompt"),
+    ("memory", "[topic]", "What the shared cortexOS memory holds for a topic"),
+    ("handoff", "", "The last handoff left for this project"),
+    ("skills", "[words]", "Your synced skills"),
+    ("skill", "<name>", "Attach a synced skill to the next task"),
+    ("context", "[on|off]", "Carry the previous exchange into the next task"),
+    ("compact", "", "Forget the previous exchange to save tokens"),
+    ("diff", "", "git diff --stat for this folder"),
+    ("status", "", "Folder, branch, mode, models and today's spend"),
+    ("doctor", "", "Check logins, API-key safety and the shared record"),
+    ("theme", "[dark|light|mono]", "Change the colours"),
+    ("permissions", "[acceptEdits|plan]", "Let agents edit files, or keep them read-only"),
+    ("plan", "", "Read-only mode: agents may look but not edit"),
+    ("review", "", "Review the uncommitted changes"),
+    ("copy", "", "Copy the last answer to the clipboard"),
+    ("export", "[file]", "Save this conversation as markdown"),
+    ("cd", "<folder>", "Work in another folder"),
+    ("login", "", "How to log in to the agent CLIs"),
+    ("update", "[check]", "Update cortex-cli to the newest release"),
+    ("harder", "", "Score prompts a little harder from now on"),
+    ("easier", "", "Score prompts a little easier from now on"),
+    ("exit", "", "Leave cortex-cli (also /quit, Ctrl+D)"),
+];
+
+/// Names that run another command.
+pub fn resolve(name: &str) -> &str {
+    match name {
+        "new" | "reset" => "clear",
+        "quit" | "q" => "exit",
+        "cost" | "stats" => "usage",
+        "why" => "route",
+        "agents" | "dashboard" => "dash",
+        "upgrade" => "update",
+        other => other,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    Command,
+    Argument,
+    File,
+}
+
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub insert: String,
+    pub label: String,
+    pub desc: String,
+    /// The command takes no argument, so choosing it can run it.
+    pub complete: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Popup {
+    pub kind: Kind,
+    /// The characters `start..end` of the prompt are replaced by the chosen entry.
+    pub start: usize,
+    pub end: usize,
+    pub items: Vec<Entry>,
+}
+
+pub struct Context<'a> {
+    pub models: Vec<String>,
+    pub skills: &'a [String],
+    pub runs: &'a [(i64, String)],
+    pub cwd: &'a Path,
+}
+
+fn rank(candidates: Vec<Entry>, query: &str) -> Vec<Entry> {
+    let query = query.to_lowercase();
+    let (mut starts, mut contains): (Vec<Entry>, Vec<Entry>) = (Vec::new(), Vec::new());
+    for entry in candidates {
+        let label = entry.label.to_lowercase();
+        if label.starts_with(&query) {
+            starts.push(entry);
+        } else if label.contains(&query) {
+            contains.push(entry);
+        }
+    }
+    starts.extend(contains);
+    starts
+}
+
+fn entry(insert: &str, desc: &str) -> Entry {
+    Entry { insert: insert.into(), label: insert.into(), desc: desc.into(), complete: true }
+}
+
+fn arguments(command: &str, context: &Context) -> Vec<Entry> {
+    let list = |values: &[&str]| values.iter().map(|v| entry(v, "")).collect::<Vec<_>>();
+    match command {
+        "mode" => vec![entry("eco", "start a level lower, escalate on failure"), entry("balanced", "right-size each task"), entry("max", "a level higher for quality")],
+        "model" => std::iter::once(entry("auto", "let cortex choose per task")).chain(context.models.iter().map(|m| entry(m, "pin for everything"))).collect(),
+        "models" => list(&["detect"]),
+        "dash" => vec![entry("auto", "show while agents work"), entry("on", "always show"), entry("off", "hide")],
+        "theme" => list(&["dark", "light", "mono"]),
+        "permissions" => vec![entry("acceptEdits", "agents edit files"), entry("plan", "read-only")],
+        "context" => list(&["on", "off"]),
+        "update" => list(&["check"]),
+        "skill" | "skills" => context.skills.iter().map(|s| entry(s, "skill")).collect(),
+        "resume" => context.runs.iter().map(|(id, task)| Entry { insert: id.to_string(), label: id.to_string(), desc: task.clone(), complete: true }).collect(),
+        "cd" => files("", context.cwd, true),
+        _ => Vec::new(),
+    }
+}
+
+/// Entries of a folder for a typed path (relative to the working folder), folders first.
+fn files(typed: &str, cwd: &Path, only_dirs: bool) -> Vec<Entry> {
+    let (dir_part, name_part) = typed.rsplit_once('/').map_or(("", typed), |(d, n)| (d, n));
+    let base = if let Some(rest) = typed.strip_prefix("~/") {
+        let _ = rest;
+        std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(dir_part.trim_start_matches("~/").trim_start_matches('~'))
+    } else if dir_part.starts_with('/') {
+        std::path::PathBuf::from(dir_part)
+    } else {
+        cwd.join(dir_part)
+    };
+    let Ok(read) = std::fs::read_dir(&base) else { return Vec::new() };
+    let prefix = name_part.to_lowercase();
+    let mut found: Vec<(bool, String)> = read
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let hidden = name.starts_with('.') && !prefix.starts_with('.');
+            let noise = matches!(name.as_str(), "node_modules" | "target" | "__pycache__");
+            let dir = e.file_type().map(|t| t.is_dir()).unwrap_or(false);
+            (!hidden && !noise && name.to_lowercase().starts_with(&prefix) && (dir || !only_dirs)).then_some((dir, name))
+        })
+        .collect();
+    found.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.to_lowercase().cmp(&b.1.to_lowercase())));
+    found
+        .into_iter()
+        .take(60)
+        .map(|(dir, name)| {
+            let path = if dir_part.is_empty() && !typed.contains('/') { name.clone() } else { format!("{dir_part}/{name}") };
+            let shown = if dir { format!("{path}/") } else { path };
+            Entry { insert: shown.clone(), label: shown, desc: if dir { "folder".into() } else { String::new() }, complete: false }
+        })
+        .collect()
+}
+
+pub fn compute(chars: &[char], cursor: usize, context: &Context) -> Option<Popup> {
+    let before = &chars[..cursor.min(chars.len())];
+    let start = before.iter().rposition(|c| c.is_whitespace()).map_or(0, |i| i + 1);
+    let token: String = before[start..].iter().collect();
+    // @file anywhere
+    if let Some(typed) = token.strip_prefix('@') {
+        let items = files(typed, context.cwd, false).into_iter().map(|mut e| { e.insert = format!("@{}", e.insert); e }).collect::<Vec<_>>();
+        return (!items.is_empty()).then_some(Popup { kind: Kind::File, start, end: cursor, items });
+    }
+    // /command at the very start
+    if start == 0 && token.starts_with('/') {
+        let candidates: Vec<Entry> = COMMANDS
+            .iter()
+            .map(|(name, args, desc)| Entry { insert: format!("/{name}"), label: format!("/{name}"), desc: if args.is_empty() { (*desc).into() } else { format!("{args}  {desc}") }, complete: args.is_empty() })
+            .collect();
+        let items = rank(candidates, &token);
+        return (!items.is_empty()).then_some(Popup { kind: Kind::Command, start: 0, end: cursor, items });
+    }
+    // an argument of a /command on the first line
+    let first_len = chars.iter().take_while(|c| !c.is_whitespace()).count();
+    let first: String = chars[..first_len].iter().collect();
+    if first.starts_with('/') && start > first_len {
+        let command = resolve(first.trim_start_matches('/'));
+        if command == "cd" {
+            let items = files(&token, context.cwd, true);
+            return (!items.is_empty()).then_some(Popup { kind: Kind::File, start, end: cursor, items });
+        }
+        let items = rank(arguments(command, context), &token);
+        return (!items.is_empty()).then_some(Popup { kind: Kind::Argument, start, end: cursor, items });
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn popup(text: &str, context: &Context) -> Option<Popup> {
+        let chars: Vec<char> = text.chars().collect();
+        compute(&chars, chars.len(), context)
+    }
+
+    #[test]
+    fn commands_complete_by_prefix_then_substring() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path() };
+        let all = popup("/", &context).unwrap();
+        assert_eq!(all.items.len(), COMMANDS.len());
+        let m = popup("/mo", &context).unwrap();
+        let labels: Vec<&str> = m.items.iter().map(|e| e.label.as_str()).collect();
+        assert_eq!(&labels[..3], &["/model", "/models", "/mode"], "{labels:?}");
+        assert!(popup("/zzzz", &context).is_none());
+        assert!(popup("hello /mo", &context).is_none(), "commands only at the start");
+        assert_eq!(resolve("cost"), "usage");
+        assert_eq!(resolve("why"), "route");
+    }
+
+    #[test]
+    fn arguments_complete_from_models_skills_and_choices() {
+        let dir = tempfile::tempdir().unwrap();
+        let skills = vec!["pdf-tools".to_owned(), "notes".to_owned()];
+        let context = Context { models: vec!["claude-haiku".into(), "codex".into()], skills: &skills, runs: &[(7, "fix the bug".into())], cwd: dir.path() };
+        let mode = popup("/mode e", &context).unwrap();
+        assert_eq!((mode.kind.clone(), mode.items[0].insert.as_str(), mode.start), (Kind::Argument, "eco", 6));
+        assert_eq!(popup("/model c", &context).unwrap().items.len(), 2);
+        assert_eq!(popup("/skill pdf", &context).unwrap().items[0].insert, "pdf-tools");
+        assert_eq!(popup("/resume ", &context).unwrap().items[0].desc, "fix the bug");
+    }
+
+    #[test]
+    fn at_mentions_complete_files_and_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src/deep")).unwrap();
+        std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
+        std::fs::write(dir.path().join("README.md"), "").unwrap();
+        std::fs::create_dir_all(dir.path().join("node_modules")).unwrap();
+        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path() };
+        let top = popup("look at @", &context).unwrap();
+        let names: Vec<&str> = top.items.iter().map(|e| e.insert.as_str()).collect();
+        assert_eq!(names, vec!["@src/", "@README.md"], "folders first, no node_modules");
+        assert_eq!(top.start, 8);
+        let inner = popup("see @src/m", &context).unwrap();
+        assert_eq!(inner.items[0].insert, "@src/main.rs");
+        assert!(popup("see @nothing", &context).is_none());
+    }
+}

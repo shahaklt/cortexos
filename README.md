@@ -71,6 +71,15 @@ cortexos agent apps 24          cortexos agent habits        cortexos agent log 
 cortexos mcp                    (stdio MCP server on the default record)
 ```
 
+Agents can also leave memory for each other: `cortexos agent event <decision|failure|lesson|todo|handoff> "…"`
+records a structured event, `cortexos agent handoff <project>` reads the last handoff, and
+`cortexos agent health` says whether recording is working (MCP: `log_event`, `handoff`,
+`agent_events`, `record_health`).
+
+Skills sync too: a skill downloaded into `~/.claude/skills`, `~/.codex/skills` or `~/.agents/skills` is
+stored in cortexOS within two minutes and installed on your other linked devices, with its history
+(`cortexos agent skills`, `skill <name>`, `skills-sync`, `skills-remove`; MCP `skills`, `skill`).
+
 The skill in [agents/skills/cortexos/SKILL.md](agents/skills/cortexos/SKILL.md) explains the tools
 and their rules.
 
@@ -78,3 +87,13 @@ and their rules.
 
 [DECISIONS.md](DECISIONS.md) records how and why things work as they do: privacy rules, tiers,
 retention, the linking protocol and the low-load measures.
+
+## Install / update
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/shahaklt/cortexos/main/install.sh | sh   # macOS, Linux
+irm https://raw.githubusercontent.com/shahaklt/cortexos/main/install.ps1 | iex        # Windows
+cortex-cli update          # manual; also runs itself once a day (cortex-cli auto-update off to stop)
+```
+
+Releases are built by pushing a `v*` tag (`.github/workflows/release.yml`). Private repo: `gh auth login` first.

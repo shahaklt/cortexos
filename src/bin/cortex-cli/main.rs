@@ -1,0 +1,187 @@
+//! cortex-cli: a coding-agent TUI that combines your models. One orchestrator plans, each subtask
+//! goes to the cheapest model that can do it, and every agent shares one memory: the cortexOS
+//! record. It runs on your subscriptions (the agent CLIs' own logins), never API keys.
+
+mod tui;
+
+use cortexos::Record;
+use cortexos::cortex::difficulty::{Signals, assess};
+use cortexos::cortex::models::Config;
+use cortexos::cortex::orchestrate::{self, Event};
+use std::error::Error;
+use std::path::PathBuf;
+use std::sync::mpsc::channel;
+
+const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend as little usage as possible
+
+  cortex-cli                      open the TUI
+  cortex-cli run <task> [--mode eco|balanced|max] [--json]
+                                  run one task and print the result (agents and usage on stderr)
+  cortex-cli route <prompt>       how a prompt would be scored and which models would take it
+  cortex-cli models               your models, their levels and rates
+  cortex-cli models on|off <id>   enable or disable one
+  cortex-cli mode [eco|balanced|max]
+                                  eco starts a level lower and escalates on failure; max goes a level up
+  cortex-cli budget <dollars|off> a daily cap, in API-equivalent dollars, checked before each run
+  cortex-cli usage [days] [--json]
+                                  what every agent used, and what routing saved (default 7 days)
+  cortex-cli bias <number>        make prompts score harder (+) or easier (-)
+  cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
+  cortex-cli auto-update install|notify|off
+                                  what the daily check does (default install)
+  cortex-cli config               where the config lives
+
+Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
+environment are removed from the agents it starts, so usage never turns into API billing.";
+
+pub fn open_record() -> Result<Record, Box<dyn Error>> {
+    Ok(Record::open(&cortexos::record_location::default_record_path()?)?)
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
+}
+
+fn main() {
+    if let Err(error) = real_main() {
+        eprintln!("cortex-cli: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn real_main() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let flag = |name: &str| arguments.iter().position(|a| a == name).and_then(|i| arguments.get(i + 1)).cloned();
+    let plain: Vec<&str> = {
+        let mut out = Vec::new();
+        let mut skip = false;
+        for word in arguments.iter().skip(1) {
+            if skip { skip = false; continue; }
+            if word == "--mode" { skip = true; continue; }
+            if !word.starts_with("--") { out.push(word.as_str()); }
+        }
+        out
+    };
+    let json = arguments.iter().any(|a| a == "--json");
+    let mut config = Config::load()?;
+    match arguments.first().map(String::as_str) {
+        None | Some("tui") => return tui::run(config),
+        Some("help" | "--help" | "-h") => println!("{USAGE}"),
+        Some("update" | "upgrade") => {
+            let outcome = cortexos::update::update(plain.first().copied() != Some("check"))?;
+            println!("{}", outcome.describe());
+        }
+        Some("auto-update") => {
+            if let Some(mode) = plain.first() {
+                if !matches!(*mode, "install" | "notify" | "off") { return Err("auto-update is install, notify or off".into()); }
+                config.auto_update = (*mode).to_owned();
+                config.save()?;
+            }
+            println!("{}", config.auto_update);
+        }
+        Some("version" | "--version" | "-V") => println!("cortex-cli {}", env!("CARGO_PKG_VERSION")),
+        Some("config") => println!("{}", Config::path()?.display()),
+        Some("route") => {
+            let prompt = plain.join(" ");
+            let a = assess(&prompt, &Signals::default(), config.bias);
+            let worker = config.pick(a.level, &[]).map(|m| m.id.clone());
+            let planner = (a.level >= cortexos::cortex::difficulty::Level::Heavy).then(|| config.pick_orchestrator(a.level).map(|m| m.id.clone())).flatten();
+            if json {
+                println!("{}", serde_json::json!({"score": a.score, "level": a.level, "reasons": a.reasons, "worker": worker, "planner": planner, "mode": config.mode}));
+            } else {
+                println!("difficulty {} / 100 → {} ({})", a.score, a.level.name(), config.mode);
+                for reason in &a.reasons { println!("  {reason}"); }
+                println!("planner: {}", planner.as_deref().unwrap_or("none (this task goes straight to one agent)"));
+                println!("worker:  {}", worker.as_deref().unwrap_or("no enabled model"));
+            }
+        }
+        Some("models") => match (plain.first().copied(), plain.get(1)) {
+            (Some(state @ ("on" | "off")), Some(id)) => {
+                let model = config.models.iter_mut().find(|m| m.id == **id).ok_or("No such model")?;
+                model.enabled = state == "on";
+                config.save()?;
+                println!("{id}: {state}");
+            }
+            _ if json => println!("{}", serde_json::to_string_pretty(&config)?),
+            _ => {
+                if config.models.is_empty() {
+                    println!("No models found. Log in to an agent CLI (claude, codex or gemini) or start Ollama, then delete {} to detect again.", Config::path()?.display());
+                }
+                for m in &config.models {
+                    println!("{} {:<16} {:<7} levels {}-{}  ${:.2}/${:.2} per Mtok{}{}", if m.enabled { "●" } else { "○" }, m.id, m.provider, m.min_level, m.max_level, m.in_per_mtok, m.out_per_mtok, if m.orchestrator { "  orchestrator" } else { "" }, if m.edits { "  edits files" } else { "" });
+                }
+            }
+        },
+        Some("mode") => {
+            if let Some(mode) = plain.first() {
+                if !matches!(*mode, "eco" | "balanced" | "max") { return Err("Mode is eco, balanced or max".into()); }
+                config.mode = (*mode).to_owned();
+                config.save()?;
+            }
+            println!("{}", config.mode);
+        }
+        Some("budget") => {
+            match plain.first().copied() {
+                Some("off") => config.budget_usd_day = None,
+                Some(amount) => config.budget_usd_day = Some(amount.parse()?),
+                None => {}
+            }
+            config.save()?;
+            println!("{}", config.budget_usd_day.map_or("off".into(), |b| format!("${b:.2} a day")));
+        }
+        Some("bias") => {
+            if let Some(number) = plain.first() { config.bias = number.parse()?; config.save()?; }
+            println!("{}", config.bias);
+        }
+        Some("usage") => {
+            let days: i64 = plain.first().map(|d| d.parse()).transpose()?.unwrap_or(7);
+            let report = open_record()?.cortex_usage(now() - days * 86_400, 10)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                let t = &report["totals"];
+                println!("last {days} days: {} runs, {} agent calls, {} tokens in, {} out", t["runs"], t["calls"], t["tokens_in"], t["tokens_out"]);
+                println!("API-equivalent cost ${:.2}; the same work on your strongest model: ${:.2}; saved ${:.2}; cache hits {}", t["cost_usd"].as_f64().unwrap_or(0.0), t["baseline_usd"].as_f64().unwrap_or(0.0), t["saved_usd"].as_f64().unwrap_or(0.0), t["cache_hits"]);
+                for m in report["by_model"].as_array().into_iter().flatten() {
+                    println!("  {:<16} {:>4} calls  {:>8} in {:>7} out  ${:.2}", m["model"].as_str().unwrap_or("?"), m["calls"], m["tokens_in"], m["tokens_out"], m["cost_usd"].as_f64().unwrap_or(0.0));
+                }
+            }
+        }
+        Some("run") => {
+            let task = plain.join(" ");
+            if let Some(mode) = flag("--mode") {
+                if !matches!(mode.as_str(), "eco" | "balanced" | "max") { return Err("Mode is eco, balanced or max".into()); }
+                config.mode = mode;
+            }
+            let record = open_record()?;
+            let (tx, rx) = channel();
+            let cwd: PathBuf = std::env::current_dir()?;
+            let printer = std::thread::spawn(move || {
+                for event in rx {
+                    match event {
+                        Event::RunStarted { level, score, mode, .. } => eprintln!("◆ difficulty {score} → {} · {mode}", level.name()),
+                        Event::Planned { subtasks } => for (id, task, level) in subtasks { eprintln!("  ▸ {id} (L{level}) {task}") },
+                        Event::AgentStarted { agent, model, level, .. } => eprintln!("  … {agent} on {model} (L{level})"),
+                        Event::AgentDone { agent, ok, tokens_in, tokens_out, cached, .. } => eprintln!("  {} {agent}: {tokens_in} in / {tokens_out} out{}", if ok { "✓" } else { "✗" }, if cached { " (cached)" } else { "" }),
+                        Event::Activity { agent, kind, detail } if kind != "usage" => eprintln!("    ⎿ {agent}: {kind} {detail}"),
+                        Event::Activity { .. } => {}
+                        Event::Note(note) => eprintln!("  ! {note}"),
+                        Event::Finished { cost, baseline, tokens, .. } => eprintln!("◆ {tokens} tokens · API-equivalent ${cost:.3} · saved ${:.3}", (baseline - cost).max(0.0)),
+                    }
+                }
+            });
+            let result = orchestrate::run(&record, &config, &task, &cwd, &tx);
+            drop(tx);
+            let _ = printer.join();
+            let result = result?;
+            if json {
+                println!("{}", serde_json::json!({"ok": result.ok, "level": result.level, "text": result.text, "cost_usd": result.cost, "baseline_usd": result.baseline, "tokens_in": result.tokens_in, "tokens_out": result.tokens_out, "run_id": result.run_id}));
+            } else {
+                println!("{}", result.text);
+            }
+            if !result.ok { std::process::exit(2); }
+        }
+        Some(other) => return Err(format!("Unknown command {other}. Try `cortex-cli help`.").into()),
+    }
+    Ok(())
+}

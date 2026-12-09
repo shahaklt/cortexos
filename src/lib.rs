@@ -1,4 +1,8 @@
 mod agent_actions;
+pub mod cortex;
+pub mod skills;
+pub mod update;
+pub mod agent_memory;
 pub mod ai_chats;
 pub mod region_blur;
 pub mod opentimestamps;

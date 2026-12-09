@@ -80,7 +80,7 @@ impl Record {
         if !crate::ambient::focus_allowed(app, title) {
             return Ok(GrabOutcome::Refused("Password managers and private windows are never read.".into()));
         }
-        if crate::screenshot_capture::looks_sensitive(text) {
+        if crate::secret_screen::looks_sensitive(text) {
             return Ok(GrabOutcome::Refused("It looked like a password, code or key screen, so nothing was kept.".into()));
         }
         let text = crate::secret_screen::mask(text.trim()).into_owned();
