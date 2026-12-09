@@ -14,6 +14,7 @@
 use super::difficulty::{Assessment, Level, Signals, assess};
 use super::models::{Config, ModelSpec};
 use super::providers::{self, Completion};
+use super::router;
 use crate::Record;
 use crate::agent_memory::Event as Memory;
 use serde_json::Value;
@@ -49,7 +50,10 @@ pub struct RunResult {
 }
 
 const WORKER_SYSTEM: &str = "You are one engineer on a team. Do exactly the task given. Use the shared memory only if it helps. \
-Do not explore beyond the files the task names. Do not restate the task or narrate. Reply with the result: what changed, or the answer, in as few words as is clear.";
+Do not explore beyond the files the task names. Do not restate the task or narrate. Reply with the result: what changed, or the answer, in as few words as is clear.\n\
+Write the smallest change that fully solves the task: no speculative features, no new abstractions, layers or config nobody asked for; reuse existing helpers and the standard library first; fix root causes, not symptoms. \
+Never skip input validation at trust boundaries, security, or data-loss safeguards. For non-trivial logic add one small runnable check. \
+If a 'Team right now' list is given, do not repeat or touch what teammates are doing.";
 const PLANNER_SYSTEM: &str = "You plan work for a team of coding agents. Reply with JSON only, no prose.";
 const SYNTH_SYSTEM: &str = "You combine the results of several engineers into one short final report for the user: what was done, anything that failed, what to check. No preamble.";
 
@@ -70,6 +74,43 @@ struct Ctx<'a> {
     ledger: &'a Mutex<Ledger>,
     /// Shared memory, identical for every agent so provider prompt caches hit.
     prefix: &'a str,
+    /// What each agent in this run is doing, so teammates avoid overlap without asking each other.
+    board: &'a Mutex<Vec<Row>>,
+    client: &'a str,
+}
+
+struct Row {
+    id: String,
+    task: String,
+    files: Vec<String>,
+    running: bool,
+}
+
+/// A few short lines on what other agents are doing right now: those in this run (exact) and
+/// those other cortexOS-connected sessions logged in the last 20 minutes on this project.
+fn team_note(ctx: &Ctx, me: &str) -> String {
+    let mut lines: Vec<String> = ctx
+        .board
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.id != me)
+        .map(|r| format!("- {} ({}): {}{}", r.id, if r.running { "working" } else { "done" }, clip(&r.task, 70), if r.files.is_empty() { String::new() } else { format!(" [{}]", r.files.join(", ")) }))
+        .collect();
+    let project = ctx.cwd.to_str().and_then(|p| ctx.record.resolve_project(p).ok().flatten());
+    let filter = crate::agent_memory::EventFilter { kind: Some("work"), project_id: project, since: now() - 1200, limit: 12, ..Default::default() };
+    for event in ctx.record.agent_events(&filter, false).unwrap_or_default() {
+        let client = event["client"].as_str().unwrap_or_default();
+        if client != ctx.client && lines.len() < 8 {
+            lines.push(format!("- {client}: {}", clip(event["text"].as_str().unwrap_or_default(), 90)));
+        }
+    }
+    lines.join("\n")
+}
+
+fn log_work(ctx: &Ctx, summary: &str, files: &[String]) {
+    let event = Memory { kind: "work", summary, outcome: None, files: files.iter().map(String::as_str).collect(), commands: vec![], next_steps: None, project_path: ctx.cwd.to_str() };
+    let _ = ctx.record.log_agent_event(ctx.client, &event, now());
 }
 
 #[derive(Clone)]
@@ -79,6 +120,8 @@ struct Sub {
     files: Vec<String>,
     deps: Vec<String>,
     level: Level,
+    /// Must change files (so a model that can edit), not just answer.
+    edits: bool,
 }
 
 fn now() -> i64 {
@@ -202,7 +245,9 @@ fn parse_plan(text: &str, config: &Config, whole: Level) -> Option<Vec<Sub>> {
         let id = item["id"].as_str().map(str::to_owned).filter(|id| !id.is_empty() && !subs.iter().any(|s| s.id == *id)).unwrap_or_else(|| format!("t{}", index + 1));
         // The planner knows the context, so its difficulty hint wins; without one, score the text.
         let level = item["level"].as_i64().map(Level::from_number).unwrap_or_else(|| assess(task, &Signals::default(), config.bias).level.min(whole));
-        subs.push(Sub { id, task: task.to_owned(), files: strings(&item["files"]), deps: strings(&item["deps"]), level });
+        let files = strings(&item["files"]);
+        let edits = item["edits"].as_bool().unwrap_or(!files.is_empty());
+        subs.push(Sub { id, task: task.to_owned(), files, deps: strings(&item["deps"]), level, edits });
     }
     (!subs.is_empty()).then_some(subs)
 }
@@ -222,12 +267,33 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
             prompt.push_str(&format!("# Result of {dep}\n{}\n\n", clip(result, 800)));
         }
     }
+    if sub.edits {
+        let team = team_note(ctx, &sub.id);
+        if !team.is_empty() {
+            prompt.push_str(&format!("# Team right now\n{team}\n\n"));
+        }
+        ctx.board.lock().unwrap().push(Row { id: sub.id.clone(), task: sub.task.clone(), files: sub.files.clone(), running: true });
+        log_work(ctx, &format!("{} working on: {}", sub.id, clip(&sub.task, 160)), &sub.files);
+    }
     prompt.push_str(&format!("# Your task ({})\n{}", sub.id, sub.task));
+    let result = worker_call(ctx, sub, &prompt);
+    if sub.edits {
+        if let Some(row) = ctx.board.lock().unwrap().iter_mut().find(|r| r.id == sub.id) {
+            row.running = false;
+        }
+        if let Ok(text) = &result {
+            log_work(ctx, &format!("{} finished: {}", sub.id, clip(text, 160)), &sub.files);
+        }
+    }
+    result
+}
+
+fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
     let mut level = sub.level;
     let mut avoid: Vec<String> = Vec::new();
     loop {
-        let Some(spec) = ctx.config.pick(level, &avoid) else { return Err("no enabled model can take this".into()) };
-        match agent_call(ctx, &sub.id, "worker", spec, level, WORKER_SYSTEM, &prompt, &sub.task) {
+        let Some(spec) = ctx.config.pick_for(level, &avoid, sub.edits) else { return Err("no enabled model can take this".into()) };
+        match agent_call(ctx, &sub.id, "worker", spec, level, WORKER_SYSTEM, prompt, &sub.task) {
             Ok(done) if !done.text.trim().is_empty() => return Ok(done.text),
             failure => {
                 // One retry on a stronger model, as a fresh call: a switch mid-session would lose the cache.
@@ -237,7 +303,7 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
                 }
                 avoid.push(spec.id.clone());
                 let next = level.up();
-                if avoid.len() > 1 || ctx.config.pick(next, &avoid).is_none() {
+                if avoid.len() > 1 || ctx.config.pick_for(next, &avoid, sub.edits).is_none() {
                     return Err(reason);
                 }
                 let _ = ctx.tx.send(Event::Note(format!("{}: {} failed ({reason}); retrying on a stronger model", sub.id, spec.id)));
@@ -261,7 +327,12 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
             return Err(format!("Daily budget reached (${spent:.2} of ${limit:.2}). Raise it with `cortex-cli budget <dollars>`."));
         }
     }
-    let Assessment { score, level, reasons } = assess(task, &Signals { diff_lines: diff_lines(cwd) }, config.bias);
+    let Assessment { score, level: rule_level, mut reasons } = assess(task, &Signals { diff_lines: diff_lines(cwd) }, config.bias);
+    let routed = router::route(config, task, &Assessment { score, level: rule_level, reasons: vec![] });
+    let level = routed.level;
+    if !routed.note.is_empty() {
+        reasons.insert(0, format!("{}: {}", routed.by, routed.note));
+    }
     let project = cwd.to_str().map(str::to_owned);
     let run = record.cortex_start_run(task, project.as_deref(), &config.mode, level.number(), now()).map_err(|e| e.to_string())?;
     let _ = tx.send(Event::RunStarted { run, level, score, reasons, mode: config.mode.clone() });
@@ -275,11 +346,13 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
         detail: if prefix.is_empty() { "nothing relevant in cortexOS yet".into() } else { format!("shared memory from cortexOS, about {} tokens, given to every agent", providers::estimate_tokens(&prefix)) },
     });
     let ledger = Mutex::new(Ledger::default());
-    let ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix };
+    let board = Mutex::new(Vec::new());
+    let client = format!("cortex-cli/run{run}");
+    let ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix, board: &board, client: &client };
 
     // Easy work skips the planner: planning is tokens too.
     let planner = if level >= Level::Heavy { config.pick_orchestrator(level) } else { None };
-    let mut subs: Vec<Sub> = vec![Sub { id: "main".into(), task: task.to_owned(), files: vec![], deps: vec![], level }];
+    let mut subs: Vec<Sub> = vec![Sub { id: "main".into(), task: task.to_owned(), files: vec![], deps: vec![], level, edits: routed.edits }];
     if let Some(planner) = planner {
         let mut prompt = String::new();
         if !prefix.is_empty() {
@@ -288,7 +361,7 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
         }
         prompt.push_str(&format!(
             "# Task\n{task}\n\nSplit it into at most {} subtasks that different engineers can do, in parallel where they do not depend on each other. \
-Reply with JSON only: {{\"subtasks\":[{{\"id\":\"a\",\"task\":\"self-contained instruction\",\"files\":[\"paths it will touch\"],\"deps\":[\"ids it needs first\"],\"level\":1}}]}} \
+Reply with JSON only: {{\"subtasks\":[{{\"id\":\"a\",\"task\":\"self-contained instruction\",\"files\":[\"paths it will touch\"],\"deps\":[\"ids it needs first\"],\"level\":1,\"edits\":true}}]}} \
 where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not separable.",
             config.max_subtasks
         ));
@@ -434,6 +507,9 @@ mod tests {
         // The run left a handoff in the shared memory for the next agent.
         let handoff = record.latest_handoff(None).unwrap().expect("handoff");
         assert!(handoff["text"].as_str().unwrap().contains("outcome: success"));
+        // Each editing agent announced what it works on, where other agents (and the next run) can see it.
+        let work = record.agent_events(&crate::agent_memory::EventFilter { kind: Some("work"), since: 0, limit: 20, ..Default::default() }, false).unwrap();
+        assert!(work.iter().filter(|e| e["text"].as_str().unwrap_or("").contains("working on")).count() >= 3, "{work:?}");
         // Same task again. The first run added to the shared memory, so prompts that include it
         // changed and rightly miss the cache; any prompt that did not change is answered from it.
         let (tx, rx) = channel();

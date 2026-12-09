@@ -142,7 +142,7 @@ fn run_process(mut command: Command, stdin: Option<&str>, timeout: Duration, can
     }
 }
 
-fn http_json(url: &str, key: Option<&str>, body: &Value, timeout: Duration) -> Result<Value, String> {
+pub(crate) fn http_json(url: &str, key: Option<&str>, body: &Value, timeout: Duration) -> Result<Value, String> {
     let mut request = ureq::post(url).timeout(timeout).set("Content-Type", "application/json");
     if let Some(key) = key {
         request = request.set("Authorization", &format!("Bearer {key}"));
@@ -195,6 +195,9 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             command.args(["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", &config.permission, "--append-system-prompt", system]);
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
+            }
+            if config.guard {
+                command.args(["--disallowedTools", "Bash(git push:*)", "Bash(gh:*)", "Bash(npm publish:*)"]);
             }
             let output = run_process(command, Some(prompt), timeout, &config.cancel, &mut |line| {
                 for item in claude_activity(line) {

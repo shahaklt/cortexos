@@ -50,6 +50,7 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| backup_loop(record));
         scope.spawn(|| skills_loop(record));
         scope.spawn(update_loop);
+        scope.spawn(|| night_loop(record));
         #[cfg(windows)]
         scope.spawn(|| crate::screen_grab::hotkey_loop(record));
     });
@@ -346,6 +347,23 @@ fn update_loop() {
             eprintln!("Update: {}", outcome.describe());
         }
         std::thread::sleep(Duration::from_secs(6 * 3600));
+    }
+}
+
+/// Every minute: if night mode is on and it is night, run tonight's session (once per night).
+fn night_loop(record: &Record) {
+    loop {
+        if let Ok(config) = crate::cortex::models::Config::load()
+            && config.night.enabled
+        {
+            // `run` needs shared ownership; open a second handle on the same record for it.
+            if let Ok(path) = crate::record_location::default_record_path()
+                && let Ok(shared) = Record::open(&path)
+            {
+                crate::night::tick(&std::sync::Arc::new(shared));
+            }
+        }
+        std::thread::sleep(Duration::from_secs(60));
     }
 }
 
