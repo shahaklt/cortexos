@@ -15,6 +15,7 @@ use super::difficulty::{Assessment, Level, Signals, assess};
 use super::models::{Config, ModelSpec};
 use super::providers::{self, Completion};
 use super::router;
+use super::{checkpoint, forecast, gate, rules};
 use crate::Record;
 use crate::agent_memory::Event as Memory;
 use serde_json::Value;
@@ -314,10 +315,40 @@ fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
 }
 
 pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender<Event>) -> Result<RunResult, String> {
+    run_inner(record, config, task, cwd, tx, None)
+}
+
+/// Continues the newest unfinished run from its checkpoint: finished subtasks are not redone.
+pub fn resume(record: &Record, config: &Config, cwd: &Path, tx: &Sender<Event>) -> Result<RunResult, String> {
+    let cp = checkpoint::latest().ok_or("nothing to resume: no run was left unfinished")?;
+    let (task, dir) = (cp.task.clone(), Path::new(&cp.cwd).to_path_buf());
+    run_inner(record, config, &task, if dir.is_dir() { &dir } else { cwd }, tx, Some(cp))
+}
+
+fn save_checkpoint(run: i64, task: &str, cwd: &Path, level: Level, subs: &[Sub], finished: &HashMap<String, Result<String, String>>) {
+    checkpoint::save(&checkpoint::Checkpoint {
+        run,
+        task: task.to_owned(),
+        cwd: cwd.display().to_string(),
+        level: level.number(),
+        subs: subs.iter().map(|s| checkpoint::SubSave { id: s.id.clone(), task: s.task.clone(), files: s.files.clone(), deps: s.deps.clone(), level: s.level.number(), edits: s.edits }).collect(),
+        done: finished.iter().filter_map(|(k, v)| v.as_ref().ok().map(|t| (k.clone(), t.clone()))).collect(),
+    });
+}
+
+fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender<Event>, resume: Option<checkpoint::Checkpoint>) -> Result<RunResult, String> {
     let task = task.trim();
     if task.is_empty() {
         return Err("Give me a task".into());
     }
+    // A `.cortex.json` in the project changes mode, permissions, pinned model and test command.
+    let project_rules = rules::load(cwd);
+    let mut owned = config.clone();
+    if let Some((r, _)) = &project_rules {
+        rules::apply(r, &mut owned);
+    }
+    let config = &owned;
+    let changed_before = gate::changed_files(cwd);
     if config.models.iter().all(|m| !m.enabled) {
         return Err("No models are enabled. Run `cortex-cli models` to see them.".into());
     }
@@ -336,9 +367,22 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
     let project = cwd.to_str().map(str::to_owned);
     let run = record.cortex_start_run(task, project.as_deref(), &config.mode, level.number(), now()).map_err(|e| e.to_string())?;
     let _ = tx.send(Event::RunStarted { run, level, score, reasons, mode: config.mode.clone() });
+    if let Some(warning) = forecast::warn(record, config, level.number(), now()) {
+        let _ = tx.send(Event::Note(warning));
+    }
+    let branch = gate::git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
+    if !branch.is_empty() && branch != "HEAD" {
+        let _ = record.cortex_set_branch(run, &branch);
+    }
     let mut prefix = shared_context(record, config, task, cwd);
     if !config.extra_context.trim().is_empty() {
         prefix = format!("{prefix}\n\n{}", config.extra_context.trim()).trim().to_owned();
+    }
+    if let Some((r, _)) = &project_rules {
+        let text = rules::context(r);
+        if !text.is_empty() {
+            prefix = format!("{prefix}\n\n{text}").trim().to_owned();
+        }
     }
     let _ = tx.send(Event::Activity {
         agent: "memory".into(),
@@ -353,7 +397,7 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
     // Easy work skips the planner: planning is tokens too.
     let planner = if level >= Level::Heavy { config.pick_orchestrator(level) } else { None };
     let mut subs: Vec<Sub> = vec![Sub { id: "main".into(), task: task.to_owned(), files: vec![], deps: vec![], level, edits: routed.edits }];
-    if let Some(planner) = planner {
+    if let (Some(planner), None) = (planner, &resume) {
         let mut prompt = String::new();
         if !prefix.is_empty() {
             prompt.push_str(&prefix);
@@ -377,12 +421,23 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             }
         }
     }
+    let mut finished: HashMap<String, Result<String, String>> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    if let Some(cp) = &resume {
+        subs = cp.subs.iter().map(|s| Sub { id: s.id.clone(), task: s.task.clone(), files: s.files.clone(), deps: s.deps.clone(), level: Level::from_number(s.level as i64), edits: s.edits }).collect();
+        for sub in &subs {
+            if let Some(text) = cp.done.get(&sub.id) {
+                finished.insert(sub.id.clone(), Ok(text.clone()));
+                order.push(sub.id.clone());
+            }
+        }
+        let _ = tx.send(Event::Note(format!("resuming: {} of {} subtasks were already done", order.len(), subs.len())));
+    }
+    save_checkpoint(run, task, cwd, level, &subs, &finished);
     let _ = tx.send(Event::Planned { subtasks: subs.iter().map(|s| (s.id.clone(), clip(&s.task, 100), s.level.number())).collect() });
 
     let all_ids: HashSet<String> = subs.iter().map(|s| s.id.clone()).collect();
-    let mut finished: HashMap<String, Result<String, String>> = HashMap::new();
-    let mut order: Vec<String> = Vec::new();
-    let mut pending = subs.clone();
+    let mut pending: Vec<Sub> = subs.iter().filter(|s| !finished.contains_key(&s.id)).cloned().collect();
     while !pending.is_empty() {
         if config.cancel.load(Ordering::Relaxed) {
             for sub in pending.drain(..) {
@@ -416,6 +471,55 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             order.push(id.clone());
             finished.insert(id, result);
         }
+        save_checkpoint(run, task, cwd, level, &subs, &finished);
+    }
+
+    // Checks on what the editing agents left behind.
+    let mut checks: Vec<String> = Vec::new();
+    let mut tests_failed = false;
+    let edited = subs.iter().any(|s| s.edits) && finished.values().any(|r| r.is_ok()) && !config.cancel.load(Ordering::Relaxed);
+    let changed_now = if edited { gate::changed_files(cwd) } else { vec![] };
+    if !changed_now.is_empty() {
+        if let Some((r, _)) = &project_rules {
+            let fresh: Vec<String> = changed_now.iter().filter(|f| !changed_before.contains(f)).cloned().collect();
+            let bad = rules::violations(r, &fresh);
+            if !bad.is_empty() {
+                checks.push(format!("⚠ edited protected files: {} (undo with `git checkout -- <file>`)", bad.join(", ")));
+            }
+        }
+        if config.test_gate
+            && let Some(mut command) = gate::test_command(config, cwd)
+        {
+            let _ = tx.send(Event::Note("running the project's tests".into()));
+            let limit = std::time::Duration::from_secs(300);
+            let (passed, tail) = gate::run(&mut command, limit, &config.cancel);
+            if passed {
+                checks.push("tests passed".into());
+            } else {
+                let _ = tx.send(Event::Note("tests failed; one fix attempt".into()));
+                let fix = Sub { id: "fix".into(), task: "fix the failing tests".into(), files: vec![], deps: vec![], level: level.max(Level::Standard), edits: true };
+                let prompt = format!("{}\n\n# Tests failed after the changes\n{tail}\n\n# Your task (fix)\nFix this failure with the smallest change. Do not weaken or delete tests.", prefix);
+                let fixed = worker_call(&ctx, &fix, &prompt).is_ok();
+                let (again, tail2) = match gate::test_command(config, cwd) {
+                    Some(mut c) => gate::run(&mut c, limit, &config.cancel),
+                    None => (false, String::new()),
+                };
+                if again {
+                    checks.push(format!("tests failed at first, passed after a fix{}", if fixed { "" } else { " (fix agent reported an error)" }));
+                } else {
+                    tests_failed = true;
+                    checks.push(format!("✗ tests still failing:\n{}", tail2.trim()));
+                }
+            }
+        }
+        let diff = gate::git(cwd, &["diff", "HEAD"]);
+        let mut found = gate::scan_diff(&diff);
+        if let Some(review) = gate::model_review(config, &diff, cwd) {
+            found.push(format!("local review: {review}"));
+        }
+        if !found.is_empty() {
+            checks.push(format!("review found:\n- {}", found.join("\n- ")));
+        }
     }
 
     let failed: Vec<&String> = order.iter().filter(|id| finished[*id].is_err()).collect();
@@ -440,7 +544,8 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             Err(error) => format!("FAILED: {error}"),
         }
     };
-    let ok = failed.is_empty();
+    let text = if checks.is_empty() { text } else { format!("{text}\n\n{}", checks.join("\n")) };
+    let ok = failed.is_empty() && !tests_failed;
     let ledger = ledger.into_inner().unwrap();
     let files: Vec<&str> = subs.iter().flat_map(|s| s.files.iter().map(String::as_str)).collect();
     let _ = record.log_agent_event(
@@ -456,6 +561,12 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
         },
         now(),
     );
+    if ok {
+        checkpoint::remove(run);
+        if let Some(old) = &resume {
+            checkpoint::remove(old.run);
+        }
+    }
     let _ = record.cortex_finish_run(run, if ok { "ok" } else { "failed" }, now());
     let _ = tx.send(Event::Finished { run, ok, text: text.clone(), cost: ledger.cost, baseline: ledger.baseline, tokens: ledger.tokens_in + ledger.tokens_out });
     Ok(RunResult { run_id: run, ok, text, cost: ledger.cost, baseline: ledger.baseline, tokens_in: ledger.tokens_in, tokens_out: ledger.tokens_out, level })

@@ -344,6 +344,8 @@ pub fn run(record: &Arc<Record>, base: &Config, options: &Options, log: &dyn Fn(
         }
         let _ = now;
     }
+    let saved: Vec<Saved> = results.iter().map(|r| Saved { project: r.idea.project.clone(), repo: r.idea.path.clone(), branch: r.branch.clone(), dir: r.dir.display().to_string(), ok: r.ok, status: "pending".into() }).collect();
+    let _ = std::fs::write(dir.join("tasks.json"), serde_json::to_string_pretty(&saved).unwrap_or_default());
     let report = report(&date, &results);
     let _ = std::fs::write(dir.join("REPORT.md"), &report);
     Ok(report)
@@ -360,6 +362,72 @@ pub fn report(date: &str, results: &[TaskResult]) -> String {
         ));
     }
     out
+}
+
+/// One night task, kept so it can be reviewed and merged or discarded the next morning.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Saved {
+    pub project: String,
+    pub repo: String,
+    pub branch: String,
+    pub dir: String,
+    pub ok: bool,
+    /// `pending`, `kept` or `discarded`.
+    pub status: String,
+}
+
+fn latest_tasks() -> Result<(PathBuf, Vec<Saved>), String> {
+    let mut days: Vec<PathBuf> = std::fs::read_dir(data_dir()?).map_err(|_| "no night has run yet".to_owned())?.flatten().map(|e| e.path()).filter(|p| p.join("tasks.json").exists()).collect();
+    days.sort();
+    let file = days.pop().ok_or("no night has run yet")?.join("tasks.json");
+    let tasks = serde_json::from_str(&std::fs::read_to_string(&file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok((file, tasks))
+}
+
+/// What each night task changed, numbered from 1, with its status.
+pub fn review() -> Result<Vec<(usize, Saved, String)>, String> {
+    let (_, tasks) = latest_tasks()?;
+    Ok(tasks.into_iter().enumerate().map(|(i, t)| {
+        let stat = git(Path::new(&t.repo), &["diff", "--shortstat", &format!("HEAD...{}", t.branch)]).unwrap_or_default();
+        (i + 1, t, if stat.is_empty() { "no changes".into() } else { stat })
+    }).collect())
+}
+
+/// Keeps task `n`: merges its branch into your current branch if your checkout is clean (otherwise
+/// the branch stays for you to merge), then removes the worktree. Or, with `keep` false, throws it away.
+pub fn decide(n: usize, keep: bool) -> Result<String, String> {
+    decide_in(&latest_tasks()?.0, n, keep)
+}
+
+fn decide_in(file: &Path, n: usize, keep: bool) -> Result<String, String> {
+    let mut tasks: Vec<Saved> = serde_json::from_str(&std::fs::read_to_string(file).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let task = tasks.get_mut(n.checked_sub(1).ok_or("numbers start at 1")?).ok_or("no such task")?;
+    if task.status != "pending" {
+        return Err(format!("task {n} is already {}", task.status));
+    }
+    let repo = Path::new(&task.repo);
+    let remove_tree = || git(repo, &["worktree", "remove", "--force", &task.dir]);
+    let message = if keep {
+        if git(repo, &["status", "--porcelain"]).is_some_and(|s| !s.is_empty()) {
+            remove_tree();
+            format!("{}: your checkout has uncommitted changes, so nothing was merged. The branch `{}` is kept: `git merge {}` when ready.", task.project, task.branch, task.branch)
+        } else if Command::new("git").arg("-C").arg(repo).args(["merge", "--no-ff", "-m", &format!("cortex night: {}", task.project), &task.branch]).output().is_ok_and(|o| o.status.success()) {
+            remove_tree();
+            git(repo, &["branch", "-d", &task.branch]);
+            format!("{}: merged into your current branch", task.project)
+        } else {
+            git(repo, &["merge", "--abort"]);
+            remove_tree();
+            format!("{}: merging conflicts with your branch; nothing changed. The branch `{}` is kept for you to merge by hand.", task.project, task.branch)
+        }
+    } else {
+        remove_tree();
+        git(repo, &["branch", "-D", &task.branch]);
+        format!("{}: discarded", task.project)
+    };
+    task.status = if keep { "kept" } else { "discarded" }.into();
+    std::fs::write(file, serde_json::to_string_pretty(&tasks).unwrap_or_default()).map_err(|e| e.to_string())?;
+    Ok(message)
 }
 
 pub fn latest_report() -> Result<String, String> {
@@ -408,6 +476,35 @@ mod tests {
         let mut late = Windows::default();
         assert_eq!(late.plan(3 * 3600, wake, w), None, "03:00 + 5h would end at 08:00, after wake");
         assert_eq!(windows.plan(6 * 3600 + 1, wake, w), None, "window over and a new one would pass wake");
+    }
+
+    #[test]
+    fn a_night_task_can_be_merged_or_discarded_from_the_morning_review() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path().join("repo");
+        std::fs::create_dir(&repo).unwrap();
+        let g = |args: &[&str]| assert!(Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args).output().unwrap().status.success(), "{args:?}");
+        g(&["init", "-q", "-b", "main"]);
+        std::fs::write(repo.join("a"), "1").unwrap();
+        g(&["add", "."]);
+        g(&["commit", "-qm", "base"]);
+        let mut tasks = vec![];
+        for name in ["keepme", "dropme"] {
+            let tree = dir.path().join(name);
+            g(&["worktree", "add", "-q", "-b", &format!("night/{name}"), tree.to_str().unwrap()]);
+            std::fs::write(tree.join(format!("{name}.txt")), "work").unwrap();
+            assert!(Command::new("git").arg("-C").arg(&tree).args(["add", "."]).output().unwrap().status.success());
+            assert!(Command::new("git").arg("-C").arg(&tree).args(["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", name]).output().unwrap().status.success());
+            tasks.push(Saved { project: name.into(), repo: repo.display().to_string(), branch: format!("night/{name}"), dir: tree.display().to_string(), ok: true, status: "pending".into() });
+        }
+        let file = dir.path().join("tasks.json");
+        std::fs::write(&file, serde_json::to_string(&tasks).unwrap()).unwrap();
+        assert!(decide_in(&file, 1, true).unwrap().contains("merged"));
+        assert!(repo.join("keepme.txt").exists(), "kept work is now in the checkout");
+        assert!(decide_in(&file, 2, false).unwrap().contains("discarded"));
+        assert!(!repo.join("dropme.txt").exists());
+        assert!(!dir.path().join("dropme").exists(), "its worktree is gone");
+        assert!(decide_in(&file, 1, true).is_err(), "a task is decided once");
     }
 
     #[test]

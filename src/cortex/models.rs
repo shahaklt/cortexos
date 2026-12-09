@@ -96,6 +96,12 @@ pub struct Config {
     /// Night mode: spend leftover usage on unfinished projects while you sleep (off until enabled).
     #[serde(default)]
     pub night: crate::night::NightConfig,
+    /// Run the project's tests after editing agents finish, with one fix attempt on failure.
+    #[serde(default = "yes")]
+    pub test_gate: bool,
+    /// The project's own test command (from `.cortex.json`).
+    #[serde(skip)]
+    pub test_command: Option<String>,
     /// Set for unattended runs: agents get `git push` and `gh` blocked at the tool level.
     #[serde(skip)]
     pub guard: bool,
@@ -134,6 +140,8 @@ impl Default for Config {
             router: true,
             night: Default::default(),
             guard: false,
+            test_gate: true,
+            test_command: None,
             router_model: default_router_model(),
             allow_api_keys: false,
             auto_update: default_auto_update(),

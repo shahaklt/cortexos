@@ -10,6 +10,11 @@
 //! - `router`: a small local model labels each request (difficulty, edits files or not).
 //! - `orchestrate`: plan, route, run in parallel, escalate on failure, combine, remember.
 
+pub mod checkpoint;
+pub mod forecast;
+pub mod gate;
+pub mod learn;
+pub mod rules;
 pub mod difficulty;
 pub mod models;
 pub mod orchestrate;

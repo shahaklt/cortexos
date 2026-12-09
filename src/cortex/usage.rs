@@ -37,6 +37,24 @@ impl Record {
         )
     }
 
+    /// Remembers which git branch a run worked on, so spend can be read per feature.
+    pub fn cortex_set_branch(&self, run: i64, branch: &str) -> Result<()> {
+        self.writer.lock().unwrap().execute("INSERT OR REPLACE INTO cortex_run_branch(run_id, branch) VALUES (?1, ?2)", params![run, branch])?;
+        Ok(())
+    }
+
+    /// Tokens and cost per git branch since `since`, biggest spender first.
+    pub fn cortex_by_branch(&self, since: i64) -> Result<Vec<Value>> {
+        self.read(|db| {
+            let mut statement = db.prepare(
+                "SELECT b.branch, COUNT(DISTINCT r.id), COALESCE(SUM(c.tokens_in + c.tokens_out), 0), COALESCE(SUM(c.cost_usd), 0), COALESCE(SUM(c.baseline_usd - c.cost_usd), 0)
+                 FROM cortex_run_branch b JOIN cortex_runs r ON r.id = b.run_id LEFT JOIN cortex_calls c ON c.run_id = r.id
+                 WHERE r.started_at >= ?1 GROUP BY b.branch ORDER BY 4 DESC",
+            )?;
+            statement.query_map([since], |row| Ok(json!({"branch": row.get::<_, String>(0)?, "runs": row.get::<_, i64>(1)?, "tokens": row.get::<_, i64>(2)?, "cost_usd": row.get::<_, f64>(3)?, "saved_usd": row.get::<_, f64>(4)?}))).and_then(|rows| rows.collect())
+        })
+    }
+
     pub fn cortex_finish_run(&self, run: i64, status: &str, now: i64) -> Result<()> {
         self.writer.lock().unwrap().execute("UPDATE cortex_runs SET finished_at = ?2, status = ?3 WHERE id = ?1", params![run, now, status])?;
         Ok(())

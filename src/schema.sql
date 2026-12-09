@@ -504,3 +504,7 @@ CREATE TABLE IF NOT EXISTS cortex_cache (
     tokens_out INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cortex_run_branch (
+    run_id INTEGER PRIMARY KEY REFERENCES cortex_runs(id),
+    branch TEXT NOT NULL
+);

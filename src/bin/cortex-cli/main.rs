@@ -29,7 +29,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -159,6 +159,18 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             if let Some(number) = plain.first() { config.bias = number.parse()?; config.save()?; }
             println!("{}", config.bias);
         }
+        Some("forecast") => {
+            let f = cortexos::cortex::forecast::forecast(&open_record()?, &config, now());
+            println!("{}", cortexos::cortex::forecast::describe(&f, now(), cortexos::habits::local_utc_offset_minutes()));
+        }
+        Some("branches") => {
+            let days: i64 = plain.first().map(|d| d.parse()).transpose()?.unwrap_or(30);
+            let rows = open_record()?.cortex_by_branch(now() - days * 86_400)?;
+            if json { println!("{}", serde_json::to_string_pretty(&rows)?); } else if rows.is_empty() { println!("no runs on a git branch in the last {days} days"); } else {
+                println!("{:<32} {:>5} {:>9} {:>10} {:>9}", "branch", "runs", "tokens", "api-equiv", "saved");
+                for r in rows { println!("{:<32} {:>5} {:>9} {:>10} {:>9}", r["branch"].as_str().unwrap_or("?"), r["runs"], r["tokens"], format!("${:.2}", r["cost_usd"].as_f64().unwrap_or(0.0)), format!("${:.2}", r["saved_usd"].as_f64().unwrap_or(0.0))); }
+            }
+        }
         Some("usage") => {
             let days: i64 = plain.first().map(|d| d.parse()).transpose()?.unwrap_or(7);
             let report = open_record()?.cortex_usage(now() - days * 86_400, 10)?;
@@ -173,7 +185,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-        Some("run") => {
+        Some(command @ ("run" | "resume")) => {
             let task = plain.join(" ");
             if let Some(mode) = flag("--mode") {
                 if !matches!(mode.as_str(), "eco" | "balanced" | "max") { return Err("Mode is eco, balanced or max".into()); }
@@ -196,7 +208,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                     }
                 }
             });
-            let result = orchestrate::run(&record, &config, &task, &cwd, &tx);
+            let result = if command == "resume" { orchestrate::resume(&record, &config, &cwd, &tx) } else { orchestrate::run(&record, &config, &task, &cwd, &tx) };
             drop(tx);
             let _ = printer.join();
             let result = result?;
@@ -244,6 +256,23 @@ pub fn night_command(config: &mut cortexos::cortex::models::Config, plain: &[&st
             }
         }
         Some("report") => println!("{}", night::latest_report()?),
+        Some("review") => {
+            use std::io::BufRead;
+            let tasks = night::review()?;
+            for (n, t, stat) in &tasks { println!("{n}. [{}] {} {}  {}", t.status, if t.ok { "✓" } else { "✗" }, t.project, stat); }
+            let pending: Vec<_> = tasks.iter().filter(|(_, t, _)| t.status == "pending").collect();
+            if pending.is_empty() { println!("nothing left to review"); }
+            for (n, t, stat) in pending {
+                eprint!("{n}. {} ({stat}): [k]eep, [d]iscard, [s]kip? ", t.project);
+                let mut line = String::new();
+                std::io::stdin().lock().read_line(&mut line)?;
+                match line.trim() { "k" => println!("{}", night::decide(*n, true)?), "d" => println!("{}", night::decide(*n, false)?), _ => {} }
+            }
+        }
+        Some(verb @ ("keep" | "discard")) => {
+            let n: usize = plain.get(1).and_then(|n| n.parse().ok()).ok_or("night keep|discard <number from `night review`>")?;
+            println!("{}", night::decide(n, verb == "keep")?);
+        }
         Some("run") => {
             let record = std::sync::Arc::new(open_record()?);
             let dry = std::env::args().any(|a| a == "--dry-run");
@@ -254,7 +283,7 @@ pub fn night_command(config: &mut cortexos::cortex::models::Config, plain: &[&st
             let n = &config.night;
             println!("night mode: {}  ({} to {}, up to {} tasks, {} h usage windows)", if n.enabled { "on" } else { "off" }, n.start, n.wake, n.max_tasks, n.window_hours);
             println!("never touches: {}", if n.skip.is_empty() { "(nothing skipped)".into() } else { n.skip.join(", ") });
-            println!("commands: on, off, ideas, run [--dry-run], report, skip <word>, wake HH:MM");
+            println!("commands: on, off, ideas, run [--dry-run], report, review, keep N, discard N, skip <word>, wake HH:MM");
         }
     }
     Ok(())
