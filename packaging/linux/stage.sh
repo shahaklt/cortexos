@@ -12,6 +12,8 @@ lib=$prefix/lib/cortexos
 share=$prefix/share/cortexos
 
 install -Dm755 "$2" "$prefix/bin/cortexos"
+# cortex-cli is built by the same cargo build, so it sits beside the backend binary.
+install -Dm755 "$(dirname -- "$2")/cortex-cli" "$prefix/bin/cortex-cli"
 install -Dm755 "$3" "$lib/cortexos-desktop"
 install -Dm755 "$repo/packaging/linux/cortexos-launcher" "$prefix/bin/cortexos-desktop"
 install -Dm755 "$repo/packaging/linux/cortexos-browser-host" "$lib/cortexos-browser-host"

@@ -44,7 +44,7 @@ impl Record {
         self.read(|db| {
             let mut query = db.prepare_cached(
                 "WITH visible AS (
-                    SELECT id, occurred_at, content, source, kind, ingested_at, project_id FROM entries WHERE tier = 1 AND tombstoned = 0
+                    SELECT id, occurred_at, content, source, kind, ingested_at, project_id FROM entries WHERE tier = 1 AND tombstoned = 0 AND source <> 'skills'
                  ), degrees AS (
                     SELECT id, count(*) AS n FROM (
                         SELECT from_entry AS id FROM links JOIN entries ON to_entry = entries.id WHERE tombstoned = 0

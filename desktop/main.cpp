@@ -634,6 +634,15 @@ public:
         }, [this](const QString &reason) { emit numbersFailed(reason); });
     }
 
+    // cortex-cli panel: usage per agent and model, plus its settings. At most one change per call.
+    Q_INVOKABLE void loadCortex(int days, const QStringList &change = {}) {
+        QStringList arguments{QStringLiteral("--cortex-panel"), QString::number(days)};
+        arguments << change;
+        canvasQuery(cortexProcess, arguments, [this](const QJsonDocument &document) {
+            emit cortexReady(document.toVariant());
+        }, [this](const QString &reason) { emit cortexFailed(reason); });
+    }
+
     Q_INVOKABLE void addNote(const QString &text) {
         if (addNoteProcess.state() != QProcess::NotRunning)
             return;
@@ -675,6 +684,8 @@ signals:
     void wavesReady(const QVariant &result);
     void wavesFailed(const QString &reason);
     void numbersReady(const QVariant &result);
+    void cortexReady(const QVariant &result);
+    void cortexFailed(const QString &reason);
     void numbersFailed(const QString &reason);
     void spaceReady(const QString &action, const QVariant &result);
     void spaceFailed(const QString &reason);
@@ -944,6 +955,7 @@ private:
     QProcess searchProcess;
     QProcess spaceProcess;
     QProcess numbersProcess;
+    QProcess cortexProcess;
     QProcess wavesProcess;
     QProcess browserSearchesProcess;
     QProcess projectsProcess;

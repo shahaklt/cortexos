@@ -104,6 +104,7 @@ ApplicationWindow {
         {divider: true},
         {key: "navigator", label: qsTr("Navigator"), icon: "⌖"},
         {key: "numbers", label: qsTr("Numbers"), icon: "▥"},
+        {key: "cortex", label: qsTr("Cortex CLI"), icon: "⌘"},
         {key: "table", label: qsTr("Table"), icon: "▦"},
         {divider: true},
         {key: "you", label: qsTr("You"), icon: "◍"},
@@ -139,6 +140,7 @@ ApplicationWindow {
         case "search": omnibox.open(); break
         case "navigator": navigator.open(); break
         case "numbers": numbers.open(); break
+        case "cortex": cortexCli.open(); break
         case "table": tableBuilder.open(); break
         case "review": review.open(); break
         case "you": youView.open(); break
@@ -219,6 +221,7 @@ ApplicationWindow {
 
     SpaceDialog { id: spaces }
     NumbersDialog { id: numbers }
+    CortexCliDialog { id: cortexCli }
     YouDialog { id: youView }
     ResumeCard {
         id: resumeCard

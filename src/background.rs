@@ -48,6 +48,7 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| link_sync_loop(record));
         scope.spawn(|| link_serve_loop(record));
         scope.spawn(|| backup_loop(record));
+        scope.spawn(|| skills_loop(record));
         #[cfg(windows)]
         scope.spawn(|| crate::screen_grab::hotkey_loop(record));
     });
@@ -315,6 +316,23 @@ fn global_loop(record: &Record) {
             }
         }
         std::thread::sleep(Duration::from_secs(60));
+    }
+}
+
+/// Keeps the record and the agents' skill folders in step: new skills go into the record (and
+/// from there to linked devices); skills from other devices are installed here. Every two minutes.
+fn skills_loop(record: &Record) {
+    let Some(home) = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from) else { return };
+    loop {
+        let dirs = crate::skills::default_dirs(&home);
+        if !dirs.is_empty() {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
+            let report = record.skills_sync(&dirs, now, true);
+            for problem in report.problems {
+                eprintln!("Skills: {problem}");
+            }
+        }
+        std::thread::sleep(Duration::from_secs(120));
     }
 }
 

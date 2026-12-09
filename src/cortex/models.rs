@@ -1,0 +1,265 @@
+//! The user's model registry and how a difficulty level picks from it.
+//!
+//! Each model declares the levels it can handle (1 light … 4 frontier), what it costs per million
+//! tokens, and whether it can edit files itself (the agent CLIs can; plain APIs only answer).
+//! Rates are estimates the user can edit; they drive the savings figures, not billing.
+
+use super::difficulty::Level;
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ModelSpec {
+    pub id: String,
+    /// `claude`, `codex`, `gemini`, `ollama`, `openai` or `command`.
+    pub provider: String,
+    /// The provider's model name (an alias such as `sonnet` for `claude`).
+    #[serde(default)]
+    pub model: String,
+    /// `command` provider: a shell command that reads the prompt on stdin and prints the answer.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// `ollama` / `openai`: the API base URL (`openai` needs `allow_api_keys`).
+    #[serde(default)]
+    pub base_url: Option<String>,
+    /// `openai`: the environment variable that holds the API key (the key itself is never stored).
+    #[serde(default)]
+    pub key_env: Option<String>,
+    pub min_level: u8,
+    pub max_level: u8,
+    #[serde(default)]
+    pub in_per_mtok: f64,
+    #[serde(default)]
+    pub out_per_mtok: f64,
+    /// May plan and combine other agents' work.
+    #[serde(default)]
+    pub orchestrator: bool,
+    /// Edits files in the working directory itself.
+    #[serde(default)]
+    pub edits: bool,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl ModelSpec {
+    /// Cost of one call, from the configured rates.
+    pub fn cost(&self, tokens_in: u64, tokens_out: u64) -> f64 {
+        (tokens_in as f64 * self.in_per_mtok + tokens_out as f64 * self.out_per_mtok) / 1_000_000.0
+    }
+    /// A single number to rank models by price: output is about a quarter of what a coding call reads.
+    pub fn blended(&self) -> f64 {
+        self.in_per_mtok + self.out_per_mtok * 0.25
+    }
+    pub fn covers(&self, level: Level) -> bool {
+        self.min_level <= level.number() && level.number() <= self.max_level
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Config {
+    pub models: Vec<ModelSpec>,
+    /// `eco` starts one level lower and escalates on failure, `balanced` right-sizes, `max` goes one up.
+    pub mode: String,
+    #[serde(default)]
+    pub budget_usd_day: Option<f64>,
+    /// Token budget for the shared-memory brief every agent gets.
+    pub brief_tokens: usize,
+    pub max_subtasks: usize,
+    /// Agents running at once.
+    pub parallel: usize,
+    /// `acceptEdits` lets agent CLIs edit files; `plan` keeps them read-only.
+    pub permission: String,
+    pub max_output_tokens: u32,
+    pub timeout_secs: u64,
+    /// Off by default: cortex-cli runs on your subscriptions (the agent CLIs' own logins), and
+    /// API keys in the environment are stripped from the agents it starts so they can never bill.
+    /// Turn on only to allow the `openai` provider and keep API keys in agents' environments.
+    #[serde(default)]
+    pub allow_api_keys: bool,
+    /// Added to every difficulty score; `/route harder|easier` moves it.
+    #[serde(default)]
+    pub bias: i32,
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            models: Vec::new(),
+            mode: "balanced".into(),
+            budget_usd_day: None,
+            brief_tokens: 1200,
+            max_subtasks: 5,
+            parallel: 3,
+            permission: "acceptEdits".into(),
+            max_output_tokens: 4000,
+            timeout_secs: 900,
+            bias: 0,
+            allow_api_keys: false,
+        }
+    }
+}
+
+fn spec(id: &str, provider: &str, model: &str, levels: (u8, u8), rates: (f64, f64), orchestrator: bool, edits: bool) -> ModelSpec {
+    ModelSpec {
+        id: id.into(), provider: provider.into(), model: model.into(), command: None, base_url: None, key_env: None,
+        min_level: levels.0, max_level: levels.1, in_per_mtok: rates.0, out_per_mtok: rates.1, orchestrator, edits, enabled: true,
+    }
+}
+
+pub fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
+}
+
+impl Config {
+    /// A starting registry from the tools found on this machine. Rates are rough list prices.
+    pub fn detect() -> Config {
+        let mut config = Config::default();
+        if on_path("claude") {
+            config.models.push(spec("claude-haiku", "claude", "haiku", (1, 2), (1.0, 5.0), false, true));
+            config.models.push(spec("claude-sonnet", "claude", "sonnet", (2, 3), (3.0, 15.0), true, true));
+            config.models.push(spec("claude-opus", "claude", "opus", (3, 4), (15.0, 75.0), true, true));
+        }
+        if on_path("codex") {
+            config.models.push(spec("codex", "codex", "", (2, 4), (1.25, 10.0), true, true));
+        }
+        if on_path("gemini") {
+            config.models.push(spec("gemini", "gemini", "", (1, 3), (0.3, 2.5), true, true));
+        }
+        if on_path("ollama") {
+            config.models.push(spec("ollama-local", "ollama", "qwen2.5-coder:7b", (1, 1), (0.0, 0.0), false, false));
+        }
+        config
+    }
+
+    pub fn path() -> std::io::Result<PathBuf> {
+        let record = crate::record_location::default_record_path()?;
+        Ok(record.parent().map(Path::to_path_buf).unwrap_or_default().join("cortex-cli.json"))
+    }
+
+    /// Loads the saved registry, or detects one and saves it.
+    pub fn load() -> Result<Config, String> {
+        let path = Config::path().map_err(|err| err.to_string())?;
+        match std::fs::read_to_string(&path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display())),
+            Err(_) => {
+                let config = Config::detect();
+                config.save()?;
+                Ok(config)
+            }
+        }
+    }
+
+    pub fn save(&self) -> Result<(), String> {
+        let path = Config::path().map_err(|err| err.to_string())?;
+        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
+        // Write beside the file and rename, so a crash never leaves half a config.
+        let temp = path.with_extension("json.tmp");
+        std::fs::write(&temp, text).and_then(|_| std::fs::rename(&temp, &path)).map_err(|err| err.to_string())
+    }
+
+    pub fn get(&self, id: &str) -> Option<&ModelSpec> {
+        self.models.iter().find(|model| model.id == id)
+    }
+
+    /// The model to use for a level. One model per agent for its whole life: switching mid-session
+    /// would throw away the provider's prompt cache, so escalation starts a fresh call instead.
+    pub fn pick(&self, level: Level, avoid: &[String]) -> Option<&ModelSpec> {
+        let effective = match self.mode.as_str() {
+            "eco" => level.down(),
+            "max" => level.up(),
+            _ => level,
+        };
+        let usable = |model: &&ModelSpec| model.enabled && !avoid.contains(&model.id);
+        let covering: Vec<&ModelSpec> = self.models.iter().filter(usable).filter(|m| m.covers(effective)).collect();
+        let choice = match self.mode.as_str() {
+            "balanced" => covering.iter().copied().min_by(|a, b| {
+                let fit = |m: &ModelSpec| m.max_level as i32 - effective.number() as i32;
+                fit(a).cmp(&fit(b)).then(a.blended().total_cmp(&b.blended()))
+            }),
+            _ => covering.iter().copied().min_by(|a, b| a.blended().total_cmp(&b.blended())),
+        };
+        // Nothing covers it: the nearest model that is at least strong enough, else the strongest.
+        choice.or_else(|| {
+            let usable_all: Vec<&ModelSpec> = self.models.iter().filter(usable).collect();
+            usable_all
+                .iter()
+                .copied()
+                .filter(|m| m.max_level >= effective.number())
+                .min_by(|a, b| a.blended().total_cmp(&b.blended()))
+                .or_else(|| usable_all.iter().copied().max_by_key(|m| m.max_level))
+        })
+    }
+
+    /// Who plans and combines: an orchestrator-capable model that covers the whole task's level.
+    pub fn pick_orchestrator(&self, level: Level) -> Option<&ModelSpec> {
+        let capable = |m: &&ModelSpec| m.enabled && m.orchestrator;
+        let by_cost = |a: &&ModelSpec, b: &&ModelSpec| a.blended().total_cmp(&b.blended());
+        self.models
+            .iter()
+            .filter(capable)
+            .filter(|m| m.covers(level) || m.max_level >= level.number())
+            .min_by(by_cost)
+            .or_else(|| self.models.iter().filter(capable).max_by_key(|m| m.max_level))
+    }
+
+    /// The strongest, priciest model: what every call would have used with no routing.
+    pub fn baseline(&self) -> Option<&ModelSpec> {
+        self.models.iter().filter(|m| m.enabled).max_by(|a, b| a.blended().total_cmp(&b.blended()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn registry(mode: &str) -> Config {
+        Config {
+            mode: mode.into(),
+            models: vec![
+                spec("local", "ollama", "q", (1, 1), (0.0, 0.0), false, false),
+                spec("haiku", "claude", "haiku", (1, 2), (1.0, 5.0), false, true),
+                spec("sonnet", "claude", "sonnet", (2, 3), (3.0, 15.0), true, true),
+                spec("opus", "claude", "opus", (3, 4), (15.0, 75.0), true, true),
+            ],
+            ..Config::default()
+        }
+    }
+    fn id(config: &Config, level: Level) -> String {
+        config.pick(level, &[]).unwrap().id.clone()
+    }
+
+    #[test]
+    fn balanced_right_sizes_each_level() {
+        let c = registry("balanced");
+        assert_eq!(id(&c, Level::Light), "local");
+        assert_eq!(id(&c, Level::Standard), "haiku");
+        assert_eq!(id(&c, Level::Heavy), "sonnet");
+        assert_eq!(id(&c, Level::Frontier), "opus");
+    }
+
+    #[test]
+    fn eco_starts_a_level_lower_and_max_a_level_higher() {
+        assert_eq!(id(&registry("eco"), Level::Heavy), "haiku");
+        assert_eq!(id(&registry("max"), Level::Standard), "sonnet");
+    }
+
+    #[test]
+    fn avoid_and_disabled_models_are_skipped_and_the_orchestrator_is_capable() {
+        let mut c = registry("balanced");
+        assert_eq!(c.pick(Level::Heavy, &["sonnet".into()]).unwrap().id, "opus");
+        c.models[3].enabled = false;
+        assert_eq!(c.pick(Level::Frontier, &[]).unwrap().id, "sonnet");
+        assert_eq!(c.pick_orchestrator(Level::Frontier).unwrap().id, "sonnet");
+        assert_eq!(c.baseline().unwrap().id, "sonnet");
+    }
+
+    #[test]
+    fn costs_use_the_configured_rates() {
+        let c = registry("balanced");
+        assert!((c.get("sonnet").unwrap().cost(1_000_000, 100_000) - 4.5).abs() < 1e-9);
+    }
+}

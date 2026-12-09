@@ -1,0 +1,16 @@
+//! cortex-cli core: a coding-agent orchestrator that combines the models the user has, sends each
+//! task and subtask to the cheapest model that can handle it, and keeps one shared memory (the
+//! cortexOS record) so every agent it spawns starts from the same knowledge.
+//!
+//! - `difficulty`: scores a prompt in microseconds, with no model call.
+//! - `models`: the user's model registry, plus how a level and a mode pick a model.
+//! - `providers`: one `complete` call over Claude Code, Codex, Gemini, Ollama, any
+//!   OpenAI-compatible API, or a custom command.
+//! - `usage`: what every spawned agent used, kept in the record for the app and the CLI to show.
+//! - `orchestrate`: plan, route, run in parallel, escalate on failure, combine, remember.
+
+pub mod difficulty;
+pub mod models;
+pub mod orchestrate;
+pub mod providers;
+pub mod usage;

@@ -135,6 +135,7 @@ Rectangle {
                 spacing: 1
                 Caps { text: qsTr("Look ahead"); Layout.topMargin: 4 }
                 NavLink { key: "numbers"; text: qsTr("Numbers"); indent: 8 }
+                NavLink { key: "cortex"; text: qsTr("Cortex CLI"); indent: 8 }
                 NavLink { key: "navigator"; text: qsTr("Navigator"); indent: 8 }
                 Caps { text: qsTr("Organise"); Layout.topMargin: 4 }
                 NavLink { key: "lab"; text: qsTr("Lab"); indent: 8 }

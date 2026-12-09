@@ -161,6 +161,7 @@ impl Record {
                         agent_work.push(item(row));
                     }
                 }
+                "skills" => {}
                 "git" => {
                     if commits.len() < per_section {
                         commits.push(item(row));
@@ -181,6 +182,16 @@ impl Record {
         let mut files: Vec<_> = files.into_iter().collect();
         files.sort_by(|a, b| b.1.0.cmp(&a.1.0));
         files.truncate(per_section);
+        // What earlier agent sessions concluded: decisions, lessons and failures, newest first.
+        let mut agent_notes: Vec<Value> = Vec::new();
+        if let Some(id) = project_id {
+            for kind in ["decision", "lesson", "failure"] {
+                let filter = crate::agent_memory::EventFilter { kind: Some(kind), project_id: Some(id), since, limit: per_section.min(5) as u32, ..Default::default() };
+                agent_notes.extend(self.agent_events(&filter, false)?);
+            }
+            agent_notes.sort_by(|a, b| b["at"].as_i64().cmp(&a["at"].as_i64()));
+            agent_notes.truncate(per_section);
+        }
         let project_value = match project_id {
             Some(id) => self
                 .read(|db| {
@@ -205,6 +216,8 @@ impl Record {
             "files": files.into_iter().map(|(path, (at, changes, id))| json!({"path": path, "last_changed": at, "changes": changes, "latest_id": id})).collect::<Vec<_>>(),
             "commits": commits,
             "related": related,
+            "handoff": project_id.and_then(|id| self.latest_handoff(Some(id)).ok().flatten()),
+            "agent_notes": agent_notes,
             "hint": "read_entry gives the full text of any item",
         }))
     }
@@ -259,6 +272,11 @@ mod tests {
         assert!(!pack.to_string().contains("Groceries"));
         assert!(!pack.to_string().contains("elsewhere"));
         assert!(pack["agent_work"].to_string().contains("retry"), "{pack:#}");
+        record.log_agent_event("claude-code", &crate::agent_memory::Event { kind: "handoff", summary: "Retry half done", outcome: Some("partial"), files: vec![], commands: vec![], next_steps: Some("finish it"), project_path: Some(&path) }, now - 10).unwrap();
+        record.log_agent_event("claude-code", &crate::agent_memory::Event { kind: "lesson", summary: "Run tests with TZ=UTC", outcome: None, files: vec![], commands: vec![], next_steps: None, project_path: Some(&path) }, now - 9).unwrap();
+        let pack = record.context_pack(&path, now - 14 * 86_400, 10).unwrap();
+        assert!(pack["handoff"]["text"].as_str().unwrap().contains("next: finish it"), "{pack:#}");
+        assert!(pack["agent_notes"].to_string().contains("TZ=UTC"), "{pack:#}");
         // By project name: the same pack, with the project's details.
         let by_name = record.context_pack("harbour", now - 14 * 86_400, 10).unwrap();
         assert_eq!(by_name["project"]["name"], "Harbour");

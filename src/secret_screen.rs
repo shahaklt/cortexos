@@ -57,6 +57,28 @@ pub(crate) fn mask(text: &str) -> Cow<'_, str> {
     Cow::Owned(masked)
 }
 
+/// Text that reads like a password, code or key screen; it is not kept at all.
+pub(crate) fn looks_sensitive(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    [
+        "password",
+        "api key",
+        "api_key",
+        "access token",
+        "secret key",
+        "private key",
+        "verification code",
+        "recovery code",
+        "bearer ",
+        "postgres://",
+        "postgresql://",
+        "mongodb://",
+        "otpauth://",
+    ]
+    .iter()
+    .any(|phrase| lower.contains(phrase))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

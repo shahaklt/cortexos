@@ -1,0 +1,454 @@
+//! The orchestration loop. A task is scored once. Light and standard tasks go straight to one
+//! right-sized agent with no orchestrator, because planning is itself tokens. Heavy and frontier
+//! tasks get a planner (an orchestrator-capable model sized to the task) that splits the work;
+//! each subtask is scored on its own and sent to its own model; independent subtasks run in
+//! parallel (those touching the same files never do); a failed subtask is retried once on a
+//! stronger model; the planner combines the results. Every agent starts from the same shared
+//! memory: the cortexOS brief for the request plus the project's last handoff.
+//!
+//! Token discipline: the shared brief goes first and is identical for every agent, so providers'
+//! prompt caches hit; each agent keeps one model for its life; later agents see earlier results
+//! only as short summaries; workers are told to answer tersely; identical read-only calls come
+//! from an exact-match cache; and a daily budget stops runs before they start.
+
+use super::difficulty::{Assessment, Level, Signals, assess};
+use super::models::{Config, ModelSpec};
+use super::providers::{self, Completion};
+use crate::Record;
+use crate::agent_memory::Event as Memory;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use std::sync::Mutex;
+use std::sync::mpsc::Sender;
+
+#[derive(Clone, Debug)]
+pub enum Event {
+    RunStarted { run: i64, level: Level, score: u8, reasons: Vec<String>, mode: String },
+    Planned { subtasks: Vec<(String, String, u8)> },
+    AgentStarted { agent: String, role: String, model: String, level: u8, task: String },
+    AgentDone { agent: String, ok: bool, text: String, tokens_in: u64, tokens_out: u64, cost: f64, millis: u64, cached: bool },
+    Finished { run: i64, ok: bool, text: String, cost: f64, baseline: f64, tokens: u64 },
+    Note(String),
+}
+
+#[derive(Debug)]
+pub struct RunResult {
+    pub run_id: i64,
+    pub ok: bool,
+    pub text: String,
+    pub cost: f64,
+    pub baseline: f64,
+    pub tokens_in: u64,
+    pub tokens_out: u64,
+    pub level: Level,
+}
+
+const WORKER_SYSTEM: &str = "You are one engineer on a team. Do exactly the task given. Use the shared memory only if it helps. \
+Do not explore beyond the files the task names. Do not restate the task or narrate. Reply with the result: what changed, or the answer, in as few words as is clear.";
+const PLANNER_SYSTEM: &str = "You plan work for a team of coding agents. Reply with JSON only, no prose.";
+const SYNTH_SYSTEM: &str = "You combine the results of several engineers into one short final report for the user: what was done, anything that failed, what to check. No preamble.";
+
+#[derive(Default)]
+struct Ledger {
+    cost: f64,
+    baseline: f64,
+    tokens_in: u64,
+    tokens_out: u64,
+}
+
+struct Ctx<'a> {
+    record: &'a Record,
+    config: &'a Config,
+    cwd: &'a Path,
+    tx: &'a Sender<Event>,
+    run: i64,
+    ledger: &'a Mutex<Ledger>,
+    /// Shared memory, identical for every agent so provider prompt caches hit.
+    prefix: &'a str,
+}
+
+#[derive(Clone)]
+struct Sub {
+    id: String,
+    task: String,
+    files: Vec<String>,
+    deps: Vec<String>,
+    level: Level,
+}
+
+fn now() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
+}
+
+fn clip(text: &str, max: usize) -> String {
+    let flat = text.trim();
+    if flat.chars().count() <= max {
+        flat.to_owned()
+    } else {
+        format!("{}…", flat.chars().take(max).collect::<String>())
+    }
+}
+
+/// Uncommitted diff size, as a hint that the working tree is mid-change. Best effort.
+fn diff_lines(cwd: &Path) -> usize {
+    std::process::Command::new("git")
+        .current_dir(cwd)
+        .args(["diff", "--numstat"])
+        .output()
+        .ok()
+        .map(|out| {
+            String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .map(|line| line.split_whitespace().take(2).filter_map(|n| n.parse::<usize>().ok()).sum::<usize>())
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
+/// The shared memory every agent starts from: the cortexOS brief for this request and the last
+/// handoff for the project. Empty when the record has nothing, so no tokens are spent on it.
+pub fn shared_context(record: &Record, config: &Config, task: &str, cwd: &Path) -> String {
+    let mut text = String::new();
+    if let Ok(brief) = record.brief(task, config.brief_tokens, now())
+        && !brief.trim().is_empty()
+    {
+        text.push_str("# Shared memory (cortexOS)\n");
+        text.push_str(brief.trim());
+        text.push('\n');
+    }
+    let project = cwd.to_str().and_then(|path| record.resolve_project(path).ok().flatten());
+    if let Some(handoff) = project.and_then(|id| record.latest_handoff(Some(id)).ok().flatten()) {
+        text.push_str("\n# Last handoff on this project\n");
+        text.push_str(&clip(handoff["text"].as_str().unwrap_or_default(), 1200));
+        text.push('\n');
+    }
+    clip(&text, config.brief_tokens * 4)
+}
+
+fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level, system: &str, prompt: &str, label: &str) -> Result<Completion, String> {
+    let _ = ctx.tx.send(Event::AgentStarted { agent: agent.into(), role: role.into(), model: spec.id.clone(), level: level.number(), task: clip(label, 120) });
+    let baseline = ctx.config.baseline();
+    let price = |tokens_in: u64, tokens_out: u64| baseline.map_or(0.0, |m| m.cost(tokens_in, tokens_out));
+    // Only read-only answers are cached: an editing agent's answer depends on the files it saw.
+    let cacheable = !spec.edits || ctx.config.permission == "plan";
+    let key = Sha256::digest(format!("{}\n{}\n{}", spec.id, system, prompt).as_bytes());
+    if cacheable
+        && let Ok(Some((text, tokens_out))) = ctx.record.cortex_cache_get(key.as_slice())
+    {
+        let tokens_in = providers::estimate_tokens(system) + providers::estimate_tokens(prompt);
+        let _ = ctx.record.cortex_add_call(
+            &crate::cortex::usage::CallRow { run_id: ctx.run, agent, role, model: &spec.id, level: level.number(), task: label, tokens_in: 0, tokens_out: 0, exact: true, cost_usd: 0.0, baseline_usd: price(tokens_in, tokens_out), millis: 0, status: "ok", cached: true },
+            now(),
+        );
+        ctx.ledger.lock().unwrap().baseline += price(tokens_in, tokens_out);
+        let _ = ctx.tx.send(Event::AgentDone { agent: agent.into(), ok: true, text: text.clone(), tokens_in: 0, tokens_out: 0, cost: 0.0, millis: 0, cached: true });
+        return Ok(Completion { text, tokens_in: 0, tokens_out: 0, exact: true, cost_usd: Some(0.0), millis: 0 });
+    }
+    let outcome = providers::complete(spec, ctx.config, system, prompt, ctx.cwd);
+    match outcome {
+        Ok(done) => {
+            let cost = done.cost_usd.unwrap_or_else(|| spec.cost(done.tokens_in, done.tokens_out));
+            let base = price(done.tokens_in, done.tokens_out).max(cost);
+            let _ = ctx.record.cortex_add_call(
+                &crate::cortex::usage::CallRow { run_id: ctx.run, agent, role, model: &spec.id, level: level.number(), task: label, tokens_in: done.tokens_in, tokens_out: done.tokens_out, exact: done.exact, cost_usd: cost, baseline_usd: base, millis: done.millis, status: "ok", cached: false },
+                now(),
+            );
+            {
+                let mut ledger = ctx.ledger.lock().unwrap();
+                ledger.cost += cost;
+                ledger.baseline += base;
+                ledger.tokens_in += done.tokens_in;
+                ledger.tokens_out += done.tokens_out;
+            }
+            if cacheable && !done.text.trim().is_empty() {
+                let _ = ctx.record.cortex_cache_put(key.as_slice(), &done.text, done.tokens_out, now());
+            }
+            let _ = ctx.tx.send(Event::AgentDone { agent: agent.into(), ok: true, text: done.text.clone(), tokens_in: done.tokens_in, tokens_out: done.tokens_out, cost, millis: done.millis, cached: false });
+            Ok(done)
+        }
+        Err(error) => {
+            let _ = ctx.record.cortex_add_call(
+                &crate::cortex::usage::CallRow { run_id: ctx.run, agent, role, model: &spec.id, level: level.number(), task: label, tokens_in: providers::estimate_tokens(prompt), tokens_out: 0, exact: false, cost_usd: 0.0, baseline_usd: 0.0, millis: 0, status: "error", cached: false },
+                now(),
+            );
+            let _ = ctx.tx.send(Event::AgentDone { agent: agent.into(), ok: false, text: error.clone(), tokens_in: 0, tokens_out: 0, cost: 0.0, millis: 0, cached: false });
+            Err(error)
+        }
+    }
+}
+
+/// Reads the planner's JSON leniently: the first `{` to the last `}`.
+fn parse_plan(text: &str, config: &Config, whole: Level) -> Option<Vec<Sub>> {
+    let (start, end) = (text.find('{')?, text.rfind('}')?);
+    let value: Value = serde_json::from_str(text.get(start..=end)?).ok()?;
+    let strings = |v: &Value| v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()).unwrap_or_default();
+    let mut subs: Vec<Sub> = Vec::new();
+    for (index, item) in value["subtasks"].as_array()?.iter().take(config.max_subtasks.max(1)).enumerate() {
+        let task = item["task"].as_str()?.trim();
+        if task.is_empty() {
+            continue;
+        }
+        let id = item["id"].as_str().map(str::to_owned).filter(|id| !id.is_empty() && !subs.iter().any(|s| s.id == *id)).unwrap_or_else(|| format!("t{}", index + 1));
+        // The planner knows the context, so its difficulty hint wins; without one, score the text.
+        let level = item["level"].as_i64().map(Level::from_number).unwrap_or_else(|| assess(task, &Signals::default(), config.bias).level.min(whole));
+        subs.push(Sub { id, task: task.to_owned(), files: strings(&item["files"]), deps: strings(&item["deps"]), level });
+    }
+    (!subs.is_empty()).then_some(subs)
+}
+
+fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String>>) -> Result<String, String> {
+    let mut prompt = String::new();
+    if !ctx.prefix.is_empty() {
+        prompt.push_str(ctx.prefix);
+        prompt.push_str("\n\n");
+    }
+    for dep in &sub.deps {
+        if let Some(Ok(result)) = finished.get(dep) {
+            prompt.push_str(&format!("# Result of {dep}\n{}\n\n", clip(result, 800)));
+        }
+    }
+    prompt.push_str(&format!("# Your task ({})\n{}", sub.id, sub.task));
+    let mut level = sub.level;
+    let mut avoid: Vec<String> = Vec::new();
+    loop {
+        let Some(spec) = ctx.config.pick(level, &avoid) else { return Err("no enabled model can take this".into()) };
+        match agent_call(ctx, &sub.id, "worker", spec, level, WORKER_SYSTEM, &prompt, &sub.task) {
+            Ok(done) if !done.text.trim().is_empty() => return Ok(done.text),
+            failure => {
+                // One retry on a stronger model, as a fresh call: a switch mid-session would lose the cache.
+                let reason = failure.err().unwrap_or_else(|| "empty answer".into());
+                avoid.push(spec.id.clone());
+                let next = level.up();
+                if avoid.len() > 1 || ctx.config.pick(next, &avoid).is_none() {
+                    return Err(reason);
+                }
+                let _ = ctx.tx.send(Event::Note(format!("{}: {} failed ({reason}); retrying on a stronger model", sub.id, spec.id)));
+                level = next;
+            }
+        }
+    }
+}
+
+pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender<Event>) -> Result<RunResult, String> {
+    let task = task.trim();
+    if task.is_empty() {
+        return Err("Give me a task".into());
+    }
+    if config.models.iter().all(|m| !m.enabled) {
+        return Err("No models are enabled. Run `cortex-cli models` to see them.".into());
+    }
+    if let Some(limit) = config.budget_usd_day {
+        let spent = record.cortex_spent_since(now() - 86_400).map_err(|e| e.to_string())?;
+        if spent >= limit {
+            return Err(format!("Daily budget reached (${spent:.2} of ${limit:.2}). Raise it with `cortex-cli budget <dollars>`."));
+        }
+    }
+    let Assessment { score, level, reasons } = assess(task, &Signals { diff_lines: diff_lines(cwd) }, config.bias);
+    let project = cwd.to_str().map(str::to_owned);
+    let run = record.cortex_start_run(task, project.as_deref(), &config.mode, level.number(), now()).map_err(|e| e.to_string())?;
+    let _ = tx.send(Event::RunStarted { run, level, score, reasons, mode: config.mode.clone() });
+    let prefix = shared_context(record, config, task, cwd);
+    let ledger = Mutex::new(Ledger::default());
+    let ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix };
+
+    // Easy work skips the planner: planning is tokens too.
+    let planner = if level >= Level::Heavy { config.pick_orchestrator(level) } else { None };
+    let mut subs: Vec<Sub> = vec![Sub { id: "main".into(), task: task.to_owned(), files: vec![], deps: vec![], level }];
+    if let Some(planner) = planner {
+        let mut prompt = String::new();
+        if !prefix.is_empty() {
+            prompt.push_str(&prefix);
+            prompt.push_str("\n\n");
+        }
+        prompt.push_str(&format!(
+            "# Task\n{task}\n\nSplit it into at most {} subtasks that different engineers can do, in parallel where they do not depend on each other. \
+Reply with JSON only: {{\"subtasks\":[{{\"id\":\"a\",\"task\":\"self-contained instruction\",\"files\":[\"paths it will touch\"],\"deps\":[\"ids it needs first\"],\"level\":1}}]}} \
+where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not separable.",
+            config.max_subtasks
+        ));
+        match agent_call(&ctx, "planner", "orchestrator", planner, level, PLANNER_SYSTEM, &prompt, task) {
+            Ok(done) => match parse_plan(&done.text, config, level) {
+                Some(plan) => subs = plan,
+                None => {
+                    let _ = tx.send(Event::Note("the planner's reply was not a plan; running the task as one piece".into()));
+                }
+            },
+            Err(error) => {
+                let _ = tx.send(Event::Note(format!("planning failed ({error}); running the task as one piece")));
+            }
+        }
+    }
+    let _ = tx.send(Event::Planned { subtasks: subs.iter().map(|s| (s.id.clone(), clip(&s.task, 100), s.level.number())).collect() });
+
+    let all_ids: HashSet<String> = subs.iter().map(|s| s.id.clone()).collect();
+    let mut finished: HashMap<String, Result<String, String>> = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut pending = subs.clone();
+    while !pending.is_empty() {
+        let mut claimed: HashSet<String> = HashSet::new();
+        let (mut wave, mut rest): (Vec<Sub>, Vec<Sub>) = (Vec::new(), Vec::new());
+        for sub in pending {
+            let ready = sub.deps.iter().all(|dep| finished.contains_key(dep) || !all_ids.contains(dep));
+            let clash = sub.files.iter().any(|file| claimed.contains(file));
+            if ready && !clash && wave.len() < config.parallel.max(1) {
+                claimed.extend(sub.files.iter().cloned());
+                wave.push(sub);
+            } else {
+                rest.push(sub);
+            }
+        }
+        if wave.is_empty() {
+            // A dependency cycle: break it by running the first one.
+            wave.push(rest.remove(0));
+        }
+        pending = rest;
+        let results: Vec<(String, Result<String, String>)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = wave.iter().map(|sub| scope.spawn(|| (sub.id.clone(), worker(&ctx, sub, &finished)))).collect();
+            handles.into_iter().map(|h| h.join().unwrap_or_else(|_| ("?".into(), Err("agent crashed".into())))).collect()
+        });
+        for (id, result) in results {
+            order.push(id.clone());
+            finished.insert(id, result);
+        }
+    }
+
+    let failed: Vec<&String> = order.iter().filter(|id| finished[*id].is_err()).collect();
+    let text = if subs.len() > 1 {
+        let mut report = String::new();
+        for id in &order {
+            match &finished[id] {
+                Ok(result) => report.push_str(&format!("## {id}\n{}\n\n", clip(result, 1500))),
+                Err(error) => report.push_str(&format!("## {id}\nFAILED: {error}\n\n")),
+            }
+        }
+        match planner {
+            Some(planner) if failed.len() < subs.len() => {
+                let prompt = format!("# Task\n{task}\n\n# Results\n{report}");
+                agent_call(&ctx, "planner", "orchestrator", planner, level, SYNTH_SYSTEM, &prompt, "combine results").map(|d| d.text).unwrap_or(report)
+            }
+            _ => report,
+        }
+    } else {
+        match &finished["main"] {
+            Ok(text) => text.clone(),
+            Err(error) => format!("FAILED: {error}"),
+        }
+    };
+    let ok = failed.is_empty();
+    let ledger = ledger.into_inner().unwrap();
+    let files: Vec<&str> = subs.iter().flat_map(|s| s.files.iter().map(String::as_str)).collect();
+    let _ = record.log_agent_event(
+        "cortex-cli",
+        &Memory {
+            kind: "handoff",
+            summary: &format!("{} → {}", clip(task, 300), clip(&text, 800)),
+            outcome: Some(if ok { "success" } else if failed.len() < subs.len() { "partial" } else { "failure" }),
+            files,
+            commands: vec![],
+            next_steps: None,
+            project_path: project.as_deref(),
+        },
+        now(),
+    );
+    let _ = record.cortex_finish_run(run, if ok { "ok" } else { "failed" }, now());
+    let _ = tx.send(Event::Finished { run, ok, text: text.clone(), cost: ledger.cost, baseline: ledger.baseline, tokens: ledger.tokens_in + ledger.tokens_out });
+    Ok(RunResult { run_id: run, ok, text, cost: ledger.cost, baseline: ledger.baseline, tokens_in: ledger.tokens_in, tokens_out: ledger.tokens_out, level })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cortex::models::Config;
+    use std::sync::mpsc::channel;
+
+    /// A fake model: answers a planning request with a two-subtask plan, anything else with an echo.
+    fn fake(directory: &Path) -> String {
+        let script = directory.join("model.sh");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nin=$(cat)\ncase \"$in\" in\n*'\"subtasks\"'*) echo '{\"subtasks\":[{\"id\":\"a\",\"task\":\"rename a variable\",\"files\":[\"x.rs\"],\"level\":1},{\"id\":\"b\",\"task\":\"design the storage layer\",\"files\":[\"y.rs\"],\"level\":3},{\"id\":\"c\",\"task\":\"touch x again\",\"files\":[\"x.rs\"],\"deps\":[\"a\"],\"level\":1}]}';;\n*FAILME*) echo 'boom' >&2; exit 1;;\n*) echo \"done: $(echo \"$in\" | tail -1 | cut -c1-40)\";;\nesac\n",
+        )
+        .unwrap();
+        format!("sh {}", script.display())
+    }
+
+    fn command(id: &str, level: (u8, u8), price: f64, orchestrator: bool, line: &str) -> ModelSpec {
+        ModelSpec { id: id.into(), provider: "command".into(), model: String::new(), command: Some(line.into()), base_url: None, key_env: None, min_level: level.0, max_level: level.1, in_per_mtok: price, out_per_mtok: price, orchestrator, edits: false, enabled: true }
+    }
+
+    #[test]
+    fn plans_routes_each_subtask_by_level_runs_them_and_remembers() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let line = fake(directory.path());
+        let config = Config { models: vec![command("cheap", (1, 2), 1.0, false, &line), command("big", (3, 4), 20.0, true, &line)], ..Config::default() };
+        let (tx, rx) = channel();
+        let task = "Redesign the whole codebase's storage layer end to end: find the race condition, optimize performance, and migrate from scratch";
+        let result = run(&record, &config, task, directory.path(), &tx).unwrap();
+        assert!(result.ok, "{result:?}");
+        let events: Vec<Event> = rx.try_iter().collect();
+        let started: Vec<(String, String)> = events.iter().filter_map(|e| match e { Event::AgentStarted { agent, model, .. } => Some((agent.clone(), model.clone())), _ => None }).collect();
+        let model_of = |agent: &str| started.iter().find(|(a, _)| a == agent).map(|(_, m)| m.clone()).unwrap();
+        assert_eq!(model_of("planner"), "big");
+        assert_eq!(model_of("a"), "cheap");
+        assert_eq!(model_of("b"), "big");
+        assert_eq!(model_of("c"), "cheap");
+        // planner + three workers + the combining call
+        assert_eq!(started.len(), 5, "{started:?}");
+        let usage = record.cortex_usage(0, 5).unwrap();
+        assert_eq!(usage["totals"]["calls"], 5);
+        assert!(usage["totals"]["saved_usd"].as_f64().unwrap() > 0.0, "{usage:#}");
+        // The run left a handoff in the shared memory for the next agent.
+        let handoff = record.latest_handoff(None).unwrap().expect("handoff");
+        assert!(handoff["text"].as_str().unwrap().contains("outcome: success"));
+        // Same task again. The first run added to the shared memory, so prompts that include it
+        // changed and rightly miss the cache; any prompt that did not change is answered from it.
+        let (tx, rx) = channel();
+        run(&record, &config, task, directory.path(), &tx).unwrap();
+        let cached = rx.try_iter().filter(|e| matches!(e, Event::AgentDone { cached: true, .. })).count();
+        assert!(cached >= 1, "cached {cached}");
+    }
+
+    #[test]
+    fn easy_tasks_skip_the_planner_and_failures_escalate_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let line = fake(directory.path());
+        let config = Config { models: vec![command("cheap", (1, 2), 1.0, false, &format!("{line}")), command("big", (3, 4), 20.0, true, &line)], ..Config::default() };
+        let (tx, rx) = channel();
+        let result = run(&record, &config, "rename the variable x in src/a.rs", directory.path(), &tx).unwrap();
+        assert!(result.ok);
+        let roles: Vec<String> = rx.try_iter().filter_map(|e| match e { Event::AgentStarted { role, .. } => Some(role), _ => None }).collect();
+        assert_eq!(roles, vec!["worker".to_owned()], "no planner for a light task");
+
+        // The cheap model fails on this prompt; a stronger model gets a fresh try.
+        let failing = Config { models: vec![command("cheap", (1, 2), 1.0, false, "echo boom >&2; exit 1"), command("big", (3, 4), 20.0, true, &line)], ..Config::default() };
+        let (tx, rx) = channel();
+        let result = run(&record, &failing, "rename the variable y in src/b.rs", directory.path(), &tx).unwrap();
+        assert!(result.ok && result.text.starts_with("done:"), "{result:?}");
+        assert!(rx.try_iter().any(|e| matches!(e, Event::Note(note) if note.contains("retrying"))));
+    }
+
+    #[test]
+    fn the_daily_budget_stops_a_run_before_it_starts() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let line = fake(directory.path());
+        let config = Config { models: vec![command("cheap", (1, 4), 1_000_000.0, true, &line)], budget_usd_day: Some(0.000001), ..Config::default() };
+        let (tx, _rx) = channel();
+        run(&record, &config, "rename x in a.rs", directory.path(), &tx).unwrap();
+        let error = run(&record, &config, "rename y in b.rs", directory.path(), &tx).unwrap_err();
+        assert!(error.contains("Daily budget"), "{error}");
+    }
+
+    #[test]
+    fn plans_parse_leniently_and_fall_back_when_they_do_not() {
+        let config = Config::default();
+        let plan = parse_plan("Sure!\n```json\n{\"subtasks\":[{\"task\":\"one\"},{\"id\":\"z\",\"task\":\"two\",\"level\":9}]}\n```", &config, Level::Frontier).unwrap();
+        assert_eq!((plan[0].id.as_str(), plan[1].id.as_str(), plan[1].level), ("t1", "z", Level::Frontier));
+        assert!(parse_plan("no plan here", &config, Level::Heavy).is_none());
+        assert!(parse_plan("{\"subtasks\":[]}", &config, Level::Heavy).is_none());
+    }
+}
