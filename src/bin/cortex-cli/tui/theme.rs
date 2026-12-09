@@ -17,12 +17,14 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// mindcorpus.org: pure black, white type, hairline rules, colour only as particle dots.
     pub fn dark() -> Theme {
+        let c = |r, g, b| Color::Rgb(r, g, b);
         Theme {
-            name: "dark", accent: Color::Rgb(138, 180, 248), ok: Color::Rgb(134, 214, 157), warn: Color::Rgb(240, 198, 116),
-            bad: Color::Rgb(240, 128, 128), info: Color::Rgb(125, 207, 218), dim: Color::Rgb(112, 120, 134), text: Color::Rgb(214, 219, 228),
-            sel: Color::Rgb(38, 46, 62), code: Color::Rgb(199, 160, 235),
-            models: [Color::Rgb(138, 180, 248), Color::Rgb(134, 214, 157), Color::Rgb(240, 198, 116), Color::Rgb(199, 160, 235), Color::Rgb(125, 207, 218), Color::Rgb(240, 150, 120)],
+            name: "dark", accent: c(255, 255, 255), ok: c(124, 255, 107), warn: c(255, 225, 77),
+            bad: c(255, 90, 95), info: c(46, 230, 214), dim: c(120, 120, 120), text: c(236, 236, 236),
+            sel: c(34, 34, 34), code: c(155, 123, 255),
+            models: [c(255, 159, 28), c(124, 255, 107), c(46, 230, 214), c(77, 163, 255), c(155, 123, 255), c(255, 107, 214)],
         }
     }
     pub fn light() -> Theme {
@@ -48,11 +50,11 @@ impl Theme {
         }
     }
     pub fn level(&self, level: u8) -> Color {
-        match level { 1 => self.ok, 2 => self.accent, 3 => self.warn, _ => self.bad }
+        match level { 1 => self.info, 2 => self.ok, 3 => self.warn, _ => self.bad }
     }
     pub fn kind(&self, kind: &str) -> Color {
         match kind {
-            "read" | "agent" => self.accent,
+            "read" | "agent" => self.models[3],
             "search" => self.code,
             "web" => self.info,
             "shell" | "memory" | "cache" => self.ok,

@@ -29,7 +29,7 @@ impl App {
     fn heading(&self, text: &str, width: usize) -> Line<'static> {
         let dim = Style::default().fg(self.theme.dim);
         Line::from(vec![
-            Span::styled(format!(" {text} "), Style::default().fg(self.theme.accent).add_modifier(Modifier::BOLD)),
+            Span::styled(format!(" {} ", text.to_uppercase()), Style::default().fg(self.theme.accent).add_modifier(Modifier::BOLD)),
             Span::styled("─".repeat(width.saturating_sub(uw(text) + 3)), dim),
         ])
     }

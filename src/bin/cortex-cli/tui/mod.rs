@@ -24,7 +24,7 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
-use render::{boxed, markdown, uw, wrap_hard, wrap_spans};
+use render::{label, markdown, uw, wrap_hard, wrap_spans};
 use std::collections::VecDeque;
 use std::error::Error;
 use std::path::PathBuf;
@@ -928,14 +928,14 @@ impl App {
         for item in &self.items {
             match item {
                 Item::Welcome => {
-                    let enabled: Vec<&str> = self.cfg.models.iter().filter(|m| m.enabled).map(|m| m.id.as_str()).collect();
-                    let body = vec![
-                        vec![Span::styled(" Spend as little usage as possible.", Style::default().fg(th.text))],
-                        vec![Span::styled(format!(" {}", truncate(&self.cwd.display().to_string(), 62)), dim)],
-                        vec![Span::styled(if enabled.is_empty() { " no models found: /login, then /models detect".to_owned() } else { format!(" models: {}", truncate(&enabled.join(", "), 60)) }, if enabled.is_empty() { Style::default().fg(th.warn) } else { dim })],
-                        vec![Span::styled(" /help commands · @file · !shell · #remember · ? shortcuts", dim)],
-                    ];
-                    out.extend(boxed(&format!("◆ cortex {}", env!("CARGO_PKG_VERSION")), body, w, th));
+                    let model_dots: Vec<Span<'static>> = self.cfg.models.iter().filter(|m| m.enabled).flat_map(|m| [Span::styled("● ", Style::default().fg(self.model_color(&m.id))), Span::styled(format!("{}  ", m.id), dim)]).collect();
+                    out.push(Line::from(vec![Span::styled("cortex", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled("cli", Style::default().fg(th.dim)), Span::styled(format!("  {}", label("the cheapest way to run many agents")), dim)]));
+                    out.push(Line::from(Span::styled("─".repeat(w.min(60)), dim)));
+                    let mut models = vec![Span::styled(format!("{:<9}", label("models")), dim)];
+                    if model_dots.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); } else { models.extend(model_dots); }
+                    out.push(Line::from(models));
+                    out.push(Line::from(vec![Span::styled(format!("{:<9}", label("folder")), dim), Span::styled(truncate(&self.cwd.display().to_string(), 56), Style::default().fg(th.text))]));
+                    out.push(Line::from(vec![Span::styled(format!("{:<9}", label("keys")), dim), Span::styled("/ commands  @ file  ! shell  # remember  ? help", Style::default().fg(th.text))]));
                 }
                 Item::User(text) => {
                     for (i, line) in text.lines().enumerate() {
@@ -946,7 +946,7 @@ impl App {
                 Item::Error(text) => out.extend(wrap_spans(&[Span::styled(text.clone(), Style::default().fg(th.bad))], w, "✗ ", "  ", Style::default().fg(th.bad))),
                 Item::Text(text) => out.extend(markdown(text, th, w, "  ")),
                 Item::Table(title, rows) => {
-                    out.push(Line::from(Span::styled(format!("  {title}"), Style::default().fg(th.accent).add_modifier(Modifier::BOLD))));
+                    out.push(Line::from(Span::styled(format!("  {}", label(title)), Style::default().fg(th.accent).add_modifier(Modifier::BOLD))));
                     let key_w = rows.iter().map(|(k, _)| uw(k)).max().unwrap_or(0).min(34);
                     for (k, v) in rows {
                         let pad = " ".repeat(key_w.saturating_sub(uw(k)));
@@ -969,6 +969,7 @@ impl App {
     fn draw(&self, frame: &mut Frame) {
         let th = &self.theme;
         let area = frame.area();
+        if th.name == "dark" { frame.render_widget(Block::default().style(Style::default().bg(Color::Black)), area); }
         let dim = Style::default().fg(th.dim);
         let (rows, cursor_row, cursor_col) = self.input.layout((area.width as usize).saturating_sub(6));
         let shown = rows.len().clamp(1, 6);
@@ -1001,13 +1002,13 @@ impl App {
         }
 
         // prompt
-        let border = if self.running { th.dim } else { th.accent };
+        let border = if self.running { th.dim } else { th.text };
         let title = if self.running { format!(" {} working · esc to stop · type to queue ", SPINNER[self.frame % SPINNER.len()]) } else { String::new() };
-        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(border)).title(Span::styled(title, dim));
+        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(Style::default().fg(border)).title(Span::styled(title, dim));
         let top = cursor_row.saturating_sub(shown - 1);
         let mut prompt_lines: Vec<Line> = Vec::new();
         for (i, row) in rows.iter().enumerate().skip(top).take(shown) {
-            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(th.accent)), Span::styled(row.clone(), Style::default().fg(th.text))]));
+            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(th.text)), Span::styled(row.clone(), Style::default().fg(th.text))]));
         }
         if self.input.is_empty() {
             prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.accent)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
@@ -1033,7 +1034,7 @@ impl App {
                 ])
             }).collect();
             frame.render_widget(Clear, rect);
-            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(dim)), rect);
+            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(dim)), rect);
         }
 
         // status line
@@ -1042,9 +1043,8 @@ impl App {
         let live: u64 = runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| a.tin + a.tout).sum(), |t| t.2)).sum();
         let saved: f64 = 0.0 + runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| (a.baseline - a.cost).max(0.0)).sum(), |t| (t.1 - t.0).max(0.0))).sum::<f64>();
         let mut left = vec![
-            Span::styled(" ⏵⏵ ", Style::default().fg(mode_color)),
-            Span::styled(self.cfg.mode.clone(), Style::default().fg(mode_color)),
-            Span::styled(" (shift+tab)", dim),
+            Span::styled(format!(" {} ", self.cfg.mode.to_uppercase()), Style::default().fg(Color::Black).bg(mode_color).add_modifier(Modifier::BOLD)),
+            Span::styled(" shift+tab", dim),
         ];
         if let Some(pinned) = &self.cfg.pinned { left.push(Span::styled(format!(" · pinned {pinned}"), Style::default().fg(th.warn))); }
         if self.cfg.permission == "plan" { left.push(Span::styled(" · read-only", Style::default().fg(th.warn))); }

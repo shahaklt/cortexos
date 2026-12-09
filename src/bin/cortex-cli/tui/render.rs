@@ -149,14 +149,19 @@ pub fn wrap_hard(text: &str, width: usize) -> Vec<String> {
 }
 
 /// A rounded box around ready-made content lines, at most `width` wide.
+/// `A B C` spaced and uppercase, like the site's small labels.
+pub fn label(text: &str) -> String {
+    text.to_uppercase()
+}
+
 pub fn boxed(title: &str, body: Vec<Vec<Span<'static>>>, width: usize, th: &Theme) -> Vec<Line<'static>> {
     let width = width.clamp(20, 78);
     let inner = width - 2;
     let edge = Style::default().fg(th.dim);
     let mut out = vec![Line::from(vec![
-        Span::styled("╭─ ", edge),
+        Span::styled("┌─ ", edge),
         Span::styled(title.to_owned(), Style::default().fg(th.accent).add_modifier(Modifier::BOLD)),
-        Span::styled(format!(" {}╮", "─".repeat(inner.saturating_sub(uw(title) + 3))), edge),
+        Span::styled(format!(" {}┐", "─".repeat(inner.saturating_sub(uw(title) + 3))), edge),
     ])];
     for row in body {
         let used: usize = row.iter().map(|s| uw(&s.content)).sum();
@@ -166,7 +171,7 @@ pub fn boxed(title: &str, body: Vec<Vec<Span<'static>>>, width: usize, th: &Them
         spans.push(Span::styled("│", edge));
         out.push(Line::from(spans));
     }
-    out.push(Line::from(Span::styled(format!("╰{}╯", "─".repeat(inner)), edge)));
+    out.push(Line::from(Span::styled(format!("└{}┘", "─".repeat(inner)), edge)));
     out
 }
 
