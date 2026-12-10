@@ -78,7 +78,7 @@ impl Paths {
     }
 
     /// The directory whose presence means the agent is installed.
-    fn detect(&self, agent: Agent) -> PathBuf {
+    pub(crate) fn detect(&self, agent: Agent) -> PathBuf {
         match agent {
             Agent::ClaudeCode => self.home.join(".claude"),
             Agent::ClaudeDesktop => self.app_data.join("Claude"),
@@ -90,7 +90,7 @@ impl Paths {
         }
     }
 
-    fn config(&self, agent: Agent) -> PathBuf {
+    pub(crate) fn config(&self, agent: Agent) -> PathBuf {
         match agent {
             Agent::ClaudeCode => self.home.join(".claude.json"),
             Agent::ClaudeDesktop => self.app_data.join("Claude").join("claude_desktop_config.json"),
@@ -231,7 +231,7 @@ fn claude_cli(args: &[&str]) -> bool {
     })
 }
 
-fn backup_once(config: &Path) -> io::Result<()> {
+pub(crate) fn backup_once(config: &Path) -> io::Result<()> {
     let backup = PathBuf::from(format!("{}.cortexos-backup", config.display()));
     if config.exists() && !backup.exists() {
         fs::copy(config, backup)?;
@@ -248,7 +248,7 @@ fn registered(config: &Path, agent: Agent) -> bool {
     value[servers_key(agent)][SERVER].is_object()
 }
 
-fn servers_key(agent: Agent) -> &'static str {
+pub(crate) fn servers_key(agent: Agent) -> &'static str {
     if agent == Agent::VsCode { "servers" } else { "mcpServers" }
 }
 
@@ -337,9 +337,20 @@ fn install_skill(paths: &Paths, agent: Agent) -> io::Result<()> {
     write_atomically(&dir.join("SKILL.md"), &text)
 }
 
-fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
+pub(crate) fn write_atomically(path: &Path, text: &str) -> io::Result<()> {
     let temporary = PathBuf::from(format!("{}.cortexos-tmp", path.display()));
-    fs::write(&temporary, text)?;
+    // The replacement keeps the file's permissions (agent configs can hold credentials); a new
+    // file is private. They are set before the content is written.
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut file = options.open(&temporary)?;
+    if let Ok(existing) = fs::metadata(path) {
+        file.set_permissions(existing.permissions())?;
+    }
+    io::Write::write_all(&mut file, text.as_bytes())?;
+    drop(file);
     fs::rename(&temporary, path)
 }
 
