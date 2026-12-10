@@ -778,7 +778,7 @@ mod tests {
                 return Ok((false, "boom".into(), 1));
             }
             // Each task leaves its own file so parallel stages never collide.
-            let name = format!("out-{}.txt", clip(task, 2000).len() + n);
+            let name = format!("out-{n}.txt");
             std::fs::write(cwd.join(name), task).map_err(|e| e.to_string())?;
             Ok((true, "done".into(), 5))
         }
