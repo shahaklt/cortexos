@@ -281,6 +281,10 @@ impl App {
     // ───────────────────────── running tasks
 
     fn start_run(&mut self, text: String) {
+        self.launch(text, false);
+    }
+
+    fn launch(&mut self, text: String, resume: bool) {
         let mut extra = String::new();
         if self.session_context {
             if let Some((task, answer)) = &self.last_exchange {
@@ -312,7 +316,8 @@ impl App {
         let (record, cwd) = (Arc::clone(&self.record), self.cwd.clone());
         let task = text;
         std::thread::spawn(move || {
-            if let Err(error) = orchestrate::run(&record, &config, &task, &cwd, &tx) {
+            let outcome = if resume { orchestrate::resume(&record, &config, &cwd, &tx) } else { orchestrate::run(&record, &config, &task, &cwd, &tx) };
+            if let Err(error) = outcome {
                 let _ = tx.send(Event::Note(format!("✗ {error}")));
                 let _ = tx.send(Event::Finished { run: 0, ok: false, text: String::new(), cost: 0.0, baseline: 0.0, tokens: 0 });
             }
@@ -472,7 +477,24 @@ impl App {
             self.flash(format!("queued ({} waiting)", self.queue.len()));
             return;
         }
+        self.learn(&text);
         self.start_run(text);
+    }
+
+    /// A follow-up that says the last answer was wrong or did not work becomes a lesson every agent
+    /// reads from the shared memory; "did not work" also nudges the router one notch harder.
+    fn learn(&mut self, text: &str) {
+        use cortexos::cortex::learn::{detect, nudge};
+        let (Some(correction), Some((previous, _))) = (detect(text), self.last_exchange.clone()) else { return };
+        let summary = format!("Correction after the task '{}': {}", truncate(&previous, 120), truncate(text, 240));
+        let event = cortexos::agent_memory::Event { kind: "lesson", summary: &summary, outcome: None, files: vec![], commands: vec![], next_steps: None, project_path: self.cwd.to_str() };
+        let _ = self.record.log_agent_event("cortex-cli", &event, now());
+        let bias = nudge(self.cfg.bias, correction);
+        if bias != self.cfg.bias {
+            self.cfg.bias = bias;
+            let _ = self.cfg.save();
+        }
+        self.flash("noted as a lesson for every agent");
     }
 
     fn remember_note(&mut self, note: &str) {
@@ -531,6 +553,19 @@ impl App {
                 _ => self.error("mode is eco, balanced or max"),
             },
             "route" => self.cmd_route(&arg),
+            "continue" => {
+                if self.running { return self.flash("wait for the current task"); }
+                self.launch("continue the last unfinished run".into(), true);
+            }
+            "forecast" => {
+                let f = cortexos::cortex::forecast::forecast(&self.record, &self.cfg, now());
+                self.notice(cortexos::cortex::forecast::describe(&f, now(), cortexos::habits::local_utc_offset_minutes()));
+            }
+            "usage" if rest.first() == Some(&"branches") => match self.record.cortex_by_branch(now() - 30 * 86_400) {
+                Ok(rows) if !rows.is_empty() => self.table("spend per git branch, 30 days", rows.iter().map(|r| (r["branch"].as_str().unwrap_or("?").to_owned(), format!("{} runs · {} tok · ${:.2} · saved ${:.2}", r["runs"], compact(r["tokens"].as_u64().unwrap_or(0)), r["cost_usd"].as_f64().unwrap_or(0.0), r["saved_usd"].as_f64().unwrap_or(0.0)))).collect()),
+                Ok(_) => self.notice("no runs on a git branch yet"),
+                Err(error) => self.error(error.to_string()),
+            },
             "usage" => self.cmd_usage(rest.first().and_then(|d| d.parse().ok()).unwrap_or(7)),
             "budget" => {
                 match arg.as_str() {
@@ -651,6 +686,15 @@ impl App {
                         self.table("tonight's candidates", ideas.into_iter().map(|i| (format!("{} {}", i.score, i.project), i.why.join("; "))).collect());
                     }
                 }
+                Some("review") => match cortexos::night::review() {
+                    Ok(tasks) if !tasks.is_empty() => self.table("last night: /night keep N or /night discard N", tasks.into_iter().map(|(n, t, stat)| (format!("{n} {} {}", if t.ok { "✓" } else { "✗" }, t.project), format!("{} · {stat}", t.status))).collect()),
+                    Ok(_) => self.notice("the last night made no changes"),
+                    Err(error) => self.error(error),
+                },
+                Some(verb @ ("keep" | "discard")) => match rest.get(1).and_then(|n| n.parse::<usize>().ok()) {
+                    Some(n) => match cortexos::night::decide(n, verb == "keep") { Ok(text) => self.notice(text), Err(error) => self.error(error) },
+                    None => self.error("/night keep|discard <number from /night review>"),
+                },
                 Some("report") => match cortexos::night::latest_report() { Ok(text) => self.push(Item::Text(text)), Err(error) => self.error(error) },
                 Some("skip") if rest.len() > 1 => {
                     self.cfg.night.skip.push(rest[1..].join(" "));
