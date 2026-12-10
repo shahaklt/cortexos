@@ -562,3 +562,12 @@ CREATE TABLE IF NOT EXISTS cortex_skill_use (
     client TEXT NOT NULL,
     at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS toolbox_todos (
+    id INTEGER PRIMARY KEY,
+    text TEXT NOT NULL CHECK(length(text) BETWEEN 1 AND 500),
+    due INTEGER,
+    created_at INTEGER NOT NULL,
+    done_at INTEGER,
+    notified_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS toolbox_todos_due ON toolbox_todos(done_at, due);
