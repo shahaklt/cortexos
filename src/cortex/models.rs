@@ -231,6 +231,15 @@ fn spec(id: &str, provider: &str, model: &str, levels: (u8, u8), rates: (f64, f6
     }
 }
 
+/// A model added by hand (`models add`). Agent CLIs edit files and cost a default rate; Ollama is local and free.
+pub fn custom(id: &str, provider: &str, model: &str) -> ModelSpec {
+    if provider == "ollama" {
+        spec(id, provider, model, (1, 2), (0.0, 0.0), false, false)
+    } else {
+        spec(id, provider, model, (1, 4), (1.0, 5.0), true, true)
+    }
+}
+
 pub fn on_path(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
@@ -306,6 +315,12 @@ impl Config {
         config.models.extend(agy_models());
         if on_path("gemini") {
             config.models.push(spec("gemini", "gemini", "", (1, 3), (0.3, 2.5), true, true));
+        }
+        if on_path("agy") {
+            config.models.push(spec("agy", "agy", "", (1, 3), (1.0, 5.0), true, true));
+        }
+        if on_path("opencode") {
+            config.models.push(spec("opencode", "opencode", "", (1, 4), (1.0, 5.0), true, true));
         }
         // Local models are free and private, but cannot edit files themselves: they take
         // questions, summaries, reviews and other read-only work that is small enough for them.

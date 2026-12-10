@@ -301,6 +301,45 @@ fn codex_result(output: &str) -> Result<(String, (u64, u64)), String> {
     Ok((answer.ok_or("Codex returned no answer")?, usage.ok_or("Codex returned no native token usage")?))
 }
 
+/// `acceptEdits` / `plan` in cortex's own words, mapped to agy's `--mode` values.
+fn agent_mode(config: &Config) -> &'static str {
+    if config.permission == "plan" { "plan" } else { "accept-edits" }
+}
+
+/// `agy -p --output-format json`: one object with the answer, its status and the token usage.
+fn parse_agy(output: &str) -> Result<(String, Option<(u64, u64)>), String> {
+    let value: Value = serde_json::from_str(output).map_err(|err| format!("agy gave no JSON: {err}"))?;
+    if value["status"] != "SUCCESS" {
+        return Err(format!("agy {}", value["status"].as_str().unwrap_or("failed")));
+    }
+    let usage = &value["usage"];
+    let tokens = usage["output_tokens"].as_u64().map(|out| (usage["input_tokens"].as_u64().unwrap_or_default(), out));
+    Ok((value["response"].as_str().unwrap_or_default().to_owned(), tokens))
+}
+
+/// `opencode run --format json`: text parts make the answer; each `step_finish` carries the tokens and cost.
+fn parse_opencode(output: &str) -> Result<(String, Option<(u64, u64)>, f64), String> {
+    let (mut text, mut steps, mut tokens_in, mut tokens_out, mut cost) = (String::new(), 0, 0, 0, 0.0);
+    for event in output.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()) {
+        match event["type"].as_str() {
+            Some("text") => text.push_str(event["part"]["text"].as_str().unwrap_or_default()),
+            Some("step_finish") => {
+                let part = &event["part"];
+                steps += 1;
+                tokens_in += part["tokens"]["input"].as_u64().unwrap_or_default();
+                tokens_out += part["tokens"]["output"].as_u64().unwrap_or_default();
+                cost += part["cost"].as_f64().unwrap_or_default();
+            }
+            Some("error") => return Err(format!("opencode: {}", event["error"]["name"].as_str().unwrap_or("error"))),
+            _ => {}
+        }
+    }
+    if text.is_empty() {
+        return Err("opencode returned no text".into());
+    }
+    Ok((text, (steps > 0).then_some((tokens_in, tokens_out)), cost))
+}
+
 pub fn complete(spec: &ModelSpec, config: &Config, system: &str, prompt: &str, cwd: &Path) -> Result<Completion, String> {
     complete_with(spec, config, system, prompt, cwd, &mut |_| {})
 }
@@ -393,6 +432,28 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             }
             command.args(["-p", &format!("{system}\n\n{prompt}")]);
             Ok(finish(run_process(command, None, timeout, &config.cancel, &mut |_| {})?, None, None))
+        }
+        "agy" => {
+            let mut command = agent_cli("agy", config, cwd);
+            command.args(["-p", &format!("{system}\n\n{prompt}"), "--output-format", "json", "--mode", agent_mode(config)]);
+            if !spec.model.is_empty() {
+                command.args(["--model", &spec.model]);
+            }
+            let (text, tokens) = parse_agy(&run_process(command, None, timeout, &config.cancel, &mut |_| {})?)?;
+            Ok(finish(text, tokens, None))
+        }
+        "opencode" => {
+            let mut command = agent_cli("opencode", config, cwd);
+            command.args(["run", "--standalone", "--format", "json"]);
+            if !spec.model.is_empty() {
+                command.args(["--model", &spec.model]);
+            }
+            if config.permission != "plan" {
+                command.arg("--auto");
+            }
+            command.arg(format!("{system}\n\n{prompt}"));
+            let (text, tokens, cost) = parse_opencode(&run_process(command, None, timeout, &config.cancel, &mut |_| {})?)?;
+            Ok(finish(text, tokens, Some(cost)))
         }
         "ollama" => {
             let base = spec.base_url.as_deref().unwrap_or("http://127.0.0.1:11434");
@@ -542,6 +603,21 @@ mod tests {
         assert_eq!(out, "one\ntwo\n");
         assert_eq!(seen.len(), 2);
         assert!(seen[0].1.duration_since(begun) < Duration::from_millis(180), "the first line arrived before the process ended");
+    }
+
+    #[test]
+    fn agy_and_opencode_replies_are_parsed() {
+        let agy = r#"{"status":"SUCCESS","response":"ok\n","usage":{"input_tokens":24,"output_tokens":20}}"#;
+        assert_eq!(parse_agy(agy).unwrap(), ("ok\n".to_owned(), Some((24, 20))));
+        assert!(parse_agy(r#"{"status":"ERROR"}"#).unwrap_err().contains("ERROR"));
+        assert!(parse_agy("not json").is_err());
+        let opencode = concat!(
+            r#"{"type":"step_start","part":{"type":"step-start"}}"#, "\n",
+            r#"{"type":"text","part":{"type":"text","text":"pong"}}"#, "\n",
+            r#"{"type":"step_finish","part":{"type":"step-finish","cost":0,"tokens":{"input":35,"output":10}}}"#, "\n"
+        );
+        assert_eq!(parse_opencode(opencode).unwrap(), ("pong".to_owned(), Some((35, 10)), 0.0));
+        assert!(parse_opencode(r#"{"type":"step_start"}"#).is_err());
     }
 
     #[test]
