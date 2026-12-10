@@ -721,6 +721,12 @@ impl App {
                     _ => self.notice(format!("power: {} (/power on or /power off)", if self.cfg.power { "on" } else { "off" })),
                 }
             }
+            "backup" => {
+                // Choosing a drive asks for a passphrase, which needs the plain terminal.
+                if arg.starts_with("to ") { return self.notice("set the destination from a terminal: cortex backup to <folder>"); }
+                let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "cortex".into());
+                self.shell(&format!("'{}' backup {}", exe.replace('\'', "'\\''"), arg.replace([';', '&', '|', '`', '$', '>', '<'], "")));
+            }
             "held" | "approve" | "reject" => self.held_command(&name, &arg),
             "review" => {
                 if self.running { return self.flash("wait for the current task"); }
