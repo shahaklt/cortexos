@@ -2,6 +2,7 @@
 //! goes to the cheapest model that can do it, and every agent shares one memory: the cortexOS
 //! record. It runs on your subscriptions (the agent CLIs' own logins), never API keys.
 
+mod agents_cmd;
 mod backup_cmd;
 mod tui;
 
@@ -30,7 +31,9 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli backup [plan|to|now|status|skip|restore]
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli agents [watch|show|open <run> <id>]
+                                  what each agent is doing, over time
+  cortex-cli backup [plan|to|now|status|skip|restore]
                                   encrypted copy of your files to an external drive
   cortex-cli mcp                  serve the cortex tools over MCP (for Claude Code and its phone Remote Control)\n  cortex-cli phone [print]        register that server with Claude Code so your phone session can use cortex\n  cortex-cli power [on|off]       let agents run any command and use the web without asking \n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
@@ -183,6 +186,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 _ => println!("{}", held::reject(&h)),
             }
         }
+        Some("agents") => agents_cmd::run(&plain)?,
         Some("backup") => backup_cmd::run(&plain)?,
         Some("mcp") => {
             let stdin = std::io::stdin();

@@ -34,6 +34,8 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::Theme;
 
+mod agents_view;
+
 pub(crate) const SPINNER: [&str; 8] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
 
 pub(crate) fn truncate(text: &str, max: usize) -> String {
@@ -223,6 +225,7 @@ pub(crate) struct App {
     skills: Vec<String>,
     runs: Vec<(i64, String)>,
     held_files: Vec<String>,
+    agents_view: Option<agents_view::AgentsView>,
     popup_token: String,
     pub feed: VecDeque<Feed>,
     pub week: Vec<u64>,
@@ -591,6 +594,7 @@ impl App {
         let arg = rest.join(" ");
         match name.as_str() {
             "help" | "" => self.help(),
+            "agents" => self.agents_view = Some(agents_view::AgentsView::new()),
             "clear" => {
                 self.items.clear();
                 self.items.push(Item::Welcome);
@@ -931,6 +935,9 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        if self.agents_view.is_some() && !(ctrl && key.code == KeyCode::Char('c')) {
+            return self.agents_key(key);
+        }
         if self.popup.is_some() {
             let count = self.popup.as_ref().map_or(0, |p| p.items.len());
             match key.code {
@@ -1196,7 +1203,13 @@ impl App {
             prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
         }
         frame.render_widget(Paragraph::new(prompt_lines).block(block), layout[1]);
-        frame.set_cursor_position((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16));
+        // The cursor is drawn as a reversed cell. The terminal's own cursor stays hidden: moving it
+        // through every changed cell on each animated frame made it flash.
+        if self.agents_view.is_none()
+            && let Some(cell) = frame.buffer_mut().cell_mut((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16))
+        {
+            cell.modifier.insert(Modifier::REVERSED);
+        }
 
         // popup
         if let Some(popup) = &self.popup {
@@ -1218,6 +1231,8 @@ impl App {
             frame.render_widget(Clear, rect);
             frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(dim).style(Style::default().bg(th.overlay))), rect);
         }
+
+        self.draw_agents(frame, layout[0]);
 
         // status line: words, not widgets. Colour carries the state.
         let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.text };
@@ -1260,7 +1275,7 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
     let mut app = App {
         cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
         history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
-        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), feed: VecDeque::new(),
+        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), agents_view: None, feed: VecDeque::new(),
         week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
     };
     app.branch = cortexos::cortex::gate::git(&app.cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
@@ -1309,6 +1324,9 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
                 Key::Resize(..) => app.dirty = true,
                 _ => {}
             }
+        }
+        if app.agents_view.as_mut().is_some_and(|v| v.refresh()) {
+            app.dirty = true;
         }
         if app.animating() {
             app.frame = app.frame.wrapping_add(1);

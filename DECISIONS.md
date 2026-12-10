@@ -292,6 +292,11 @@ Entries are never rewritten. Tags live in `auto_tags`, which project views and t
 - **Phone**: Claude Code's Remote Control already puts a local Claude Code session on your phone; nothing about it was reverse engineered. `cortex mcp` serves the cortex tools (run, queue, status, orders, held/approve/reject, approval, mode, power-off, backlog add, pilot start/stop, usage, forecast, log) over MCP stdio, and `cortex phone` registers it with `claude mcp add --scope user cortex -- <path> mcp`. From the phone you talk to Claude, Claude calls the tools, and they run on this computer. Each tool runs the matching `cortex` command with arguments passed one by one, never through a shell. Safety: the phone can turn power mode off but never on, tool text may not start with `--`, and `cwd` must be an existing folder. Held changes still need `approve`.
 - **Updates**: `cortex` is a copy of `cortex-cli`, not a third release asset. The updater refreshes `cortex` from the `cortex-cli` asset whenever it exists next to the other binaries (even when it is the only one), `install.sh` and `install.ps1` create it, and Windows leftovers are cleaned up. Release assets and checksums are unchanged, so existing installs and the daily auto-update keep working.
 
+## Agent view and cursor
+
+- `cortex agents [watch|show|follow|open]` and `/agents` in the TUI read the replay logs, which every run appends to live, so agents started by the TUI, the command line, pilot or the phone all appear. Each has a time bar on its run's axis; opening one shows every step and its answer. `open` follows it in a new Terminal window (macOS).
+- The TUI no longer shows the terminal's cursor. It was moved through changed cells on every animated frame and flashed; the cursor is now a reversed cell.
+
 ## `cortex backup`: the whole home folder
 
 - Encrypted, incremental copy of the home folder plus a consistent copy of the record into a folder you choose (an external drive): `cortex backup plan|to|now|status|skip|restore`, also `/backup` in the TUI. Same sealed format and key derivation as the record backups; object names are keyed hashes of contents, so duplicates are stored once and names are hidden.

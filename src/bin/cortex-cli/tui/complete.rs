@@ -25,6 +25,7 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("status", "", "Folder, branch, mode, models and today's spend"),
     ("doctor", "", "Check logins, API-key safety and the shared record"),
     ("theme", "[dark|light|mono]", "Change the colours"),
+    ("agents", "", "What each agent is doing, over time; open one"),
     ("backup", "[plan|status|now]", "Encrypted copy of your files to an external drive"),
     ("power", "[on|off]", "Let agents run any command and use the web without asking"),
     ("approval", "[plan|ask|edits|auto]", "How edits are approved (Ctrl+G cycles)"),
@@ -54,7 +55,7 @@ pub fn resolve(name: &str) -> &str {
         "quit" | "q" => "exit",
         "cost" | "stats" => "usage",
         "why" => "route",
-        "agents" | "dashboard" => "dash",
+        "dashboard" => "dash",
         "upgrade" => "update",
         other => other,
     }
