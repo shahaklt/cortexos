@@ -31,6 +31,7 @@ for B in cortexos cortex-cli; do
   [ -n "$WANT" ] && [ "$WANT" = "$GOT" ] || { echo "checksum mismatch for $F" >&2; exit 1; }
   chmod 755 "$TMP/$F"; mv "$TMP/$F" "$DEST/$B"
 done
-echo "installed cortexos and cortex-cli in $DEST"
+cp "$DEST/cortex-cli" "$DEST/.cortex.new" && mv -f "$DEST/.cortex.new" "$DEST/cortex"
+echo "installed cortexos, cortex-cli and cortex in $DEST"
 case ":$PATH:" in *":$DEST:"*) ;; *) echo "add to PATH:  export PATH=\"$DEST:\$PATH\"" ;; esac
-echo "run: cortex-cli"
+echo "run: cortex"

@@ -947,13 +947,14 @@ pub fn command(record: &crate::Record, config: &Config, project: &Path, args: &[
             if title.is_empty() { return Err("pilot add <job>".into()); }
             add_to_backlog(project, cfg, &title).map(|id| format!("added to {} ({id})", cfg.backlog))
         }
-        Some(verb @ ("run" | "swarm" | "arena")) => {
+        Some(verb @ ("run" | "swarm" | "arena" | "feature" | "bugfix" | "refactor" | "review" | "research")) => {
             // One job now, outside the backlog: `pilot run <job>`, `pilot swarm 4 <job>`, `pilot arena 3 <job>`.
             let mut rest = &args[1..];
             let workers = rest.first().and_then(|n| n.parse::<usize>().ok()).inspect(|_| rest = &rest[1..]).unwrap_or(3);
             let title = rest.join(" ");
             if title.is_empty() { return Err(format!("pilot {verb} [workers] <job>")); }
             let name = if verb == "run" { playbook::pick(&title) } else { verb };
+            if verb == "review" && title.is_empty() { return Err("pilot review <what to review>".into()); }
             let raw = json!({"orders": [{"title": title, "playbook": name, "workers": workers, "rationale": format!("playbook {name}")}]});
             let (fresh, notes) = validate(&raw, &skills, &[]);
             let mut orders = load_orders(&dir);
