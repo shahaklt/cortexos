@@ -567,6 +567,31 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", record.waves(today, days)?);
             return Ok(());
         }
+        if matches!(query.to_str().unwrap_or_default(), "--cortex-studio" | "--cortex-run" | "--cortex-lens" | "--cortex-forget" | "--cortex-decide" | "--cortex-night" | "--cortex-heat") {
+            // The desktop's Cortex Studio: one snapshot, one run's task graph, an entry's lens, forget, approve/revert.
+            use cortexos::cortex::{models::Config, studio};
+            let number = |arguments: &mut dyn Iterator<Item = std::ffi::OsString>| -> Result<i64, Box<dyn std::error::Error>> { Ok(arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected a number")?.parse()?) };
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            let value = match query.to_str().unwrap_or_default() {
+                "--cortex-studio" => studio::snapshot(&record, &Config::load()?, now, number(&mut arguments)?),
+                "--cortex-run" => studio::run(&record, number(&mut arguments)?),
+                "--cortex-lens" => studio::lens(&record, number(&mut arguments)?)?,
+                "--cortex-forget" => serde_json::json!({"forgotten": studio::forget(&record, number(&mut arguments)?)?}),
+                "--cortex-heat" => studio::memory_heat(&record, &Config::load()?, &arguments.next().and_then(|a| a.into_string().ok()).unwrap_or_default(), now),
+                "--cortex-night" => {
+                    let verb = arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected keep or discard")?;
+                    let n = number(&mut arguments)? as usize;
+                    serde_json::json!({"result": cortexos::night::decide(n, verb == "keep")?})
+                }
+                _ => {
+                    let id = number(&mut arguments)?;
+                    let action = arguments.next().and_then(|a| a.into_string().ok()).ok_or("Expected approve or revert")?;
+                    serde_json::json!({"status": studio::decide(&record, id, &action)?})
+                }
+            };
+            println!("{value}");
+            return Ok(());
+        }
         if query == "--cortex-panel" {
             // `--cortex-panel DAYS [--set-model ID on|off | --set-mode MODE | --set-budget N|off]`: the cortex-cli
             // panel in the app. Applies the one change asked for, then prints usage and settings.

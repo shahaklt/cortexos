@@ -771,6 +771,14 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             Err(error) => format!("FAILED: {error}"),
         }
     };
+    for check in &checks {
+        let kind = if check.starts_with("⚠ edited protected files") { "protected_files" } else if check.starts_with('✗') { "tests_failing" } else if check.starts_with("review found") { "review" } else if check.starts_with('⚠') { "branch_dropped" } else if check.contains("branch(es) merged and tested on") { "merge_ready" } else { continue };
+        let bad: Vec<String> = if kind == "protected_files" { check.split(": ").nth(1).and_then(|f| f.split(" (undo").next()).map(|f| f.split(", ").map(str::to_owned).collect()).unwrap_or_default() } else { vec![] };
+        record.cortex_approval_add(run, kind, &clip(check.lines().next().unwrap_or_default(), 120), check, &bad, &cwd.display().to_string(), now());
+    }
+    if text.contains("Second opinion (") {
+        record.cortex_approval_add(run, "disagreement", "A second model disagrees", text.split("Second opinion (").nth(1).unwrap_or_default(), &[], "", now());
+    }
     let text = if checks.is_empty() { text } else { format!("{text}\n\n{}", checks.join("\n")) };
     let ok = failed.is_empty() && !tests_failed;
     let ledger = ledger.into_inner().unwrap();

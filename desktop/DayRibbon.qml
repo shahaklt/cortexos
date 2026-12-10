@@ -141,6 +141,7 @@ ApplicationWindow {
         case "navigator": navigator.open(); break
         case "numbers": numbers.open(); break
         case "cortex": cortexCli.open(); break
+        case "studio": cortexStudio.open(); break
         case "table": tableBuilder.open(); break
         case "review": review.open(); break
         case "you": youView.open(); break
@@ -222,6 +223,7 @@ ApplicationWindow {
     SpaceDialog { id: spaces }
     NumbersDialog { id: numbers }
     CortexCliDialog { id: cortexCli }
+    CortexStudio { id: cortexStudio }
     YouDialog { id: youView }
     ResumeCard {
         id: resumeCard
@@ -260,6 +262,7 @@ ApplicationWindow {
         id: omnibox
         onTableRequested: tableBuilder.open()
         onSpaceRequested: name => spaces.showSpace(name)
+        onStudioRequested: (page, entry) => { cortexStudio.openOn(page); if (entry > 0) cortexStudio.lookup(entry) }
         onDayRequested: date => {
             const now = new Date()
             const localDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())

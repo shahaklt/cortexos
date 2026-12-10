@@ -4,6 +4,7 @@
 #include "viz/vizregistry.h"
 #include "viz/vizstate.h"
 #include <QDateTime>
+#include <QDir>
 #include <QFileInfo>
 #include <QFont>
 #include <QPalette>
@@ -643,6 +644,54 @@ public:
         }, [this](const QString &reason) { emit cortexFailed(reason); });
     }
 
+    // Cortex Studio: one snapshot (agents, runs, spend, projects, skills, approvals, cloud), one run's
+    // task graph, an entry's privacy lens, and the few actions (approve/revert, forget).
+    Q_INVOKABLE void loadStudio(int days) {
+        canvasQuery(studioProcess, {QStringLiteral("--cortex-studio"), QString::number(days)}, [this](const QJsonDocument &document) {
+            emit studioReady(document.toVariant());
+        }, [this](const QString &reason) { emit studioFailed(reason); });
+    }
+    Q_INVOKABLE void loadStudioRun(qint64 run) {
+        canvasQuery(studioRunProcess, {QStringLiteral("--cortex-run"), QString::number(run)}, [this](const QJsonDocument &document) {
+            emit studioRunReady(document.toVariant());
+        }, [this](const QString &reason) { emit studioFailed(reason); });
+    }
+    // Starts cortex-cli (installed beside this app) for `run TASK`, `resume` or `cloud sync`. It keeps
+    // running after the dialog closes; progress shows in Cortex Studio.
+    Q_INVOKABLE void runCortex(const QStringList &arguments) {
+        static const QStringList allowed{QStringLiteral("run"), QStringLiteral("resume"), QStringLiteral("cloud")};
+        if (arguments.isEmpty() || !allowed.contains(arguments.first()))
+            return;
+        if (arguments.first() == QLatin1String("cloud") && arguments.value(1) != QLatin1String("sync"))
+            return;
+        const QString program = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("cortex-cli"));
+        QProcess::startDetached(program, arguments, QDir::homePath());
+    }
+    Q_INVOKABLE void loadHeat(const QString &query) {
+        canvasQuery(studioHeatProcess, {QStringLiteral("--cortex-heat"), query}, [this](const QJsonDocument &document) {
+            emit studioHeatReady(document.toVariant());
+        }, [this](const QString &reason) { emit studioFailed(reason); });
+    }
+    Q_INVOKABLE void loadLens(qint64 entry) {
+        canvasQuery(studioLensProcess, {QStringLiteral("--cortex-lens"), QString::number(entry)}, [this](const QJsonDocument &document) {
+            emit studioLensReady(document.toVariant());
+        }, [this](const QString &reason) { emit studioFailed(reason); });
+    }
+    Q_INVOKABLE void studioAction(const QString &action, qint64 id, const QString &argument = {}) {
+        QStringList arguments;
+        if (action == QLatin1String("forget"))
+            arguments = {QStringLiteral("--cortex-forget"), QString::number(id)};
+        else if (action == QLatin1String("approve") || action == QLatin1String("revert"))
+            arguments = {QStringLiteral("--cortex-decide"), QString::number(id), action};
+        else if (action == QLatin1String("night-keep") || action == QLatin1String("night-discard"))
+            arguments = {QStringLiteral("--cortex-night"), action.mid(6), QString::number(id)};
+        else
+            return;
+        canvasQuery(studioActionProcess, arguments, [this, action](const QJsonDocument &document) {
+            emit studioActionDone(action, document.toVariant());
+        }, [this](const QString &reason) { emit studioFailed(reason); });
+    }
+
     Q_INVOKABLE void addNote(const QString &text) {
         if (addNoteProcess.state() != QProcess::NotRunning)
             return;
@@ -686,6 +735,12 @@ signals:
     void numbersReady(const QVariant &result);
     void cortexReady(const QVariant &result);
     void cortexFailed(const QString &reason);
+    void studioReady(const QVariant &snapshot);
+    void studioRunReady(const QVariant &graph);
+    void studioLensReady(const QVariant &lens);
+    void studioHeatReady(const QVariant &heat);
+    void studioActionDone(const QString &action, const QVariant &result);
+    void studioFailed(const QString &reason);
     void numbersFailed(const QString &reason);
     void spaceReady(const QString &action, const QVariant &result);
     void spaceFailed(const QString &reason);
@@ -956,6 +1011,11 @@ private:
     QProcess spaceProcess;
     QProcess numbersProcess;
     QProcess cortexProcess;
+    QProcess studioProcess;
+    QProcess studioRunProcess;
+    QProcess studioLensProcess;
+    QProcess studioHeatProcess;
+    QProcess studioActionProcess;
     QProcess wavesProcess;
     QProcess browserSearchesProcess;
     QProcess projectsProcess;

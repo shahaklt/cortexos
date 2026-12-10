@@ -21,6 +21,7 @@ pub mod decisions;
 pub mod distill;
 pub mod replay;
 pub mod conductor;
+pub mod studio;
 pub mod difficulty;
 pub mod models;
 pub mod orchestrate;

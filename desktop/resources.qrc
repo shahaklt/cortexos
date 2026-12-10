@@ -9,6 +9,19 @@
     <file>SpaceDialog.qml</file>
     <file>NumbersDialog.qml</file>
     <file>CortexCliDialog.qml</file>
+    <file>CortexStudio.qml</file>
+    <file>studio/Util.js</file>
+    <file>studio/BrainMap.qml</file>
+    <file>studio/RunGraph.qml</file>
+    <file>studio/LaneChart.qml</file>
+    <file>studio/SpendRiver.qml</file>
+    <file>studio/Constellation.qml</file>
+    <file>studio/SkillGarden.qml</file>
+    <file>studio/ApprovalDeck.qml</file>
+    <file>studio/CloudOrb.qml</file>
+    <file>studio/FocusWeather.qml</file>
+    <file>studio/PrivacyLens.qml</file>
+    <file>studio/DreamRecap.qml</file>
     <file>YouDialog.qml</file>
     <file>ResumeCard.qml</file>
     <file>NudgeCard.qml</file>

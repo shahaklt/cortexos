@@ -990,6 +990,7 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
         "skill" => {
             let name = arguments["name"].as_str().ok_or("Expected a skill name")?;
             let row = record.skill(name).map_err(|err| err.to_string())?.ok_or_else(|| format!("No skill named {name}. `skills` lists them."))?;
+            record.cortex_log_skill_use(name, client, unix_now());
             match arguments["file"].as_str() {
                 Some(file) => row.bundle.files.get(file).cloned().map(Value::String).ok_or_else(|| format!("{name} has no file {file}")),
                 None => Ok(json!({
@@ -1024,6 +1025,7 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .canvas_entry(id)
                 .map_err(|err| err.to_string())?
                 .ok_or("Entry unavailable")?;
+            record.cortex_log_read(id, client, unix_now());
             Ok(json!({"entry": entry}))
         }
         "timeline" | "day_digest" => {

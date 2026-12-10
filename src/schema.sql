@@ -538,3 +538,27 @@ CREATE TABLE IF NOT EXISTS cloud_state (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
+-- Things a finished run wants a human to look at (approval deck in the app).
+CREATE TABLE IF NOT EXISTS cortex_approvals (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    files TEXT NOT NULL DEFAULT '[]',
+    cwd TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    at INTEGER NOT NULL
+);
+-- Which agents read which entries, and which skills were used (privacy lens, skill garden).
+CREATE TABLE IF NOT EXISTS cortex_reads (
+    entry_id INTEGER NOT NULL,
+    client TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cortex_reads_entry ON cortex_reads(entry_id);
+CREATE TABLE IF NOT EXISTS cortex_skill_use (
+    name TEXT NOT NULL,
+    client TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
