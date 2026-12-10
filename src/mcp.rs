@@ -173,6 +173,13 @@ fn tools() -> Vec<Value> {
             vec!["text"],
         ),
         (
+            "nodes",
+            "Fast, token-cheap lookup over every entry's topic, keywords and one-line summary. Returns one line per match with the id for read_entry. Topics: code, ai-agents, research, school, writing, design, games, business, system, personal.",
+            json!({"words": {"type": "string", "minLength": 1, "maxLength": 200},
+                   "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25}}),
+            vec!["words"],
+        ),
+        (
             "context_pack",
             "Everything the record holds about one project, in one call. Use it when starting work on a project. Target is a project name, a folder path or plain words. Returns, newest first: the user's notes, coding-agent conversations and logged work, shell commands (failed first) and files changed under the project's folders, git commits, and other matches. Each item has an id for read_entry.",
             json!({"target": {"type": "string", "minLength": 1, "maxLength": 500},
@@ -937,6 +944,11 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
             Ok(json!({"grabs": grabs}))
         }
         "log_work" => log_work(record, client, arguments),
+        "nodes" => {
+            let words = arguments["words"].as_str().filter(|w| !w.trim().is_empty()).ok_or("Expected words")?;
+            let found = record.nodes(words, arguments["limit"].as_u64().unwrap_or(25) as u32).map_err(|e| e.to_string())?;
+            Ok(json!({"nodes": found.iter().map(|n| format!("#{} [{}] {} | {}", n.id, n.topic, n.summary, n.tags)).collect::<Vec<_>>()}))
+        }
         "log_event" => log_event(record, client, arguments),
         "claim_files" => {
             let project = arguments["project_path"].as_str().ok_or("Expected project_path")?;

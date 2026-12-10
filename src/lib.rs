@@ -31,6 +31,7 @@ pub mod google;
 pub mod habits;
 pub mod screen_grab;
 pub mod backup;
+pub mod node_tags;
 pub mod computer_backup;
 pub mod focus_coach;
 pub mod journal;

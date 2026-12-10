@@ -33,6 +33,8 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
                                   what the daily check does (default install)
   cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli agents [watch|show|open <run> <id>]
                                   what each agent is doing, over time
+  cortex-cli tag               tag every node with a small local model
+  cortex-cli nodes <words>     one-line lookup by topic or keyword
   cortex-cli backup [plan|to|now|status|skip|restore]
                                   encrypted copy of your files to an external drive
   cortex-cli mcp                  serve the cortex tools over MCP (for Claude Code and its phone Remote Control)\n  cortex-cli phone [print]        register that server with Claude Code so your phone session can use cortex\n  cortex-cli power [on|off]       let agents run any command and use the web without asking \n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
@@ -187,6 +189,19 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
         }
         Some("agents") => agents_cmd::run(&plain)?,
+        Some("tag") => {
+            let record = open_record()?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            let model = cortexos::node_tags::model();
+            println!("tagging with {}", model.as_deref().unwrap_or("rules only (no local model running)"));
+            let pass = record.tag_nodes(model.as_deref(), 100_000, now, &mut || None, &|done, total| eprintln!("  {done} / {total}")).map_err(|e| e.to_string())?;
+            println!("{} by model, {} by rules", pass.by_model, pass.by_rules);
+        }
+        Some("nodes") => {
+            for n in open_record()?.nodes(&plain.join(" "), 40).map_err(|e| e.to_string())? {
+                println!("#{} [{}] {} | {}", n.id, n.topic, n.summary, n.tags);
+            }
+        }
         Some("backup") => backup_cmd::run(&plain)?,
         Some("mcp") => {
             let stdin = std::io::stdin();

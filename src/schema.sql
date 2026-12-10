@@ -562,3 +562,13 @@ CREATE TABLE IF NOT EXISTS cortex_skill_use (
     client TEXT NOT NULL,
     at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS node_tags (
+    entry_id INTEGER PRIMARY KEY REFERENCES entries(id),
+    topic TEXT NOT NULL,
+    tags TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    model TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS node_tags_topic ON node_tags(topic);

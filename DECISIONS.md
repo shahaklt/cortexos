@@ -297,6 +297,12 @@ Entries are never rewritten. Tags live in `auto_tags`, which project views and t
 - `cortex agents [watch|show|follow|open]` and `/agents` in the TUI read the replay logs, which every run appends to live, so agents started by the TUI, the command line, pilot or the phone all appear. Each has a time bar on its run's axis; opening one shows every step and its answer. `open` follows it in a new Terminal window (macOS).
 - The TUI no longer shows the terminal's cursor. It was moved through changed cells on every animated frame and flashed; the cursor is now a reversed cell.
 
+## Node tags
+
+- Every entry gets a topic, keywords and a short summary in `node_tags`. Tool calls and commands by rules; the rest by `qwen2.5-coder:1.5b` through Ollama when installed (`CORTEXOS_TAG_MODEL` changes it, `off` disables). Nothing is downloaded and secrets are masked before the model sees text.
+- Agents look nodes up with the `nodes` MCP tool, `cortex nodes <words>` or `cortexos --nodes`.
+- The anatomy view no longer puts unfiled entries on the spinal cord: each sits on the cortex with its region (folder, else project, else topic).
+
 ## `cortex backup`: the whole home folder
 
 - Encrypted, incremental copy of the home folder plus a consistent copy of the record into a folder you choose (an external drive): `cortex backup plan|to|now|status|skip|restore`, also `/backup` in the TUI. Same sealed format and key derivation as the record backups; object names are keyed hashes of contents, so duplicates are stored once and names are hidden.
