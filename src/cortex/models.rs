@@ -63,6 +63,14 @@ fn yes() -> bool {
     true
 }
 
+fn default_output_style() -> String {
+    "terse".into()
+}
+
+fn default_profile_tokens() -> usize {
+    300
+}
+
 impl ModelSpec {
     /// Cost of one call, from the configured rates.
     pub fn cost(&self, tokens_in: u64, tokens_out: u64) -> f64 {
@@ -86,6 +94,15 @@ pub struct Config {
     pub budget_usd_day: Option<f64>,
     /// Token budget for the shared-memory brief every agent gets.
     pub brief_tokens: usize,
+    /// Reply style sent to agents: `terse` (default) or `normal`. See `lean::output_style_instruction`.
+    #[serde(default = "default_output_style")]
+    pub output_style: String,
+    /// Token budget for the personal profile rendered into each brief. See `profile::Profile::render`.
+    #[serde(default = "default_profile_tokens")]
+    pub profile_tokens: usize,
+    /// True once the first-run questions were answered or skipped (see `prefs`).
+    #[serde(default)]
+    pub setup_done: bool,
     pub max_subtasks: usize,
     /// Agents running at once.
     pub parallel: usize,
@@ -165,6 +182,9 @@ impl Default for Config {
             mode: "balanced".into(),
             budget_usd_day: None,
             brief_tokens: 1200,
+            output_style: default_output_style(),
+            profile_tokens: default_profile_tokens(),
+            setup_done: false,
             max_subtasks: 8,
             parallel: 8,
             permission: "acceptEdits".into(),
@@ -405,6 +425,16 @@ mod tests {
         assert_eq!(id(&c, Level::Light), "opus");
         assert_eq!(c.pick_orchestrator(Level::Light).unwrap().id, "opus");
         assert_ne!(c.pick(Level::Light, &["opus".into()]).unwrap().id, "opus");
+    }
+
+    #[test]
+    fn old_configs_without_lean_fields_still_load() {
+        let text = r#"{"models":[],"mode":"balanced","brief_tokens":900,"max_subtasks":8,"parallel":8,
+            "permission":"acceptEdits","max_output_tokens":4000,"timeout_secs":900}"#;
+        let c: Config = serde_json::from_str(text).unwrap();
+        assert_eq!(c.output_style, "terse");
+        assert_eq!(c.profile_tokens, 300);
+        assert_eq!(c.brief_tokens, 900);
     }
 
     #[test]

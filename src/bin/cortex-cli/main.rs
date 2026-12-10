@@ -37,6 +37,12 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli nodes <words>     one-line lookup by topic or keyword
   cortex-cli backup [plan|to|now|status|skip|restore]
                                   encrypted copy of your files to an external drive
+  cortex-cli me [set <key> <value> | forget <key> | on | off]
+                                  what cortexOS knows about you, and what it sends to agents
+  cortex-cli terse [off|lite|full] reply style for agents (default full; a project's .cortex.json can override it)
+  cortex-cli savings [days] [--json]
+                                  measured usage next to estimated savings (default 7 days)
+  cortex-cli setup                the first-run questions again (needs a terminal; never runs with --json)
   cortex-cli mcp                  serve the cortex tools over MCP (for Claude Code and its phone Remote Control)\n  cortex-cli phone [print]        register that server with Claude Code so your phone session can use cortex\n  cortex-cli power [on|off]       let agents run any command and use the web without asking \n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
@@ -248,6 +254,51 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
         }
         Some("cloud") => cloud_command(&open_record()?, &plain, json, &flag).map_err(|e| e.to_string())?,
+        Some("me") => {
+            let path = open_record()?.profile_path();
+            println!("{}", cortexos::cortex::prefs::me_command(&path, &plain)?);
+        }
+        Some("terse") => {
+            let arg = plain.first().copied().unwrap_or("");
+            let message = cortexos::cortex::prefs::style_command(&mut config, arg)?;
+            if !arg.is_empty() { config.save()?; }
+            println!("{message}");
+        }
+        Some("savings") => {
+            let days: i64 = plain.first().map(|d| d.parse()).transpose()?.unwrap_or(7);
+            let record = open_record()?;
+            let report = cortexos::cortex::prefs::savings_report(&record, &record.savings_path(), now() - days * 86_400)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report.json())?);
+            } else {
+                println!("measured (provider usage, last {days} days)");
+                for (name, value) in &report.measured { println!("  {name:<44} {value}"); }
+                println!("estimated (characters / 4, not provider numbers)");
+                for (name, value) in &report.estimated { println!("  {name:<44} {value}"); }
+            }
+        }
+        Some("setup") => {
+            use std::io::{BufRead, IsTerminal, Write};
+            // Questions only in a real terminal: scripts and --json never wait for an answer.
+            if json || !std::io::stdin().is_terminal() {
+                println!("setup asks questions in a terminal: run `cortex-cli setup` there. Nothing was changed.");
+            } else {
+                let path = open_record()?.profile_path();
+                let mut profile = cortexos::cortex::profile::Profile::load(&path)?;
+                let mut lines = std::io::stdin().lock().lines();
+                for (step, question) in cortexos::cortex::prefs::SETUP_QUESTIONS.iter().enumerate() {
+                    println!("{question}");
+                    print!("> ");
+                    std::io::stdout().flush()?;
+                    let answer = lines.next().transpose()?.unwrap_or_default();
+                    println!("  {}", cortexos::cortex::prefs::answer_setup(&mut config, &mut profile, step, &answer));
+                }
+                cortexos::cortex::prefs::finish_setup(&mut config);
+                config.save()?;
+                profile.save(&path)?;
+                println!("setup done. Change these later with `cortex-cli terse` and `cortex-cli me`.");
+            }
+        }
         Some("cache") => {
             let rows = open_record()?.cortex_cache_report(10)?;
             if json { println!("{}", serde_json::to_string_pretty(&rows)?); } else if rows.is_empty() { println!("no runs recorded yet"); } else {

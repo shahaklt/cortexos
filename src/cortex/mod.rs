@@ -34,3 +34,6 @@ pub mod orchestrate;
 pub mod providers;
 pub mod router;
 pub mod usage;
+pub mod lean;
+pub mod profile;
+pub mod prefs;

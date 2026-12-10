@@ -88,6 +88,14 @@ and their rules.
 [DECISIONS.md](DECISIONS.md) records how and why things work as they do: privacy rules, tiers,
 retention, the linking protocol and the low-load measures.
 
+## Personal settings and token savings (cortex-cli)
+
+- **Profile** (`cortex-cli me`, `/me`): what cortexOS knows about you (for example `stack`, `editor`) goes into the shared brief once, so every agent gets it in the same stable prefix. `me set <key> <value>`, `me forget <key>` (it is not learned again), `me on|off`. Secret-looking values are refused. Stored in `profile.json` beside the record.
+- **Reply style** (`cortex-cli terse`, `/terse`): `full` (default, terse, no filler), `lite` (concise, full sentences) or `off`. A project's `.cortex.json` can set `"output_style"` to override it.
+- **Lighter prompts**: the shared brief budget follows the task's level (easy tasks get a quarter, standard half, heavy and frontier the full budget); earlier results reach later agents compressed (errors, paths and decisions kept); lines the handoff repeats from the brief are dropped.
+- **Savings** (`cortex-cli savings [days] [--json]`, `/savings`): measured provider usage and cache hits are shown in one table; estimated savings (characters / 4, never provider numbers) in another, and never added to measured usage.
+- **First run**: the TUI asks two questions (reply style, stack) once. Enter skips each, a `/command` ends them, `cortex-cli setup` asks again in a terminal. Scripts and `--json` runs never wait for an answer.
+
 ## Install / update
 
 ```sh

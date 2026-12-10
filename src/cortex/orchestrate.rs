@@ -12,6 +12,7 @@
 //! from an exact-match cache; and a daily budget stops runs before they start.
 
 use super::difficulty::{Assessment, Level, Signals, assess};
+use super::lean::{self, Tally};
 use super::models::{Config, ModelSpec};
 use super::providers::{self, Completion};
 use super::router;
@@ -67,6 +68,8 @@ struct Ledger {
     baseline: f64,
     tokens_in: u64,
     tokens_out: u64,
+    /// Estimated tokens the lean helpers kept out of prompts this run (never added to measured usage).
+    saved: Tally,
 }
 
 struct Ctx<'a> {
@@ -181,14 +184,16 @@ fn diff_lines(cwd: &Path) -> usize {
 /// The shared memory every agent starts from: the cortexOS brief for this request and the last
 /// handoff for the project. Empty when the record has nothing, so no tokens are spent on it.
 pub fn shared_context(record: &Record, config: &Config, task: &str, cwd: &Path) -> String {
-    let (brief, handoff) = shared_parts(record, config, task, cwd);
+    let (brief, handoff, _) = shared_parts(record, task, cwd, config.brief_tokens);
     clip(&format!("{brief}{handoff}"), config.brief_tokens * 4)
 }
 
-/// The two halves of the shared memory (brief, handoff), kept apart so a cache report can say which changed.
-fn shared_parts(record: &Record, config: &Config, task: &str, cwd: &Path) -> (String, String) {
+/// The two halves of the shared memory (brief, handoff), kept apart so a cache report can say which changed,
+/// and the estimated tokens the handoff lost to repeat removal. `budget` is the brief budget for this task's level.
+/// The personal profile rides inside the brief, so it is sent once.
+fn shared_parts(record: &Record, task: &str, cwd: &Path, budget: usize) -> (String, String, usize) {
     let mut text = String::new();
-    if let Ok(brief) = record.brief(task, config.brief_tokens, now())
+    if let Ok(brief) = record.brief(task, budget, now())
         && !brief.trim().is_empty()
     {
         text.push_str("# Shared memory (cortexOS)\n");
@@ -197,12 +202,22 @@ fn shared_parts(record: &Record, config: &Config, task: &str, cwd: &Path) -> (St
     }
     let brief_part = std::mem::take(&mut text);
     let project = cwd.to_str().and_then(|path| record.resolve_project(path).ok().flatten());
+    let mut saved = 0;
     if let Some(handoff) = project.and_then(|id| record.latest_handoff(Some(id)).ok().flatten()) {
+        let raw = clip(handoff["text"].as_str().unwrap_or_default(), 1200);
+        let kept = lean::drop_repeats(&brief_part, &raw);
+        saved = lean::tokens_saved(&raw, &kept);
         text.push_str("\n# Last handoff on this project\n");
-        text.push_str(&clip(handoff["text"].as_str().unwrap_or_default(), 1200));
+        text.push_str(&kept);
         text.push('\n');
     }
-    (brief_part, text)
+    (brief_part, text, saved)
+}
+
+/// The worker's system prompt: the shared rules plus the reply style (`/terse`, or the project's `.cortex.json`).
+fn worker_system(config: &Config) -> String {
+    let style = lean::output_style_instruction(&config.output_style);
+    if style.is_empty() { WORKER_SYSTEM.to_owned() } else { format!("{WORKER_SYSTEM} {style}") }
 }
 
 fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level, system: &str, prompt: &str, label: &str) -> Result<Completion, String> {
@@ -351,7 +366,10 @@ fn worker_run(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, St
     }
     for dep in &sub.deps {
         if let Some(Ok(result)) = finished.get(dep) {
-            prompt.push_str(&format!("# Result of {dep}\n{}\n\n", clip(result, 800)));
+            // Earlier results reach later agents compressed: errors, paths and decisions kept, noise cut.
+            let short = lean::compress_handoff(result, 200);
+            ctx.ledger.lock().unwrap().saved.add("compress_handoff", lean::tokens_saved(result, &short));
+            prompt.push_str(&format!("# Result of {dep}\n{short}\n\n"));
         }
     }
     if ctx.config.focus {
@@ -407,6 +425,7 @@ fn second_opinion(ctx: &Ctx, sub: &Sub, answer: &str) -> Option<String> {
 }
 
 fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
+    let system = worker_system(ctx.config);
     let mut level = sub.level;
     // Read-only work slightly above what a free local model covers: it drafts, the stronger model
     // only checks, and answers "OK" (a few output tokens) when the draft is right.
@@ -416,7 +435,7 @@ fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
         && level.number() > local.max_level
         && level.number() <= local.max_level + 1
         && let Some(strong) = ctx.config.pick_for(level, &[], false).filter(|m| m.id != local.id)
-        && let Ok(draft) = agent_call(ctx, &format!("{}·draft", sub.id), "draft", local, level, WORKER_SYSTEM, prompt, &sub.task)
+        && let Ok(draft) = agent_call(ctx, &format!("{}·draft", sub.id), "draft", local, level, &system, prompt, &sub.task)
         && !draft.text.trim().is_empty()
     {
         let check = format!("{prompt}\n\n# Draft answer from a smaller model\n{}\n\nIf the draft is correct and complete, reply with exactly OK. Otherwise reply with the full corrected answer.", draft.text);
@@ -434,7 +453,7 @@ fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
     let mut avoid: Vec<String> = Vec::new();
     loop {
         let Some(spec) = ctx.config.pick_for(level, &avoid, sub.edits) else { return Err("no enabled model can take this".into()) };
-        match agent_call(ctx, &sub.id, "worker", spec, level, WORKER_SYSTEM, prompt, &sub.task) {
+        match agent_call(ctx, &sub.id, "worker", spec, level, &system, prompt, &sub.task) {
             Ok(done) if !done.text.trim().is_empty() => return Ok(done.text),
             failure => {
                 // One retry on a stronger model, as a fresh call: a switch mid-session would lose the cache.
@@ -539,8 +558,10 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
     if !branch.is_empty() && branch != "HEAD" {
         let _ = record.cortex_set_branch(run, &branch);
     }
-    let (brief_part, handoff_part) = shared_parts(record, config, task, cwd);
-    let mut prefix = clip(&format!("{brief_part}{handoff_part}"), config.brief_tokens * 4);
+    // The brief budget follows the task's level: easy tasks get a smaller shared memory.
+    let budget = lean::brief_budget(level, config.brief_tokens);
+    let (brief_part, handoff_part, handoff_saved) = shared_parts(record, task, cwd, budget);
+    let mut prefix = clip(&format!("{brief_part}{handoff_part}"), budget * 4);
     if !config.extra_context.trim().is_empty() {
         prefix = format!("{prefix}\n\n{}", config.extra_context.trim()).trim().to_owned();
     }
@@ -568,7 +589,9 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
         kind: "memory".into(),
         detail: if prefix.is_empty() { "nothing relevant in cortexOS yet".into() } else { format!("shared memory from cortexOS, about {} tokens, given to every agent", providers::estimate_tokens(&prefix)) },
     });
-    let ledger = Mutex::new(Ledger::default());
+    let mut saved = Tally::default();
+    saved.add("drop_repeats", handoff_saved);
+    let ledger = Mutex::new(Ledger { saved, ..Ledger::default() });
     let board = Mutex::new(Vec::new());
     let client = format!("cortex-cli/run{run}");
     let models = Mutex::new(HashMap::new());
@@ -820,6 +843,12 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
     let text = if checks.is_empty() { text } else { format!("{text}\n\n{}", checks.join("\n")) };
     let ok = failed.is_empty() && !tests_failed;
     let ledger = ledger.into_inner().unwrap();
+    if !ledger.saved.is_empty() {
+        let path = record.savings_path();
+        let mut total = Tally::load(&path);
+        total.merge(&ledger.saved);
+        let _ = total.save(&path);
+    }
     let files: Vec<&str> = subs.iter().flat_map(|s| s.files.iter().map(String::as_str)).collect();
     let _ = record.log_agent_event(
         "cortex-cli",
@@ -958,5 +987,18 @@ mod tests {
         assert_eq!((plan[0].id.as_str(), plan[1].id.as_str(), plan[1].level), ("t1", "z", Level::Frontier));
         assert!(parse_plan("no plan here", &config, Level::Heavy).is_none());
         assert!(parse_plan("{\"subtasks\":[]}", &config, Level::Heavy).is_none());
+    }
+
+    #[test]
+    fn the_profile_reaches_agents_once_in_the_shared_prefix() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let mut profile = crate::cortex::profile::Profile::default();
+        profile.set("editor", "neovim");
+        profile.save(&record.profile_path()).unwrap();
+        let (brief, handoff, _) = shared_parts(&record, "fix the parser", directory.path(), 300);
+        let prefix = format!("{brief}{handoff}");
+        assert_eq!(prefix.matches("Profile:").count(), 1, "{prefix}");
+        assert!(prefix.contains("editor: neovim"));
     }
 }
