@@ -533,3 +533,8 @@ CREATE TABLE IF NOT EXISTS cortex_prefix (
     tokens INTEGER NOT NULL,
     at INTEGER NOT NULL
 );
+-- Cloud sync (src/cloud.rs): settings, cursors, free-plan counters and pins, one row each.
+CREATE TABLE IF NOT EXISTS cloud_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);

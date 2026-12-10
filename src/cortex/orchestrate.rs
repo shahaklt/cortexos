@@ -805,6 +805,14 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
     let _ = tx.send(Event::Finished { run, ok, text: text.clone(), cost: ledger.cost, baseline: ledger.baseline, tokens: ledger.tokens_in + ledger.tokens_out });
     drop(log_tx);
     let _ = forwarder.join();
+    // With cloud sync on, the run log goes to the bucket and the local copy is removed.
+    if record.cloud_configured()
+        && let (Ok(store), Some(file)) = (record.cloud_store(), replay::path(run))
+        && file.exists()
+        && let Err(error) = record.cloud_archive_runlog(&store, run, &file)
+    {
+        eprintln!("cloud: could not archive run {run}: {error}");
+    }
     Ok(RunResult { run_id: run, ok, text, cost: ledger.cost, baseline: ledger.baseline, tokens_in: ledger.tokens_in, tokens_out: ledger.tokens_out, level })
 }
 

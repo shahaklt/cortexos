@@ -50,6 +50,25 @@ pub fn runs() -> Vec<i64> {
     found
 }
 
+pub fn path(run: i64) -> Option<PathBuf> {
+    dir().map(|d| d.join(format!("{run}.jsonl")))
+}
+
+pub fn parse(text: &str) -> Vec<Value> {
+    text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+}
+
+/// A run's log from this device, or from the cloud bucket when it was archived there.
+pub fn load_any(record: &crate::Record, run: i64) -> Result<Vec<Value>, String> {
+    load(run).or_else(|first| {
+        let store = record.cloud_store().map_err(|_| first.clone())?;
+        match record.cloud_get_runlog(&store, run) {
+            Ok(Some(text)) => Ok(parse(&text)),
+            _ => Err(first),
+        }
+    })
+}
+
 pub fn load(run: i64) -> Result<Vec<Value>, String> {
     let text = std::fs::read_to_string(dir().ok_or("no data folder")?.join(format!("{run}.jsonl"))).map_err(|_| format!("no log for run {run}"))?;
     Ok(text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect())

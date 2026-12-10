@@ -49,6 +49,7 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| link_serve_loop(record));
         scope.spawn(|| backup_loop(record));
         scope.spawn(|| skills_loop(record));
+        scope.spawn(|| cloud_loop(record));
         scope.spawn(update_loop);
         scope.spawn(|| night_loop(record));
         #[cfg(windows)]
@@ -335,6 +336,26 @@ fn skills_loop(record: &Record) {
             }
         }
         std::thread::sleep(Duration::from_secs(120));
+    }
+}
+
+/// Cloud sync every five minutes when it is set up. Quiet when offline; stops itself near the
+/// free plan's monthly allowance (see `cloud`).
+fn cloud_loop(record: &Record) {
+    loop {
+        if record.cloud_configured()
+            && let Ok(store) = record.cloud_store()
+        {
+            match record.cloud_sync(&store) {
+                Ok(report) => {
+                    if let Some(reason) = report.skipped {
+                        eprintln!("Cloud sync paused: {reason}");
+                    }
+                }
+                Err(error) => eprintln!("Cloud sync: {error}"),
+            }
+        }
+        std::thread::sleep(Duration::from_secs(300));
     }
 }
 

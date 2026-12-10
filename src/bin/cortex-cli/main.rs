@@ -163,6 +163,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             let f = cortexos::cortex::forecast::forecast(&open_record()?, &config, now());
             println!("{}", cortexos::cortex::forecast::describe(&f, now(), cortexos::habits::local_utc_offset_minutes()));
         }
+        Some("cloud") => cloud_command(&open_record()?, &plain, json, &flag).map_err(|e| e.to_string())?,
         Some("cache") => {
             let rows = open_record()?.cortex_cache_report(10)?;
             if json { println!("{}", serde_json::to_string_pretty(&rows)?); } else if rows.is_empty() { println!("no runs recorded yet"); } else {
@@ -205,7 +206,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 if runs.is_empty() { println!("no run logs yet"); } else { println!("runs with a log: {}", runs.iter().take(15).map(i64::to_string).collect::<Vec<_>>().join(", ")); }
                 return Ok(());
             };
-            let lines = replay::load(run)?;
+            let lines = replay::load_any(&open_record()?, run)?;
             let arg = |name: &str| std::env::args().skip_while(|a| a != name).nth(1);
             if let Some(step) = arg("--step") {
                 println!("{}", replay::detail(&lines, step.parse()?).ok_or("no such step")?);
@@ -281,6 +282,54 @@ fn real_main() -> Result<(), Box<dyn Error>> {
         }
         Some(other) => return Err(format!("Unknown command {other}. Try `cortex-cli help`.").into()),
     }
+    Ok(())
+}
+
+
+/// `cortex-cli cloud ...`
+fn cloud_command(record: &cortexos::Record, plain: &[&str], json: bool, flag: &dyn Fn(&str) -> Option<String>) -> cortexos::source::SourceResult<()> {
+            let sub = plain.first().copied().unwrap_or("status");
+            match sub {
+                "setup" => {
+                    let endpoint = flag("--endpoint").or_else(|| flag("--account").map(|a| format!("https://{a}.r2.cloudflarestorage.com"))).ok_or("cloud setup --account <R2 account id> --bucket <name> --key-id <access key id>   (or --endpoint <url> for another S3 service)")?;
+                    let bucket = flag("--bucket").ok_or("--bucket is required")?;
+                    let access = flag("--key-id").ok_or("--key-id is required")?;
+                    let secret = match std::env::var("CORTEX_R2_SECRET") { Ok(s) => s, Err(_) => cortexos::backup::read_passphrase("R2 secret access key: ")? };
+                    let passphrase = cortexos::backup::read_passphrase("Encryption passphrase (12+ characters; the cloud never sees it, and it cannot be recovered): ")?;
+                    let store = cortexos::s3::S3 { endpoint: endpoint.clone(), bucket: bucket.clone(), region: "auto".into(), access: access.clone(), secret: secret.clone() };
+                    println!("{}", record.cloud_setup(&store, &endpoint, &bucket, &access, &secret, &passphrase)?);
+                    let report = record.cloud_sync(&store)?;
+                    println!("first sync: pushed {} segment(s), pulled {} segment(s)", report.pushed_segments, report.pulled_segments);
+                }
+                "sync" => {
+                    let report = record.cloud_sync(&record.cloud_store()?)?;
+                    if json { println!("{}", serde_json::to_string_pretty(&report)?); } else if let Some(why) = report.skipped { println!("skipped: {why}"); } else {
+                        println!("pushed {} entries in {} segment(s); pulled {} entries, {} change(s) from {} segment(s)", report.pushed_entries, report.pushed_segments, report.pulled_entries, report.pulled_changes, report.pulled_segments);
+                    }
+                }
+                "fetch" | "pin" => {
+                    let name = plain.get(1).ok_or("cloud fetch <blob name>")?;
+                    let store = record.cloud_store()?;
+                    let path = if sub == "pin" { record.cloud_pin(&store, name)? } else { record.cloud_fetch(&store, name)? };
+                    println!("{}", path.display());
+                }
+                "release" => println!("{}", if record.cloud_release(plain.get(1).ok_or("cloud release <blob name>")?)? { "local copy removed (it stays in the cloud)" } else { "no local copy" }),
+                "set" => { record.cloud_set_option(plain.get(1).ok_or("cloud set keep-local on|off | cap <GB> | cache <GB>")?, plain.get(2).unwrap_or(&""))?; println!("saved"); }
+                "off" => { record.cloud_disable()?; println!("cloud sync off on this device (the bucket is untouched)"); }
+                _ => {
+                    let s = record.cloud_status();
+                    if json { println!("{}", serde_json::to_string_pretty(&s)?); } else if !s.configured { println!("cloud sync is not set up: `cortex-cli cloud setup --account <id> --bucket <name> --key-id <id>`"); } else {
+                        let gb = |b: u64| format!("{:.2} GB", b as f64 / 1_073_741_824.0);
+                        let when = s.last_sync.map_or("never".to_owned(), |t| format!("{} min ago", (now() - t) / 60));
+                        println!("bucket {} · last sync {when}", s.bucket);
+                        println!("storage   {} of {} cap (free plan {})", gb(s.storage_bytes), gb(s.storage_cap), gb(cortexos::cloud::FREE_STORAGE));
+                        println!("writes    {} of {} free this month", s.writes_month, cortexos::cloud::FREE_WRITES);
+                        println!("reads     {} of {} free this month", s.reads_month, cortexos::cloud::FREE_READS);
+                        println!("local cache {} of {} ({} pinned)", gb(s.cache_bytes), gb(s.cache_cap), s.pinned);
+                        for (name, seq) in s.peers { println!("peer {name}: synced to segment {seq}"); }
+                    }
+                }
+            }
     Ok(())
 }
 
