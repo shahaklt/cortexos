@@ -33,6 +33,24 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli backup [plan|to|now|status|skip|restore]
                                   encrypted copy of your files to an external drive
   cortex-cli mcp                  serve the cortex tools over MCP (for Claude Code and its phone Remote Control)\n  cortex-cli phone [print]        register that server with Claude Code so your phone session can use cortex\n  cortex-cli power [on|off]       let agents run any command and use the web without asking \n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
+  cortex-cli setup                guided first run: background recording, agents, logins, backup
+  cortex-cli doctor [--fix]       check PATH, agents, record health and permissions (--fix repairs what it can)
+  cortex-cli today                one screen: recent work, open promises, last handoff
+  cortex-cli completions zsh|bash|fish
+                                  print shell completions
+  cortex-cli todo add <text> [--due <unix|+2h>] | todo list [open|done|all] | todo done <id>
+                                  todos and reminders (a desktop notification when due)
+  cortex-cli fetch on|off|status | fetch <url> [--max-bytes N]
+                                  read a web page as text; off until you turn it on
+  cortex-cli read <path>          read a local document (txt, md, pdf, docx) as text
+  cortex-cli export <md|json|csv> <path> (--query <fts> | --from <unix> --to <unix>) [--limit N]
+                                  save matching records to a new file (never overwrites)
+  cortex-cli connect list|status  opt-in sources: GitHub, calendar, feeds, folders, Slack, Discord
+  cortex-cli connect add github | calendar|feed|slack|discord NAME URL|- | folder NAME PATH
+  cortex-cli connect remove NAME | sync [NAME] | send NAME MESSAGE
+  cortex-cli connect mcp add|list|remove ...   register MCP servers with your agents
+  cortex-cli devtools <repo-map|symbol-search|run-checks|git-overview|related-history> <root> [symbol]
+                                  look at a project without a full read (run-checks runs its tests)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -345,6 +363,13 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
             if !result.ok { std::process::exit(2); }
         }
+        Some("setup" | "doctor" | "today" | "completions") => {
+            let out = cortexos::onboarding::cli(&open_record()?, &arguments)?;
+            if !out.is_empty() { println!("{out}"); }
+        }
+        Some("todo" | "fetch" | "read" | "export") => println!("{}", cortexos::toolbox::cli(&open_record()?, &arguments)?),
+        Some("connect") => println!("{}", cortexos::connectors::cli(&open_record()?, &arguments[1..])?),
+        Some("devtools") => println!("{}", cortexos::devtools::cli(&open_record()?, &arguments[1..])?),
         Some(other) => return Err(format!("Unknown command {other}. Try `cortex-cli help`.").into()),
     }
     Ok(())

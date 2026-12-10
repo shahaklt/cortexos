@@ -22,6 +22,12 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("doctor", "check PATH, agents, record health and permissions"),
     ("today", "one screen: recent work, open promises, last handoff"),
     ("completions", "print shell completions for zsh, bash or fish"),
+    ("connect", "GitHub, calendar, feeds, folders, Slack, Discord or MCP servers, opt-in"),
+    ("todo", "todos and reminders that notify when due"),
+    ("fetch", "read a web page as text, off unless turned on"),
+    ("read", "read a local document as text"),
+    ("export", "save matching records as md, json or csv"),
+    ("devtools", "repo map, symbol search, project checks, git overview"),
     ("tui", "open the coding-agent terminal UI"),
     ("run", "run one task and print the result"),
     ("route", "show how a prompt would be scored and routed"),
@@ -168,6 +174,23 @@ pub fn run(record: &Record, args: &[String], s: &mut Session<'_>) -> Result<Stri
         }
         Some(other) => Err(format!("unknown command {other}; try cortex help")),
     }
+}
+
+/// What `run` would print, with no terminal: for the TUI. Never prompts and never changes config.
+pub fn capture(record: &Record, args: &[String]) -> Result<String, String> {
+    let env = Env::current().map_err(|e| e.to_string())?;
+    let mut enable = LiveEnable;
+    let mut input = io::empty();
+    let mut out: Vec<u8> = Vec::new();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() as i64;
+    let mut session = Session { env: &env, enable: &mut enable, interactive: false, input: &mut input, output: &mut out, now };
+    let closing = run(record, args, &mut session)?;
+    let mut text = String::from_utf8_lossy(&out).trim_end().to_owned();
+    if !closing.is_empty() {
+        text.push('\n');
+        text.push_str(&closing);
+    }
+    Ok(text)
 }
 
 /// The completion script for `zsh`, `bash` or `fish`.

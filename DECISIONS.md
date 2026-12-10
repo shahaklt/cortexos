@@ -298,3 +298,14 @@ Entries are never rewritten. Tags live in `auto_tags`, which project views and t
 - Left out because they are rebuilt or protected: node_modules, target, virtualenvs, caches, Trash, `Library/Caches`, `Developer`, `Containers`, `Group Containers`, `Logs`, `CloudStorage`, and cloud placeholders. Applications and macOS itself are not covered: this is a file backup, not a disk image.
 - It refuses to start when the new data will not fit. The derived key is kept in `computer-backup.json` (mode 0600) so later runs need no typing. Restore never overwrites.
 - Not done: scheduled runs, pruning of old snapshots and objects, and cloud destinations (the free R2 tier holds 10 GB).
+
+## User tools: devtools, todos, fetch, connectors, setup
+
+- **One MCP surface.** `mcp.rs` `tools()` is the core list plus `devtools::tools()`, `toolbox::tools()` and `connectors::tools()`; `call` tries each module before its own match. Names must stay unique (a test checks). Lean mode lists them through `tools()`, so `call` reaches them too.
+- **Writes and execution are gated in the module, not in `mcp.rs`.** Adding, sending, removing, exporting, todo writes and `run_checks` need `user_authorized: true`. The gate sits next to the code it protects, so a new tool cannot skip it by being wired in elsewhere.
+- **Paths.** Devtools keep every path inside the `root` the caller gave. Export refuses to overwrite. Reads of documents go through the same checks as the rest of the record.
+- **Fetch is off by default** and refuses private, loopback and link-local addresses (SSRF). It is a toggle (`cortex fetch on|off`), so an agent cannot turn it on alone.
+- **Connectors are opt-in and read-only by default.** Sync pulls from GitHub, calendars, feeds and folders; only `connector_send` posts out, and only to Slack or Discord webhooks the user added. Tokens are never echoed in errors or output. Config files written by connectors keep their permissions (new ones 0600). The background loop calls `connectors::sync_due` each minute and never sends.
+- **Todo notifications** run from the background loop (`toolbox::tick`, each minute). Notifications are local desktop messages only.
+- **Onboarding.** `cortex setup|doctor|today|completions` live in `onboarding.rs`. Without a terminal every command only reports; setup never turns anything on unattended. `cortex doctor` and `/doctor` share one implementation, and the TUI's `/setup` reports and points at a terminal, because it asks questions.
+- **Known limits.** Connector network paths were tested with fake transports only. The TUI runs `/connect sync` on the UI thread, so a slow network delays the screen; a `-` (stdin) argument is refused inside the TUI.

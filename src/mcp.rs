@@ -144,7 +144,16 @@ fn lean_tools() -> Vec<Value> {
     lean
 }
 
+/// The cortexOS tools, then the user tools (devtools, toolbox, connectors). Names must stay unique.
 fn tools() -> Vec<Value> {
+    let mut all = core_tools();
+    all.extend(crate::devtools::tools());
+    all.extend(crate::toolbox::tools());
+    all.extend(crate::connectors::tools());
+    all
+}
+
+fn core_tools() -> Vec<Value> {
     let limit = json!({"type": "integer", "minimum": 1, "maximum": 500, "default": 50});
     let search = json!({"query": {"type": "string", "minLength": 1}, "limit": limit});
     let ask = json!({
@@ -687,6 +696,13 @@ fn log_event(record: &Record, client: &str, arguments: &Value) -> Result<Value, 
 }
 
 fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<Value, String> {
+    // User tools check their own `user_authorized` gates; `None` means the name is not theirs.
+    let user_tool = crate::devtools::call(record, name, arguments)
+        .or_else(|| crate::toolbox::call(record, name, arguments))
+        .or_else(|| crate::connectors::call(record, name, arguments));
+    if let Some(result) = user_tool {
+        return result;
+    }
     match name {
         "find" => find(record, arguments),
         "habits" => {
@@ -1517,4 +1533,22 @@ fn search_places(record: &Record, arguments: &Value) -> Result<Value, String> {
         })?.collect::<rusqlite::Result<Vec<_>>>()
     }).map_err(|err| err.to_string())?;
     Ok(json!({"places": places}))
+}
+
+#[cfg(test)]
+mod user_tool_tests {
+    use super::*;
+
+    #[test]
+    fn tool_names_are_unique_and_user_tools_are_listed_in_lean_mode() {
+        let names: Vec<String> = tools().iter().map(|t| t["name"].as_str().unwrap().to_owned()).collect();
+        let mut sorted = names.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(sorted.len(), names.len(), "duplicate tool name");
+        for name in ["repo_map", "run_checks", "todo_add", "fetch_page", "connector_send"] {
+            assert!(names.iter().any(|n| n == name), "{name} missing");
+            assert!(lean_tools().iter().any(|t| t["description"].as_str().is_some_and(|d| d.contains(name))), "{name} not in lean list");
+        }
+    }
 }

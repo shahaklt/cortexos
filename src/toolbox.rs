@@ -14,6 +14,7 @@ use std::{
     fmt::Write as _,
     io::{self, Read, Write},
     net::{IpAddr, SocketAddr, ToSocketAddrs},
+    path::PathBuf,
     path::Path,
     process::{Command, Stdio},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -304,7 +305,7 @@ fn check_target(url: &Url) -> Result<(), String> {
 /// Resolves a host and refuses it if any address is not public. Runs for every connection, so
 /// redirects and DNS answers that point at local addresses are refused too.
 #[derive(Debug)]
-struct PublicAddressesOnly;
+pub(crate) struct PublicAddressesOnly;
 
 impl ureq::Resolver for PublicAddressesOnly {
     fn resolve(&self, netloc: &str) -> io::Result<Vec<SocketAddr>> {
@@ -602,12 +603,31 @@ fn render(format: &str, rows: &[ExportRow]) -> Result<String, String> {
 
 /// Writes matching entries to a new file. Never overwrites: the file must not exist.
 fn export(record: &Record, arguments: &Value) -> Result<Value, String> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from).ok_or("No home folder to export into")?;
+    export_in(record, arguments, &home)
+}
+
+/// The export target must sit inside `home`, not in a hidden folder or a hidden file name
+/// (shell startup files, launch agents and similar), so an agent cannot plant files there.
+fn export_target(path: &Path, home: &Path) -> Result<PathBuf, String> {
+    let home = home.canonicalize().map_err(|error| format!("Cannot use the home folder: {error}"))?;
+    let name = path.file_name().filter(|name| !name.to_string_lossy().starts_with('.')).ok_or("Exports cannot use a hidden file name")?;
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = parent.canonicalize().map_err(|error| format!("Cannot create {}: {error}", path.display()))?;
+    let inside = parent.strip_prefix(&home).map_err(|_| "Exports go inside your home folder".to_owned())?;
+    if inside.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.')) {
+        return Err("Exports cannot go into a hidden folder".into());
+    }
+    Ok(parent.join(name))
+}
+
+fn export_in(record: &Record, arguments: &Value, home: &Path) -> Result<Value, String> {
     let format = arguments["format"].as_str().ok_or("format must be md, json or csv")?;
     if !matches!(format, "md" | "json" | "csv") {
         return Err("format must be md, json or csv".into());
     }
     let path = arguments["path"].as_str().filter(|path| !path.trim().is_empty()).ok_or("path is required")?;
-    let path = Path::new(path);
+    let path = export_target(Path::new(path), home)?;
     let limit = match arguments.get("limit") {
         None => 500,
         Some(value) => value
@@ -621,7 +641,7 @@ fn export(record: &Record, arguments: &Value) -> Result<Value, String> {
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(path)
+        .open(&path)
         .map_err(|error| match error.kind() {
             io::ErrorKind::AlreadyExists => format!("{} already exists; export never overwrites", path.display()),
             _ => format!("Cannot create {}: {error}", path.display()),
@@ -687,9 +707,9 @@ pub fn tools() -> Vec<Value> {
         tool(
             "read_document",
             "Read the text of a local text document. The file is also saved to the record, like any imported document.",
-            json!({"path": {"type": "string", "minLength": 1, "maxLength": 4096}}),
-            vec!["path"],
-            false,
+            json!({"path": {"type": "string", "minLength": 1, "maxLength": 4096}, "user_authorized": authorized}),
+            vec!["path", "user_authorized"],
+            true,
             false,
         ),
         tool(
@@ -712,7 +732,7 @@ pub fn tools() -> Vec<Value> {
 }
 
 const TOOL_NAMES: [&str; 6] = ["todo_add", "todo_list", "todo_done", "fetch_page", "read_document", "export_record"];
-const WRITE_TOOLS: [&str; 3] = ["todo_add", "todo_done", "export_record"];
+const WRITE_TOOLS: [&str; 4] = ["todo_add", "todo_done", "export_record", "read_document"];
 
 fn run(record: &Record, name: &str, arguments: &Value, now: i64) -> Result<Value, String> {
     match name {
@@ -1005,14 +1025,14 @@ mod tests {
         import(&record, "/notes/a.md", "=HYPERLINK(\"http://x\")\napi_key=hunter2hunter2, ok");
         import(&record, "/notes/b.md", "plain line");
         let csv = dir.path().join("out.csv");
-        let result = export(&record, &json!({"format": "csv", "path": csv, "query": "plain OR HYPERLINK", "user_authorized": true})).unwrap();
+        let result = export_in(&record, &json!({"format": "csv", "path": csv, "query": "plain OR HYPERLINK", "user_authorized": true}), dir.path()).unwrap();
         assert_eq!(result["entries"], 2);
         let body = std::fs::read_to_string(&csv).unwrap();
         assert!(body.contains("'=HYPERLINK"), "{body}");
         assert!(!body.contains("hunter2"), "{body}");
         assert!(body.contains("\"") && body.contains("[REDACTED]"), "{body}");
 
-        let again = export(&record, &json!({"format": "csv", "path": csv, "query": "plain"})).unwrap_err();
+        let again = export_in(&record, &json!({"format": "csv", "path": csv, "query": "plain"}), dir.path()).unwrap_err();
         assert!(again.contains("never overwrites"), "{again}");
         assert_eq!(std::fs::read_to_string(&csv).unwrap(), body, "existing file untouched");
     }
@@ -1023,15 +1043,25 @@ mod tests {
         import(&record, "/notes/c.md", "inside the range");
         let json_path = dir.path().join("range.json");
         let args = json!({"format": "json", "path": json_path, "start": NOW - 10, "end": NOW + 10});
-        assert_eq!(export(&record, &args).unwrap()["entries"], 1);
+        assert_eq!(export_in(&record, &args, dir.path()).unwrap()["entries"], 1);
         let parsed: Value = serde_json::from_str(&std::fs::read_to_string(&json_path).unwrap()).unwrap();
         assert_eq!(parsed[0]["content"], "inside the range");
 
         let md_path = dir.path().join("range.md");
         let md = json!({"format": "md", "path": md_path, "start": NOW + 10, "end": NOW + 20});
-        assert_eq!(export(&record, &md).unwrap()["entries"], 0);
-        assert!(export(&record, &json!({"format": "md", "path": md_path, "start": NOW, "end": NOW})).is_err());
-        assert!(export(&record, &json!({"format": "pdf", "path": md_path, "query": "x"})).is_err());
+        assert_eq!(export_in(&record, &md, dir.path()).unwrap()["entries"], 0);
+        assert!(export_in(&record, &json!({"format": "md", "path": md_path, "start": NOW, "end": NOW}), dir.path()).is_err());
+        assert!(export_in(&record, &json!({"format": "pdf", "path": md_path, "query": "x"}), dir.path()).is_err());
+        // Hidden folders and file names, and anything outside the home folder, are refused.
+        std::fs::create_dir_all(dir.path().join(".config")).unwrap();
+        for hidden in [dir.path().join(".config").join("x.md"), dir.path().join(".rc.md")] {
+            let refused = export_in(&record, &json!({"format": "md", "path": hidden, "query": "inside"}), dir.path()).unwrap_err();
+            assert!(refused.contains("hidden"), "{refused}");
+            assert!(!hidden.exists());
+        }
+        let outside = std::env::temp_dir().join("cortex-export-outside-home.md");
+        let refused = export_in(&record, &json!({"format": "md", "path": outside, "query": "inside"}), dir.path()).unwrap_err();
+        assert!(refused.contains("home folder"), "{refused}");
     }
 
     #[test]

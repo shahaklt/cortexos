@@ -44,7 +44,13 @@ trait Transport {
 struct Live;
 
 fn http() -> ureq::Agent {
-    ureq::AgentBuilder::new().https_only(true).timeout(Duration::from_secs(30)).user_agent("cortexos").build()
+    // Every connection (redirects too) must resolve to public addresses: a feed URL cannot reach the LAN.
+    ureq::AgentBuilder::new()
+        .https_only(true)
+        .timeout(Duration::from_secs(30))
+        .user_agent("cortexos")
+        .resolver(crate::toolbox::PublicAddressesOnly)
+        .build()
 }
 
 /// ureq's own messages quote the URL, which may be a secret.

@@ -696,7 +696,8 @@ impl App {
             "compact" => { self.last_exchange = None; self.notice("previous exchange forgotten; the next task starts light"); }
             "diff" => self.shell("git diff --stat"),
             "status" => self.cmd_status(),
-            "doctor" => self.cmd_doctor(),
+            "doctor" | "setup" | "today" => self.onboarding_command(&name, &rest),
+            "todo" | "connect" => self.user_tool_command(&name, &rest),
             "theme" => match Theme::named(&arg) {
                 Some(theme) => { self.theme = theme; self.dirty = true; }
                 None => self.notice(format!("theme: {} (dark, light or mono)", self.theme.name)),
@@ -888,22 +889,38 @@ impl App {
         self.table("status", rows);
     }
 
-    fn cmd_doctor(&mut self) {
-        let mut rows = Vec::new();
-        for (cli, how) in [("claude", "Claude Code"), ("codex", "Codex"), ("gemini", "Gemini"), ("ollama", "Ollama")] {
-            rows.push((format!("{} {cli}", if cortexos::cortex::models::on_path(cli) { "✓" } else { "·" }), if cortexos::cortex::models::on_path(cli) { format!("{how} found") } else { format!("{how} not installed") }));
+    /// `/doctor`, `/today`, `/setup`: the same report as `cortex doctor|today|setup`. Setup asks
+    /// questions, which need a terminal, so here it only reports.
+    fn onboarding_command(&mut self, name: &str, rest: &[&str]) {
+        let args: Vec<String> = std::iter::once(name.to_owned()).chain(rest.iter().map(|w| w.to_string())).collect();
+        match cortexos::onboarding::capture(&self.record, &args) {
+            Ok(text) => self.push(Item::Text(text)),
+            Err(error) => self.error(error),
         }
-        let keys: Vec<&str> = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "CODEX_API_KEY"].into_iter().filter(|k| std::env::var_os(k).is_some()).collect();
-        rows.push((if keys.is_empty() { "✓ api keys".into() } else { "! api keys".into() }, if keys.is_empty() { "none in the environment".into() } else if self.cfg.allow_api_keys { format!("{} set and allowed", keys.join(", ")) } else { format!("{} set; removed from every agent, so usage stays on your subscription", keys.join(", ")) }));
-        match self.record.health(now()) {
-            Ok(h) => {
-                let warnings: Vec<String> = h["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_owned)).collect();
-                rows.push((if warnings.is_empty() { "✓ record".into() } else { "! record".into() }, if warnings.is_empty() { "cortexOS record healthy".into() } else { warnings.join(" · ") }));
+        if name == "setup" {
+            self.notice("setup asks questions: run `cortex setup` in a terminal to change anything");
+        }
+    }
+
+    /// `/todo` and `/connect`: the same commands as the terminal. Reading a URL from stdin is
+    /// not possible inside the TUI, so `-` is refused here.
+    fn user_tool_command(&mut self, name: &str, rest: &[&str]) {
+        if rest.contains(&"-") {
+            return self.notice("connect add ... - reads the URL from stdin: run it in a terminal");
+        }
+        let mut args: Vec<String> = std::iter::once(name.to_owned()).chain(rest.iter().map(|w| w.to_string())).collect();
+        let result = if name == "todo" {
+            if rest.is_empty() {
+                args.push("list".into());
             }
-            Err(error) => rows.push(("✗ record".into(), error.to_string())),
+            cortexos::toolbox::cli(&self.record, &args)
+        } else {
+            cortexos::connectors::cli(&self.record, &args[1..])
+        };
+        match result {
+            Ok(text) => self.push(Item::Text(text)),
+            Err(error) => self.error(error),
         }
-        rows.push(("config".into(), cortexos::cortex::models::Config::path().map(|p| p.display().to_string()).unwrap_or_default()));
-        self.table("doctor", rows);
     }
 
     fn plain_transcript(&self) -> String {
