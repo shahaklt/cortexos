@@ -1080,7 +1080,10 @@ impl App {
                     let animate = self.animated() && t < 3.0;
                     let shown = |k: f32| !animate || t >= k;
                     out.push(Line::raw(""));
-                    if self.animated() { out.push(Line::from(fx::wordmark(t, &th.brand, animate))); } else { out.push(Line::from(Span::styled("cortex", Style::default().add_modifier(Modifier::BOLD)))); }
+                    if !self.animated() { out.push(Line::from(Span::styled("cortex", Style::default().add_modifier(Modifier::BOLD)))); }
+                    else if w >= fx::LOGO_WIDTH + 1 { out.extend(fx::logo(t, th.brand[0], th.text, animate, false)); }
+                    else if w >= fx::SMALL_WIDTH + 1 { out.extend(fx::logo(t, th.brand[0], th.text, animate, true)); }
+                    else { out.push(Line::from(fx::wordmark(t, &th.brand, animate))); }
                     out.push(Line::from(Span::styled("many models, one memory, the least usage", dim)));
                     out.push(Line::raw(""));
                     let row = |k: &str, v: Vec<Span<'static>>| { let mut spans = vec![Span::styled(format!("{k:<8}"), dim)]; spans.extend(v); Line::from(spans) };
@@ -1095,7 +1098,7 @@ impl App {
                     }
                     if shown(0.85) {
                         let mut place = vec![Span::styled(truncate(&self.cwd.display().to_string().replacen(&std::env::var("HOME").unwrap_or_default(), "~", 1), 48), Style::default().fg(th.text))];
-                        if !self.branch.is_empty() { place.push(Span::styled(format!("  {}", self.branch), Style::default().fg(th.brand[1]))); }
+                        if !self.branch.is_empty() { place.push(Span::styled(format!("  {}", self.branch), Style::default().fg(th.text))); }
                         out.push(row("folder", place));
                     }
                     if shown(1.0) {
@@ -1174,7 +1177,7 @@ impl App {
 
         // prompt
         let t = self.seconds();
-        let border = if self.running && self.animated() { fx::lerp(th.brand[0], th.brand[2], fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.brand[1] } else { th.dim };
+        let border = if self.running && self.animated() { fx::lerp(th.dim, th.brand[0], fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.brand[1] } else { th.dim };
         let took = self.run_started.map_or(String::new(), |at| format!(" {}", fx::elapsed(at.elapsed().as_secs())));
         let title: Vec<Span> = if self.running { let mut v = vec![Span::raw(" ")]; v.extend(if self.animated() { fx::shimmer(&format!("working{took}"), t, th.dim, th.brand[0]) } else { vec![Span::styled(format!("working{took}"), dim)] }); v.push(Span::styled("  esc stops, type to queue ", dim)); v } else { vec![] };
         let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(border)).title(Line::from(title));
@@ -1211,7 +1214,7 @@ impl App {
         }
 
         // status line: words, not widgets. Colour carries the state.
-        let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.brand[1] };
+        let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.text };
         let runs: Vec<&Run> = self.items.iter().filter_map(|i| if let Item::Run(r) = i { Some(&**r) } else { None }).collect();
         let live: u64 = runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| a.tin + a.tout).sum(), |t| t.2)).sum();
         let saved: f64 = 0.0 + runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| (a.baseline - a.cost).max(0.0)).sum(), |t| (t.1 - t.0).max(0.0))).sum::<f64>();
@@ -1226,7 +1229,7 @@ impl App {
         if !self.held_files.is_empty() { left.push(sep()); left.push(Span::styled(format!("{} held", self.held_files.len()), Style::default().fg(th.warn))); }
         left.push(sep());
         left.push(Span::styled(self.cwd.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), dim));
-        if !self.branch.is_empty() { left.push(Span::styled(format!(" {}", self.branch), Style::default().fg(th.brand[1]))); }
+        if !self.branch.is_empty() { left.push(Span::styled(format!(" {}", self.branch), Style::default().fg(th.text))); }
         left.push(sep());
         left.push(Span::styled(format!("{} tok", compact(live)), Style::default().fg(th.text)));
         left.push(sep());
