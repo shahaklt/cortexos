@@ -52,6 +52,7 @@ pub fn run_all(record: &Record) {
         scope.spawn(|| cloud_loop(record));
         scope.spawn(update_loop);
         scope.spawn(|| night_loop(record));
+        scope.spawn(|| user_tools_loop(record));
         #[cfg(windows)]
         scope.spawn(|| crate::screen_grab::hotkey_loop(record));
     });
@@ -313,6 +314,19 @@ fn backup_loop(record: &Record) {
         if let Err(error) = record.backup_now(at) {
             eprintln!("Backup: {error}");
         }
+    }
+}
+
+/// Todo due notifications, and opt-in connector syncs that are due. Reads only; nothing is sent.
+fn user_tools_loop(record: &Record) {
+    loop {
+        if let Err(error) = crate::toolbox::tick(record) {
+            eprintln!("Todos: {error}");
+        }
+        if let Err(error) = crate::connectors::sync_due(record) {
+            eprintln!("Connectors: {error}");
+        }
+        std::thread::sleep(Duration::from_secs(60));
     }
 }
 
