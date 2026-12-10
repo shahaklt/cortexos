@@ -46,6 +46,7 @@ pub mod reading;
 pub mod timesheet;
 pub mod copytrail;
 pub mod fixes;
+pub mod devtools;
 pub mod commitments;
 pub mod origins;
 pub mod games;
