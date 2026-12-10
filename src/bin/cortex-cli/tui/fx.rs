@@ -34,22 +34,20 @@ pub fn gradient(stops: &[Color], t: f32) -> Color {
     lerp(stops[i], stops[i + 1], x - i as f32)
 }
 
-const BIG: [&str; 7] = [
-    " ▄▀▄▄▄▄   ▄▀▀▀▀▄   ▄▀▀▄▀▀▀▄  ▄▀▀▀█▀▀▄  ▄▀▀█▄▄▄▄  ▄▀▀▄  ▄▀▄ ",
-    "█ █    ▌ █      █ █   █   █ █    █  ▐ ▐  ▄▀   ▐ █    █   █ ",
-    "▐ █      █      █ ▐  █▀▀█▀  ▐   █       █▄▄▄▄▄  ▐     ▀▄▀  ",
-    "  █      ▀▄    ▄▀  ▄▀    █     █        █    ▌       ▄▀ █  ",
-    " ▄▀▄▄▄▄▀   ▀▀▀▀   █     █    ▄▀        ▄▀▄▄▄▄       █  ▄▀  ",
-    "█     ▐           ▐     ▐   █          █    ▐     ▄▀  ▄▀   ",
-    "▐                           ▐          ▐         █    ▐    ",
+const BIG: [&str; 5] = [
+    " ██████  ██████  ██████  ████████ ███████ ██   ██ ",
+    "██      ██    ██ ██   ██    ██    ██       ██ ██  ",
+    "██      ██    ██ ██████     ██    █████     ███   ",
+    "██      ██    ██ ██   ██    ██    ██       ██ ██  ",
+    " ██████  ██████  ██   ██    ██    ███████ ██   ██ ",
 ];
 const SMALL: [&str; 3] = [
-    "┏━┛┏━┃┏━┃━┏┛┏━┛┃ ┃",
-    "┃  ┃ ┃┏┏┛ ┃ ┏━┛ ┛ ",
-    "━━┛━━┛┛ ┛ ┛ ━━┛┛ ┛",
+    "░█▀▀░█▀█░█▀▄░▀█▀░█▀▀░█░█",
+    "░█░░░█░█░█▀▄░░█░░█▀▀░▄▀▄",
+    "░▀▀▀░▀▀▀░▀░▀░░▀░░▀▀▀░▀░▀",
 ];
-pub const LOGO_WIDTH: usize = 59;
-pub const SMALL_WIDTH: usize = 18;
+pub const LOGO_WIDTH: usize = 50;
+pub const SMALL_WIDTH: usize = 24;
 
 /// The logo in `pop`, with one bright band sweeping across while `animate` is on and the shape
 /// drawn in from the left first. Narrow windows get the three-row cut.
@@ -58,13 +56,20 @@ pub fn logo(seconds: f32, pop: Color, shine: Color, animate: bool, small: bool) 
     let width = if small { SMALL_WIDTH } else { LOGO_WIDTH };
     let shown = if animate { ((seconds / 0.8).clamp(0.0, 1.0) * width as f32).ceil() as usize } else { width };
     let sweep = if animate { (seconds - 0.5) * 34.0 - 10.0 } else { -99.0 };
-    rows.iter().enumerate().map(|(row, text)| {
+    let mut lines: Vec<Line<'static>> = rows.iter().enumerate().map(|(row, text)| {
         Line::from(text.chars().enumerate().map(|(col, ch)| {
             if col >= shown || ch == ' ' { return Span::raw(" "); }
             let glow = 1.0 - (((col as f32 + row as f32 * 1.5) - sweep).abs() / 6.0).min(1.0);
             Span::styled(ch.to_string(), Style::default().fg(lerp(pop, shine, glow * 0.85)))
         }).collect::<Vec<_>>())
-    }).collect()
+    }).collect();
+    // A thin scan line under the word: a short bright segment keeps travelling along it.
+    let head = if animate { ((seconds * 26.0) as usize) % (width + 12) } else { 0 };
+    lines.push(Line::from((0..width).map(|col| {
+        let on = if animate { col + 12 > head && col <= head } else { col < 12 };
+        if on { Span::styled("━", Style::default().fg(pop)) } else { Span::styled("─", Style::default().fg(lerp(pop, Color::Black, 0.8))) }
+    }).collect::<Vec<_>>()));
+    lines
 }
 
 /// The wordmark: "cortex" in the brand gradient. The colours drift slowly while `animate` is on and
@@ -146,12 +151,12 @@ mod tests {
     fn the_logo_draws_in_and_keeps_its_width() {
         let text = |lines: &[Line]| lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>();
         let done = text(&logo(9.0, Color::Cyan, Color::White, true, false));
-        assert_eq!(done.len(), 7);
+        assert_eq!(done.len(), 6);
         assert!(done.iter().all(|r| r.chars().count() == LOGO_WIDTH), "{done:?}");
         assert!(text(&logo(0.1, Color::Cyan, Color::White, true, false))[0].trim().chars().count() < 10);
-        assert_eq!(text(&logo(0.0, Color::Cyan, Color::White, false, false)), done);
+        assert_eq!(text(&logo(0.0, Color::Cyan, Color::White, false, false))[..5], done[..5], "the letters match; only the scan line moves");
         let small = text(&logo(9.0, Color::Cyan, Color::White, true, true));
-        assert!(small.len() == 3 && small.iter().all(|r| r.chars().count() == SMALL_WIDTH));
+        assert!(small.len() == 4 && small.iter().all(|r| r.chars().count() == SMALL_WIDTH));
     }
 
     #[test]
