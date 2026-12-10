@@ -25,6 +25,7 @@ pub mod held;
 pub mod persist;
 pub mod pilot;
 pub mod playbook;
+pub mod remote;
 pub mod studio;
 pub mod difficulty;
 pub mod models;
