@@ -131,6 +131,20 @@ impl Record {
                 .query_map([since], |row| Ok(json!({"day": row.get::<_, String>(0)?, "tokens": row.get::<_, i64>(1)?, "cost_usd": row.get::<_, f64>(2)?, "baseline_usd": row.get::<_, f64>(3)?})))?
                 .collect()
         })?;
+        // Which level of work went to which model and role: the table to adjust routing from.
+        let by_route: Vec<Value> = self.read(|db| {
+            let mut statement = db.prepare(
+                "SELECT level, role, model, count(*), sum(tokens_in), sum(tokens_out), sum(cost_usd), sum(baseline_usd), sum(status != 'ok'), sum(cached)
+                 FROM cortex_calls WHERE at >= ?1 GROUP BY level, role, model ORDER BY level, role, sum(cost_usd) DESC",
+            )?;
+            statement
+                .query_map([since], |row| {
+                    Ok(json!({"level": row.get::<_, i64>(0)?, "role": row.get::<_, String>(1)?, "model": row.get::<_, String>(2)?, "calls": row.get::<_, i64>(3)?,
+                              "tokens_in": row.get::<_, i64>(4)?, "tokens_out": row.get::<_, i64>(5)?, "cost_usd": row.get::<_, f64>(6)?,
+                              "baseline_usd": row.get::<_, f64>(7)?, "failed": row.get::<_, i64>(8)?, "cached": row.get::<_, i64>(9)?}))
+                })?
+                .collect()
+        })?;
         let runs: Vec<(i64, i64, Option<i64>, String, Option<String>, String, i64, String)> = self.read(|db| {
             let mut statement = db.prepare(
                 "SELECT id, started_at, finished_at, task, project, mode, level, status FROM cortex_runs WHERE started_at >= ?1 ORDER BY id DESC LIMIT ?2",
@@ -153,7 +167,7 @@ impl Record {
             })?;
             recent_runs.push(json!({"id": id, "started_at": started, "finished_at": finished, "task": task, "project": project, "mode": mode, "level": level, "status": status, "agents": agents}));
         }
-        Ok(json!({"since": since, "totals": totals, "by_model": by_model, "by_day": by_day, "recent_runs": recent_runs}))
+        Ok(json!({"since": since, "totals": totals, "by_model": by_model, "by_route": by_route, "by_day": by_day, "recent_runs": recent_runs}))
     }
 }
 
@@ -179,6 +193,10 @@ mod tests {
         assert_eq!(report["totals"]["cache_hits"], 1);
         assert!((report["totals"]["saved_usd"].as_f64().unwrap() - 0.19).abs() < 1e-9);
         assert_eq!(report["by_model"][0]["model"], "haiku");
+        assert_eq!(report["by_route"][0]["level"], 2);
+        assert_eq!(report["by_route"][0]["role"], "worker");
+        assert_eq!(report["by_route"][0]["calls"], 2);
+        assert_eq!(report["by_route"][0]["cached"], 1);
         assert_eq!(report["recent_runs"][0]["agents"].as_array().unwrap().len(), 2);
         assert!(!report["recent_runs"][0]["task"].as_str().unwrap().contains("ghp_abcdefghij"), "{report:#}");
         assert!((record.cortex_spent_since(0).unwrap() - 0.01).abs() < 1e-9);

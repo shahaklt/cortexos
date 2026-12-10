@@ -26,7 +26,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
                                   eco starts a level lower and escalates on failure; max goes a level up
   cortex-cli budget <dollars|off> a daily cap, in API-equivalent dollars, checked before each run
   cortex-cli usage [days] [--json]
-                                  what every agent used, and what routing saved (default 7 days)
+                                  what every agent used, which model took which level of work, and what routing saved (default 7 days)
   cortex-cli bias <number>        make prompts score harder (+) or easier (-)
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
@@ -396,6 +396,17 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 println!("API-equivalent cost ${:.2}; the same work on your strongest model: ${:.2}; saved ${:.2}; cache hits {}", t["cost_usd"].as_f64().unwrap_or(0.0), t["baseline_usd"].as_f64().unwrap_or(0.0), t["saved_usd"].as_f64().unwrap_or(0.0), t["cache_hits"]);
                 for m in report["by_model"].as_array().into_iter().flatten() {
                     println!("  {:<16} {:>4} calls  {:>8} in {:>7} out  ${:.2}", m["model"].as_str().unwrap_or("?"), m["calls"], m["tokens_in"], m["tokens_out"], m["cost_usd"].as_f64().unwrap_or(0.0));
+                }
+                println!("\nby level (1 trivial .. 4 very hard), role and model:");
+                for r in report["by_route"].as_array().into_iter().flatten() {
+                    println!("  L{} {:<12} {:<16} {:>4} calls  {:>8} in {:>7} out  ${:.2}  failed {}  cached {}", r["level"], r["role"].as_str().unwrap_or("?"), r["model"].as_str().unwrap_or("?"), r["calls"], r["tokens_in"], r["tokens_out"], r["cost_usd"].as_f64().unwrap_or(0.0), r["failed"], r["cached"]);
+                }
+                println!("\nrecent runs (task → agents):");
+                for run in report["recent_runs"].as_array().into_iter().flatten() {
+                    println!("  #{} L{} {}: {}", run["id"], run["level"], run["status"].as_str().unwrap_or("?"), run["task"].as_str().unwrap_or("").chars().take(90).collect::<String>());
+                    for a in run["agents"].as_array().into_iter().flatten() {
+                        println!("      {:<12} {:<16} L{}  {:>7} in {:>6} out  ${:.3}  {}", a["role"].as_str().unwrap_or("?"), a["model"].as_str().unwrap_or("?"), a["level"], a["tokens_in"], a["tokens_out"], a["cost_usd"].as_f64().unwrap_or(0.0), a["status"].as_str().unwrap_or("?"));
+                    }
                 }
             }
         }
