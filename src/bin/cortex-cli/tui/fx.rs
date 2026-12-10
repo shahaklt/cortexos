@@ -34,20 +34,22 @@ pub fn gradient(stops: &[Color], t: f32) -> Color {
     lerp(stops[i], stops[i + 1], x - i as f32)
 }
 
-const BIG: [&str; 6] = [
-    " ██████╗ ██████╗ ██████╗ ████████╗███████╗██╗  ██╗",
-    "██╔════╝██╔═══██╗██╔══██╗╚══██╔══╝██╔════╝╚██╗██╔╝",
-    "██║     ██║   ██║██████╔╝   ██║   █████╗   ╚███╔╝ ",
-    "██║     ██║   ██║██╔══██╗   ██║   ██╔══╝   ██╔██╗ ",
-    "╚██████╗╚██████╔╝██║  ██║   ██║   ███████╗██╔╝ ██╗",
-    " ╚═════╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝",
+const BIG: [&str; 8] = [
+    "                       888                    ",
+    "                       888                    ",
+    "                       888                    ",
+    " .d8888b .d88b. 888d888888888 .d88b. 888  888 ",
+    "d88P\"   d88\"\"88b888P\"  888   d8P  Y8b`Y8bd8P' ",
+    "888     888  888888    888   88888888  X88K   ",
+    "Y88b.   Y88..88P888    Y88b. Y8b.    .d8\"\"8b. ",
+    " \"Y8888P \"Y88P\" 888     \"Y888 \"Y8888 888  888 ",
 ];
 const SMALL: [&str; 3] = [
     "░█▀▀░█▀█░█▀▄░▀█▀░█▀▀░█░█",
     "░█░░░█░█░█▀▄░░█░░█▀▀░▄▀▄",
     "░▀▀▀░▀▀▀░▀░▀░░▀░░▀▀▀░▀░▀",
 ];
-pub const LOGO_WIDTH: usize = 50;
+pub const LOGO_WIDTH: usize = 46;
 pub const SMALL_WIDTH: usize = 24;
 
 /// The logo in `pop`, with one bright band sweeping across while `animate` is on and the shape
@@ -61,8 +63,7 @@ pub fn logo(seconds: f32, pop: Color, shine: Color, animate: bool, small: bool) 
         Line::from(text.chars().enumerate().map(|(col, ch)| {
             if col >= shown || ch == ' ' { return Span::raw(" "); }
             let glow = 1.0 - (((col as f32 + row as f32 * 1.5) - sweep).abs() / 6.0).min(1.0);
-            // The letters are the face (white); the figlet's shading characters are the shadow (the pop colour).
-            let colour = if matches!(ch, '█' | '▀' | '▄' | '▌' | '▐') { lerp(shine, pop, glow * 0.9) } else { lerp(lerp(pop, Color::Black, 0.35), pop, 0.6 + glow * 0.4) };
+            let colour = lerp(pop, shine, glow);
             Span::styled(ch.to_string(), Style::default().fg(colour))
         }).collect::<Vec<_>>())
     }).collect();
@@ -154,10 +155,10 @@ mod tests {
     fn the_logo_draws_in_and_keeps_its_width() {
         let text = |lines: &[Line]| lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>();
         let done = text(&logo(9.0, Color::Cyan, Color::White, true, false));
-        assert_eq!(done.len(), 7);
+        assert_eq!(done.len(), 9);
         assert!(done.iter().all(|r| r.chars().count() == LOGO_WIDTH), "{done:?}");
         assert!(text(&logo(0.1, Color::Cyan, Color::White, true, false))[0].trim().chars().count() < 10);
-        assert_eq!(text(&logo(0.0, Color::Cyan, Color::White, false, false))[..6], done[..6], "the letters match; only the scan line moves");
+        assert_eq!(text(&logo(0.0, Color::Cyan, Color::White, false, false))[..8], done[..8], "the letters match; only the scan line moves");
         let small = text(&logo(9.0, Color::Cyan, Color::White, true, true));
         assert!(small.len() == 4 && small.iter().all(|r| r.chars().count() == SMALL_WIDTH));
     }
