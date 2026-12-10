@@ -19,6 +19,8 @@ pub struct BrainPoint {
     /// When it entered the record, as opposed to when it happened.
     pub added_at: i64,
     pub project: Option<String>,
+    /// Where it belongs in the brain: its folder, else its project, else its tagged topic.
+    pub region: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -62,9 +64,10 @@ impl Record {
                  SELECT visible.id, folders_by_entry.folder_id, visible.occurred_at,
                         coalesce(entry_versions.content, visible.content), coalesce(degrees.n, 0),
                         pending.entry_id IS NOT NULL, folders.name,
-                        visible.source, visible.kind, visible.ingested_at, projects.name
+                        visible.source, visible.kind, visible.ingested_at, projects.name, node_tags.topic
                  FROM visible
                  LEFT JOIN projects ON projects.id = visible.project_id
+                 LEFT JOIN node_tags ON node_tags.entry_id = visible.id
                  LEFT JOIN folders_by_entry ON folders_by_entry.entry_id = visible.id
                  LEFT JOIN folders ON folders.id = folders_by_entry.folder_id
                  LEFT JOIN degrees ON degrees.id = visible.id
@@ -89,6 +92,7 @@ impl Record {
                     kind: row.get(8)?,
                     added_at: row.get(9)?,
                     project: row.get(10)?,
+                    region: [row.get::<_, Option<String>>(6)?, row.get(10)?, row.get(11)?].into_iter().flatten().next().unwrap_or_else(|| row.get::<_, String>(7).unwrap_or_default()),
                 })
             })?.collect()
         })

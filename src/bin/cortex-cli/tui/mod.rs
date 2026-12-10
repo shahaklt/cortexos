@@ -16,6 +16,8 @@ use cortexos::Record;
 use cortexos::cortex::difficulty::{Level, Signals, assess};
 use cortexos::cortex::models::Config;
 use cortexos::cortex::orchestrate::{self, Event};
+use cortexos::cortex::prefs;
+use cortexos::cortex::profile::Profile;
 use dash::compact;
 use ratatui::DefaultTerminal;
 use ratatui::Frame;
@@ -33,6 +35,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use theme::Theme;
+
+mod agents_view;
 
 pub(crate) const SPINNER: [&str; 8] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
 
@@ -223,6 +227,7 @@ pub(crate) struct App {
     skills: Vec<String>,
     runs: Vec<(i64, String)>,
     held_files: Vec<String>,
+    agents_view: Option<agents_view::AgentsView>,
     popup_token: String,
     pub feed: VecDeque<Feed>,
     pub week: Vec<u64>,
@@ -241,6 +246,8 @@ pub(crate) struct App {
     last_esc: Option<Instant>,
     notice: Option<(String, Instant)>,
     update_note: Option<String>,
+    /// First-run questions in progress: the index of the question waiting for an answer.
+    setup: Option<usize>,
 }
 
 impl App {
@@ -516,11 +523,50 @@ impl App {
         }
     }
 
+    /// Ask the first-run questions, one per Enter. Skippable: an empty answer or `skip` keeps the default.
+    fn start_setup(&mut self) {
+        self.setup = Some(0);
+        self.notice(format!("First run, 2 quick questions (Enter to skip each; a /command ends them; /setup asks again later).\n{}", prefs::SETUP_QUESTIONS[0]));
+    }
+
+    /// Take the answer to the waiting setup question; asks the next one or finishes.
+    fn setup_answer(&mut self, answer: &str) {
+        let Some(step) = self.setup else { return };
+        let path = self.record.profile_path();
+        let message = match Profile::load(&path) {
+            Ok(mut profile) => {
+                let message = prefs::answer_setup(&mut self.cfg, &mut profile, step, answer);
+                if let Err(error) = profile.save(&path) { self.error(error); }
+                message
+            }
+            // Never overwrite a profile that could not be read.
+            Err(error) => {
+                self.error(error);
+                "profile not changed".into()
+            }
+        };
+        self.notice(message);
+        if step + 1 < prefs::SETUP_QUESTIONS.len() {
+            self.setup = Some(step + 1);
+            self.notice(prefs::SETUP_QUESTIONS[step + 1]);
+        } else {
+            self.setup = None;
+            prefs::finish_setup(&mut self.cfg);
+            let _ = self.cfg.save();
+            self.flash("setup done. /terse and /me change these later");
+        }
+    }
+
     fn submit(&mut self) {
         let text = self.input.text().trim().to_owned();
         self.input.clear();
         self.popup = None;
         self.history_pos = None;
+        // A waiting question takes any line that is not a command; a command ends the questions (ask again with /setup).
+        if self.setup.is_some() {
+            if !text.starts_with('/') { return self.setup_answer(&text); }
+            self.setup = None;
+        }
         if text.is_empty() { return; }
         self.remember(&text);
         if let Some(command) = text.strip_prefix('/') {
@@ -591,6 +637,7 @@ impl App {
         let arg = rest.join(" ");
         match name.as_str() {
             "help" | "" => self.help(),
+            "agents" => self.agents_view = Some(agents_view::AgentsView::new()),
             "clear" => {
                 self.items.clear();
                 self.items.push(Item::Welcome);
@@ -613,6 +660,28 @@ impl App {
                 _ => self.error("mode is eco, balanced or max"),
             },
             "route" => self.cmd_route(&arg),
+            "me" => match prefs::me_command(&self.record.profile_path(), &rest) {
+                Ok(text) => self.notice(text),
+                Err(error) => self.error(error),
+            },
+            "terse" => match prefs::style_command(&mut self.cfg, &arg) {
+                Ok(text) => {
+                    if !arg.is_empty() { let _ = self.cfg.save(); }
+                    self.notice(text);
+                }
+                Err(error) => self.error(error),
+            },
+            "savings" => match prefs::savings_report(&self.record, &self.record.savings_path(), now() - 7 * 86_400) {
+                Ok(report) => {
+                    self.table("measured (provider usage, last 7 days)", report.measured);
+                    self.table("estimated (characters / 4, not provider numbers)", report.estimated);
+                }
+                Err(error) => self.error(error),
+            },
+            "setup" => {
+                if self.running { return self.flash("wait for the current task"); }
+                self.start_setup();
+            }
             "continue" => {
                 if self.running { return self.flash("wait for the current task"); }
                 self.launch("continue the last unfinished run".into(), true);
@@ -696,7 +765,8 @@ impl App {
             "compact" => { self.last_exchange = None; self.notice("previous exchange forgotten; the next task starts light"); }
             "diff" => self.shell("git diff --stat"),
             "status" => self.cmd_status(),
-            "doctor" => self.cmd_doctor(),
+            "doctor" | "setup" | "today" => self.onboarding_command(&name, &rest),
+            "todo" | "connect" => self.user_tool_command(&name, &rest),
             "theme" => match Theme::named(&arg) {
                 Some(theme) => { self.theme = theme; self.dirty = true; }
                 None => self.notice(format!("theme: {} (dark, light or mono)", self.theme.name)),
@@ -888,22 +958,38 @@ impl App {
         self.table("status", rows);
     }
 
-    fn cmd_doctor(&mut self) {
-        let mut rows = Vec::new();
-        for (cli, how) in [("claude", "Claude Code"), ("codex", "Codex"), ("gemini", "Gemini"), ("ollama", "Ollama")] {
-            rows.push((format!("{} {cli}", if cortexos::cortex::models::on_path(cli) { "✓" } else { "·" }), if cortexos::cortex::models::on_path(cli) { format!("{how} found") } else { format!("{how} not installed") }));
+    /// `/doctor`, `/today`, `/setup`: the same report as `cortex doctor|today|setup`. Setup asks
+    /// questions, which need a terminal, so here it only reports.
+    fn onboarding_command(&mut self, name: &str, rest: &[&str]) {
+        let args: Vec<String> = std::iter::once(name.to_owned()).chain(rest.iter().map(|w| w.to_string())).collect();
+        match cortexos::onboarding::capture(&self.record, &args) {
+            Ok(text) => self.push(Item::Text(text)),
+            Err(error) => self.error(error),
         }
-        let keys: Vec<&str> = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "CODEX_API_KEY"].into_iter().filter(|k| std::env::var_os(k).is_some()).collect();
-        rows.push((if keys.is_empty() { "✓ api keys".into() } else { "! api keys".into() }, if keys.is_empty() { "none in the environment".into() } else if self.cfg.allow_api_keys { format!("{} set and allowed", keys.join(", ")) } else { format!("{} set; removed from every agent, so usage stays on your subscription", keys.join(", ")) }));
-        match self.record.health(now()) {
-            Ok(h) => {
-                let warnings: Vec<String> = h["warnings"].as_array().into_iter().flatten().filter_map(|w| w.as_str().map(str::to_owned)).collect();
-                rows.push((if warnings.is_empty() { "✓ record".into() } else { "! record".into() }, if warnings.is_empty() { "cortexOS record healthy".into() } else { warnings.join(" · ") }));
+        if name == "setup" {
+            self.notice("setup asks questions: run `cortex setup` in a terminal to change anything");
+        }
+    }
+
+    /// `/todo` and `/connect`: the same commands as the terminal. Reading a URL from stdin is
+    /// not possible inside the TUI, so `-` is refused here.
+    fn user_tool_command(&mut self, name: &str, rest: &[&str]) {
+        if rest.contains(&"-") {
+            return self.notice("connect add ... - reads the URL from stdin: run it in a terminal");
+        }
+        let mut args: Vec<String> = std::iter::once(name.to_owned()).chain(rest.iter().map(|w| w.to_string())).collect();
+        let result = if name == "todo" {
+            if rest.is_empty() {
+                args.push("list".into());
             }
-            Err(error) => rows.push(("✗ record".into(), error.to_string())),
+            cortexos::toolbox::cli(&self.record, &args)
+        } else {
+            cortexos::connectors::cli(&self.record, &args[1..])
+        };
+        match result {
+            Ok(text) => self.push(Item::Text(text)),
+            Err(error) => self.error(error),
         }
-        rows.push(("config".into(), cortexos::cortex::models::Config::path().map(|p| p.display().to_string()).unwrap_or_default()));
-        self.table("doctor", rows);
     }
 
     fn plain_transcript(&self) -> String {
@@ -931,6 +1017,9 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let alt = key.modifiers.contains(KeyModifiers::ALT);
         let shift = key.modifiers.contains(KeyModifiers::SHIFT);
+        if self.agents_view.is_some() && !(ctrl && key.code == KeyCode::Char('c')) {
+            return self.agents_key(key);
+        }
         if self.popup.is_some() {
             let count = self.popup.as_ref().map_or(0, |p| p.items.len());
             match key.code {
@@ -1196,7 +1285,13 @@ impl App {
             prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
         }
         frame.render_widget(Paragraph::new(prompt_lines).block(block), layout[1]);
-        frame.set_cursor_position((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16));
+        // The cursor is drawn as a reversed cell. The terminal's own cursor stays hidden: moving it
+        // through every changed cell on each animated frame made it flash.
+        if self.agents_view.is_none()
+            && let Some(cell) = frame.buffer_mut().cell_mut((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16))
+        {
+            cell.modifier.insert(Modifier::REVERSED);
+        }
 
         // popup
         if let Some(popup) = &self.popup {
@@ -1218,6 +1313,8 @@ impl App {
             frame.render_widget(Clear, rect);
             frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(dim).style(Style::default().bg(th.overlay))), rect);
         }
+
+        self.draw_agents(frame, layout[0]);
 
         // status line: words, not widgets. Colour carries the state.
         let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.text };
@@ -1260,10 +1357,13 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
     let mut app = App {
         cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
         history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
-        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), feed: VecDeque::new(),
-        week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
+        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), agents_view: None, feed: VecDeque::new(),
+        week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None, setup: None,
     };
     app.branch = cortexos::cortex::gate::git(&app.cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
+    if !app.cfg.setup_done {
+        app.start_setup();
+    }
     app.refresh_stats();
     app.refresh_skills();
     // Check for a newer release in the background, at most once a day.
@@ -1309,6 +1409,9 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
                 Key::Resize(..) => app.dirty = true,
                 _ => {}
             }
+        }
+        if app.agents_view.as_mut().is_some_and(|v| v.refresh()) {
+            app.dirty = true;
         }
         if app.animating() {
             app.frame = app.frame.wrapping_add(1);

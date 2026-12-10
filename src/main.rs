@@ -369,6 +369,21 @@ fn main() -> Result<(), Box<dyn Error>> {
             println!("{}", serde_json::to_string(&report)?);
             return Ok(());
         }
+        if query == "--tag-nodes" {
+            let limit = arguments.next().and_then(|a| a.to_str().and_then(|t| t.parse().ok())).unwrap_or(100_000);
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_secs() as i64;
+            let model = cortexos::node_tags::model();
+            let pass = record.tag_nodes(model.as_deref(), limit, now, &mut || None, &|done, total| eprintln!("tagged {done} / {total}")).map_err(std::io::Error::other)?;
+            println!("{}", serde_json::to_string(&pass)?);
+            return Ok(());
+        }
+        if query == "--nodes" {
+            let words = arguments.map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ");
+            for n in record.nodes(&words, 40).map_err(std::io::Error::other)? {
+                println!("#{} [{}] {} | {}", n.id, n.topic, n.summary, n.tags);
+            }
+            return Ok(());
+        }
         if query == "--import-documents" {
             let paths: Vec<PathBuf> = arguments.map(PathBuf::from).collect();
             if paths.is_empty() {

@@ -83,10 +83,41 @@ stored in cortexOS within two minutes and installed on your other linked devices
 The skill in [agents/skills/cortexos/SKILL.md](agents/skills/cortexos/SKILL.md) explains the tools
 and their rules.
 
+## Everyday tools
+
+```
+cortex setup                    guided first run (asks before turning anything on)
+cortex doctor [--fix]           PATH, agents, record health, permissions
+cortex today                    recent work, open promises, last handoff
+cortex todo add "call Dana" --due +2h     cortex todo list | done <id>
+cortex fetch on | fetch <url>   read a web page as text (off until you turn it on)
+cortex read <file>              a local document as text
+cortex export md <file> --query "harbour"  save matching records to a new file
+cortex connect add github | calendar|feed|slack|discord NAME URL|- | folder NAME PATH
+cortex connect list | sync | send NAME MESSAGE | remove NAME
+cortex devtools repo-map|symbol-search|run-checks|git-overview|related-history <root>
+cortex completions zsh          shell completions (zsh, bash, fish)
+```
+
+The same tools reach agents over MCP (`repo_map`, `symbol_search`, `run_checks`, `git_overview`,
+`related_history`, `todo_add`, `todo_list`, `todo_done`, `fetch_page`, `read_document`,
+`export_record`, `connectors`, `connector_add`, `connector_remove`, `connector_sync`,
+`connector_send`). Writes, sends and test runs need `user_authorized: true`, which an agent sets
+only after the user agreed. Connectors and page fetching are off until the user turns them on.
+In cortex-cli, `/todo`, `/connect`, `/today`, `/setup` and `/doctor` do the same.
+
 ## Design
 
 [DECISIONS.md](DECISIONS.md) records how and why things work as they do: privacy rules, tiers,
 retention, the linking protocol and the low-load measures.
+
+## Personal settings and token savings (cortex-cli)
+
+- **Profile** (`cortex-cli me`, `/me`): what cortexOS knows about you (for example `stack`, `editor`) goes into the shared brief once, so every agent gets it in the same stable prefix. `me set <key> <value>`, `me forget <key>` (it is not learned again), `me on|off`. Secret-looking values are refused. Stored in `profile.json` beside the record.
+- **Reply style** (`cortex-cli terse`, `/terse`): `full` (default, terse, no filler), `lite` (concise, full sentences) or `off`. A project's `.cortex.json` can set `"output_style"` to override it.
+- **Lighter prompts**: the shared brief budget follows the task's level (easy tasks get a quarter, standard half, heavy and frontier the full budget); earlier results reach later agents compressed (errors, paths and decisions kept); lines the handoff repeats from the brief are dropped.
+- **Savings** (`cortex-cli savings [days] [--json]`, `/savings`): measured provider usage and cache hits are shown in one table; estimated savings (characters / 4, never provider numbers) in another, and never added to measured usage.
+- **First run**: the TUI asks two questions (reply style, stack) once. Enter skips each, a `/command` ends them, `cortex-cli setup` asks again in a terminal. Scripts and `--json` runs never wait for an answer.
 
 ## Install / update
 

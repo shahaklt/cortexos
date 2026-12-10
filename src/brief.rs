@@ -11,10 +11,14 @@
 //! Nothing here writes to the record. Without a local model, the same steps run on word overlap.
 
 use crate::Record;
+use crate::cortex::profile::Profile;
 use crate::source::SourceResult;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 pub const DEFAULT_BUDGET: usize = 1200;
+/// Budget for `mode: compact` on the `context` tool.
+pub const COMPACT_BUDGET: usize = 400;
 const LINE: usize = 180;
 /// Reciprocal-rank fusion constant: how much lower ranks still count.
 const FUSION: f64 = 60.0;
@@ -100,6 +104,16 @@ impl Budget {
 }
 
 impl Record {
+    /// Where the personal profile is kept: beside the record.
+    pub fn profile_path(&self) -> PathBuf {
+        self.path.parent().unwrap_or(std::path::Path::new(".")).join("profile.json")
+    }
+
+    /// Where estimated token savings are summed: beside the record.
+    pub fn savings_path(&self) -> PathBuf {
+        self.path.parent().unwrap_or(std::path::Path::new(".")).join("savings.json")
+    }
+
     /// Hybrid search: full-text and embedding ranks fused, entries in `project` lifted.
     fn evidence(&self, prompt: &str, words: &[String], project: Option<i64>, limit: usize) -> SourceResult<Vec<i64>> {
         let mut scores: HashMap<i64, f64> = HashMap::new();
@@ -174,6 +188,11 @@ impl Record {
 
         let mut out = Budget { out: String::new(), left: budget };
         out.push(&format!("cortexOS context for: {} (expand any #id with read_entry)", line(prompt)));
+        // The profile takes at most a quarter of the budget. A profile file that cannot be read must not break every brief.
+        let profile = Profile::load(&self.profile_path()).unwrap_or_default().render(budget / 4);
+        if !profile.is_empty() {
+            out.push(&profile);
+        }
         if let Some((_, name, p)) = &project {
             out.push(&format!("Project: {name}{}", if *p < 1.0 { format!(" (match {:.0}%)", p * 100.0) } else { String::new() }));
         }

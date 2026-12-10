@@ -292,9 +292,42 @@ Entries are never rewritten. Tags live in `auto_tags`, which project views and t
 - **Phone**: Claude Code's Remote Control already puts a local Claude Code session on your phone; nothing about it was reverse engineered. `cortex mcp` serves the cortex tools (run, queue, status, orders, held/approve/reject, approval, mode, power-off, backlog add, pilot start/stop, usage, forecast, log) over MCP stdio, and `cortex phone` registers it with `claude mcp add --scope user cortex -- <path> mcp`. From the phone you talk to Claude, Claude calls the tools, and they run on this computer. Each tool runs the matching `cortex` command with arguments passed one by one, never through a shell. Safety: the phone can turn power mode off but never on, tool text may not start with `--`, and `cwd` must be an existing folder. Held changes still need `approve`.
 - **Updates**: `cortex` is a copy of `cortex-cli`, not a third release asset. The updater refreshes `cortex` from the `cortex-cli` asset whenever it exists next to the other binaries (even when it is the only one), `install.sh` and `install.ps1` create it, and Windows leftovers are cleaned up. Release assets and checksums are unchanged, so existing installs and the daily auto-update keep working.
 
+## Agent view and cursor
+
+- `cortex agents [watch|show|follow|open]` and `/agents` in the TUI read the replay logs, which every run appends to live, so agents started by the TUI, the command line, pilot or the phone all appear. Each has a time bar on its run's axis; opening one shows every step and its answer. `open` follows it in a new Terminal window (macOS).
+- The TUI no longer shows the terminal's cursor. It was moved through changed cells on every animated frame and flashed; the cursor is now a reversed cell.
+
+## Node tags
+
+- Every entry gets a topic, keywords and a short summary in `node_tags`. Tool calls and commands by rules; the rest by `qwen2.5-coder:1.5b` through Ollama when installed (`CORTEXOS_TAG_MODEL` changes it, `off` disables). Nothing is downloaded and secrets are masked before the model sees text.
+- Agents look nodes up with the `nodes` MCP tool, `cortex nodes <words>` or `cortexos --nodes`.
+- The anatomy view no longer puts unfiled entries on the spinal cord: each sits on the cortex with its region (folder, else project, else topic).
+
 ## `cortex backup`: the whole home folder
 
 - Encrypted, incremental copy of the home folder plus a consistent copy of the record into a folder you choose (an external drive): `cortex backup plan|to|now|status|skip|restore`, also `/backup` in the TUI. Same sealed format and key derivation as the record backups; object names are keyed hashes of contents, so duplicates are stored once and names are hidden.
 - Left out because they are rebuilt or protected: node_modules, target, virtualenvs, caches, Trash, `Library/Caches`, `Developer`, `Containers`, `Group Containers`, `Logs`, `CloudStorage`, and cloud placeholders. Applications and macOS itself are not covered: this is a file backup, not a disk image.
 - It refuses to start when the new data will not fit. The derived key is kept in `computer-backup.json` (mode 0600) so later runs need no typing. Restore never overwrites.
 - Not done: scheduled runs, pruning of old snapshots and objects, and cloud destinations (the free R2 tier holds 10 GB).
+
+## Personal profile, lean prompts, `/me` `/terse` `/savings`
+
+- **Profile is sent once.** The profile renders inside the shared brief (at most a quarter of the brief budget), so it sits in the stable prefix every agent shares. Orchestration never adds it a second time. Tests: `the_profile_reaches_agents_once_in_the_shared_prefix`.
+- **Brief budget follows the level** (`lean::brief_budget`): a quarter, half, then full. The brief is rebuilt per run from that budget, so the prefix stays identical across agents of one run.
+- **Reply style is part of the worker system prompt.** Cache keys are `hash(model, system, prompt)`, so a style or profile change misses the answer cache, as it should. Read-only answers stay cacheable.
+- **Handoffs between agents are compressed** (`compress_handoff`, 200 tokens per result) and the project handoff drops lines the brief already says (`drop_repeats`). Both are pure functions and their savings are estimates.
+- **Savings are kept apart from measured usage.** Estimates are summed per technique in `savings.json` beside the record (`Tally`); `/savings` shows measured numbers from the usage table in a separate table.
+- **Per-project override**: `.cortex.json` `"output_style"` wins over the global `/terse` for runs in that folder.
+- **First-run questions** are optional and never block scripts: only the TUI and `cortex-cli setup` (in a terminal, never with `--json`) ask. `setup_done` in the config stops them repeating.
+- **Learning from the record is not wired.** `Profile::learn_from_record` exists but nothing calls it yet, so only facts the user sets show up in `/me`.
+
+## User tools: devtools, todos, fetch, connectors, setup
+
+- **One MCP surface.** `mcp.rs` `tools()` is the core list plus `devtools::tools()`, `toolbox::tools()` and `connectors::tools()`; `call` tries each module before its own match. Names must stay unique (a test checks). Lean mode lists them through `tools()`, so `call` reaches them too.
+- **Writes and execution are gated in the module, not in `mcp.rs`.** Adding, sending, removing, exporting, todo writes and `run_checks` need `user_authorized: true`. The gate sits next to the code it protects, so a new tool cannot skip it by being wired in elsewhere.
+- **Paths.** Devtools keep every path inside the `root` the caller gave. Export refuses to overwrite. Reads of documents go through the same checks as the rest of the record.
+- **Fetch is off by default** and refuses private, loopback and link-local addresses (SSRF). It is a toggle (`cortex fetch on|off`), so an agent cannot turn it on alone.
+- **Connectors are opt-in and read-only by default.** Sync pulls from GitHub, calendars, feeds and folders; only `connector_send` posts out, and only to Slack or Discord webhooks the user added. Tokens are never echoed in errors or output. Config files written by connectors keep their permissions (new ones 0600). The background loop calls `connectors::sync_due` each minute and never sends.
+- **Todo notifications** run from the background loop (`toolbox::tick`, each minute). Notifications are local desktop messages only.
+- **Onboarding.** `cortex setup|doctor|today|completions` live in `onboarding.rs`. Without a terminal every command only reports; setup never turns anything on unattended. `cortex doctor` and `/doctor` share one implementation, and the TUI's `/setup` reports and points at a terminal, because it asks questions.
+- **Known limits.** Connector network paths were tested with fake transports only. The TUI runs `/connect sync` on the UI thread, so a slow network delays the screen; a `-` (stdin) argument is refused inside the TUI.

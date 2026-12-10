@@ -18,6 +18,8 @@ pub struct Rules {
     pub test_command: Option<String>,
     pub test_gate: Option<bool>,
     pub isolate: Option<bool>,
+    /// Reply style for agents here: full, lite or off. Overrides the global `/terse` setting.
+    pub output_style: Option<String>,
     pub never_edit: Vec<String>,
     pub notes: String,
 }
@@ -54,6 +56,9 @@ pub fn apply(rules: &Rules, config: &mut Config) {
     }
     if let Some(i) = rules.isolate {
         config.isolate = i;
+    }
+    if let Some(style) = rules.output_style.as_ref().filter(|s| super::lean::is_style(s)) {
+        config.output_style = style.trim().to_ascii_lowercase();
     }
     config.test_command = rules.test_command.clone();
 }
