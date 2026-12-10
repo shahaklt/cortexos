@@ -508,3 +508,57 @@ CREATE TABLE IF NOT EXISTS cortex_run_branch (
     run_id INTEGER PRIMARY KEY REFERENCES cortex_runs(id),
     branch TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS cortex_locks (
+    project TEXT NOT NULL,
+    path TEXT NOT NULL,
+    holder TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (project, path)
+);
+CREATE TABLE IF NOT EXISTS cortex_cache_use (
+    run_id INTEGER NOT NULL,
+    agent TEXT NOT NULL,
+    input_tokens INTEGER NOT NULL,
+    cache_read INTEGER NOT NULL,
+    cache_created INTEGER NOT NULL,
+    PRIMARY KEY (run_id, agent)
+);
+CREATE TABLE IF NOT EXISTS cortex_prefix (
+    run_id INTEGER PRIMARY KEY,
+    project TEXT,
+    rules TEXT NOT NULL,
+    brief TEXT NOT NULL,
+    handoff TEXT NOT NULL,
+    extra TEXT NOT NULL,
+    tokens INTEGER NOT NULL,
+    at INTEGER NOT NULL
+);
+-- Cloud sync (src/cloud.rs): settings, cursors, free-plan counters and pins, one row each.
+CREATE TABLE IF NOT EXISTS cloud_state (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+-- Things a finished run wants a human to look at (approval deck in the app).
+CREATE TABLE IF NOT EXISTS cortex_approvals (
+    id INTEGER PRIMARY KEY,
+    run_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    files TEXT NOT NULL DEFAULT '[]',
+    cwd TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    at INTEGER NOT NULL
+);
+-- Which agents read which entries, and which skills were used (privacy lens, skill garden).
+CREATE TABLE IF NOT EXISTS cortex_reads (
+    entry_id INTEGER NOT NULL,
+    client TEXT NOT NULL,
+    at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS cortex_reads_entry ON cortex_reads(entry_id);
+CREATE TABLE IF NOT EXISTS cortex_skill_use (
+    name TEXT NOT NULL,
+    client TEXT NOT NULL,
+    at INTEGER NOT NULL
+);

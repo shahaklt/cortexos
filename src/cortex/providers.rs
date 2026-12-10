@@ -19,6 +19,9 @@ pub struct Completion {
     /// A cost the provider reported itself, in dollars.
     pub cost_usd: Option<f64>,
     pub millis: u64,
+    /// Prompt tokens served from / written to the provider's prompt cache (Claude reports them).
+    pub cache_read: u64,
+    pub cache_created: u64,
 }
 
 /// About four characters a token: good enough for budgets when a provider reports no counts.
@@ -187,12 +190,12 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
     let finish = |text: String, tokens: Option<(u64, u64)>, cost_usd: Option<f64>| {
         let exact = tokens.is_some();
         let (tokens_in, tokens_out) = tokens.unwrap_or_else(|| (estimate_tokens(system) + estimate_tokens(prompt), estimate_tokens(&text)));
-        Completion { text, tokens_in, tokens_out, exact, cost_usd, millis: started.elapsed().as_millis() as u64 }
+        Completion { text, tokens_in, tokens_out, exact, cost_usd, millis: started.elapsed().as_millis() as u64, cache_read: 0, cache_created: 0 }
     };
     match spec.provider.as_str() {
         "claude" => {
             let mut command = agent_cli("claude", config, cwd);
-            command.args(["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", &config.permission, "--append-system-prompt", system]);
+            command.args(["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", if config.power && config.permission != "plan" { "bypassPermissions" } else { &config.permission }, "--append-system-prompt", system]);
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }
@@ -219,11 +222,17 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
                 let input = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].iter().filter_map(|k| usage[*k].as_u64()).sum();
                 (input, out)
             });
-            Ok(finish(value["result"].as_str().unwrap_or_default().to_owned(), tokens, value["total_cost_usd"].as_f64()))
+            let mut done = finish(value["result"].as_str().unwrap_or_default().to_owned(), tokens, value["total_cost_usd"].as_f64());
+            done.cache_read = usage["cache_read_input_tokens"].as_u64().unwrap_or(0);
+            done.cache_created = usage["cache_creation_input_tokens"].as_u64().unwrap_or(0);
+            Ok(done)
         }
         "codex" => {
             let mut command = agent_cli("codex", config, cwd);
             command.args(["exec", "--skip-git-repo-check"]);
+            if config.power && config.permission != "plan" {
+                command.arg("--dangerously-bypass-approvals-and-sandbox");
+            }
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }

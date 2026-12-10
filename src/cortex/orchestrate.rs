@@ -15,7 +15,7 @@ use super::difficulty::{Assessment, Level, Signals, assess};
 use super::models::{Config, ModelSpec};
 use super::providers::{self, Completion};
 use super::router;
-use super::{checkpoint, forecast, gate, rules};
+use super::{held, checkpoint, conductor, decisions, distill, focus, forecast, gate, replay, rules};
 use crate::Record;
 use crate::agent_memory::Event as Memory;
 use serde_json::Value;
@@ -55,6 +55,9 @@ Do not explore beyond the files the task names. Do not restate the task or narra
 Write the smallest change that fully solves the task: no speculative features, no new abstractions, layers or config nobody asked for; reuse existing helpers and the standard library first; fix root causes, not symptoms. \
 Never skip input validation at trust boundaries, security, or data-loss safeguards. For non-trivial logic add one small runnable check. \
 If a 'Team right now' list is given, do not repeat or touch what teammates are doing.";
+const REVIEW_SYSTEM: &str = "You check a draft answer written by a smaller model against the task. Reply with exactly OK if it is correct and complete. Otherwise reply with the full corrected answer, tersely.";
+const SECOND_SYSTEM: &str = "You are asked for an independent second opinion. Do not edit anything. In at most 150 words say how you would do this task and the main risks.";
+const COMPARE_SYSTEM: &str = "You compare two engineers' accounts of the same task. List only material disagreements (a different approach, or a risk one saw that the other missed), at most 4 bullets. Reply exactly 'none' if they agree.";
 const PLANNER_SYSTEM: &str = "You plan work for a team of coding agents. Reply with JSON only, no prose.";
 const SYNTH_SYSTEM: &str = "You combine the results of several engineers into one short final report for the user: what was done, anything that failed, what to check. No preamble.";
 
@@ -78,6 +81,27 @@ struct Ctx<'a> {
     /// What each agent in this run is doing, so teammates avoid overlap without asking each other.
     board: &'a Mutex<Vec<Row>>,
     client: &'a str,
+    /// Which model each agent id last ran on (so a second opinion can pick a different one).
+    models: &'a Mutex<HashMap<String, String>>,
+    /// Isolation: each editing agent's worktree, keyed by subtask id.
+    trees: &'a Mutex<HashMap<String, conductor::Branch>>,
+    isolate: bool,
+    wt_base: &'a Path,
+}
+
+impl<'a> Ctx<'a> {
+    fn with_cwd<'b>(&'b self, cwd: &'b Path) -> Ctx<'b>
+    where
+        'a: 'b,
+    {
+        Ctx { record: self.record, config: self.config, cwd, tx: self.tx, run: self.run, ledger: self.ledger, prefix: self.prefix, board: self.board, client: self.client, models: self.models, trees: self.trees, isolate: self.isolate, wt_base: self.wt_base }
+    }
+}
+
+/// Whether a task touches something where a wrong move is expensive.
+pub fn high_stakes(task: &str) -> bool {
+    let t = task.to_lowercase();
+    ["migrat", "schema", "auth", "password", "credential", "secret", "payment", "billing", "delete ", "drop table", "production", "security", "encrypt", "permission", "rm -rf", "database"].iter().any(|k| t.contains(k))
 }
 
 struct Row {
@@ -157,6 +181,12 @@ fn diff_lines(cwd: &Path) -> usize {
 /// The shared memory every agent starts from: the cortexOS brief for this request and the last
 /// handoff for the project. Empty when the record has nothing, so no tokens are spent on it.
 pub fn shared_context(record: &Record, config: &Config, task: &str, cwd: &Path) -> String {
+    let (brief, handoff) = shared_parts(record, config, task, cwd);
+    clip(&format!("{brief}{handoff}"), config.brief_tokens * 4)
+}
+
+/// The two halves of the shared memory (brief, handoff), kept apart so a cache report can say which changed.
+fn shared_parts(record: &Record, config: &Config, task: &str, cwd: &Path) -> (String, String) {
     let mut text = String::new();
     if let Ok(brief) = record.brief(task, config.brief_tokens, now())
         && !brief.trim().is_empty()
@@ -165,13 +195,14 @@ pub fn shared_context(record: &Record, config: &Config, task: &str, cwd: &Path) 
         text.push_str(brief.trim());
         text.push('\n');
     }
+    let brief_part = std::mem::take(&mut text);
     let project = cwd.to_str().and_then(|path| record.resolve_project(path).ok().flatten());
     if let Some(handoff) = project.and_then(|id| record.latest_handoff(Some(id)).ok().flatten()) {
         text.push_str("\n# Last handoff on this project\n");
         text.push_str(&clip(handoff["text"].as_str().unwrap_or_default(), 1200));
         text.push('\n');
     }
-    clip(&text, config.brief_tokens * 4)
+    (brief_part, text)
 }
 
 fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level, system: &str, prompt: &str, label: &str) -> Result<Completion, String> {
@@ -179,6 +210,8 @@ fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level
         return Err("cancelled".into());
     }
     let _ = ctx.tx.send(Event::AgentStarted { agent: agent.into(), role: role.into(), model: spec.id.clone(), level: level.number(), task: clip(label, 120) });
+    ctx.models.lock().unwrap().insert(agent.to_owned(), spec.id.clone());
+    replay::append(ctx.run, &serde_json::json!({"kind": "context", "agent": agent, "model": spec.id, "chars": system.len() + prompt.len(), "system": clip(system, 1500), "prompt": clip(prompt, 6000)}));
     let baseline = ctx.config.baseline();
     let price = |tokens_in: u64, tokens_out: u64| baseline.map_or(0.0, |m| m.cost(tokens_in, tokens_out));
     // Only read-only answers are cached: an editing agent's answer depends on the files it saw.
@@ -195,7 +228,7 @@ fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level
         ctx.ledger.lock().unwrap().baseline += price(tokens_in, tokens_out);
         let _ = ctx.tx.send(Event::Activity { agent: agent.into(), kind: "cache".into(), detail: "answered from the cache, no tokens used".into() });
         let _ = ctx.tx.send(Event::AgentDone { agent: agent.into(), ok: true, text: text.clone(), tokens_in: 0, tokens_out: 0, cost: 0.0, millis: 0, cached: true });
-        return Ok(Completion { text, tokens_in: 0, tokens_out: 0, exact: true, cost_usd: Some(0.0), millis: 0 });
+        return Ok(Completion { text, tokens_in: 0, tokens_out: 0, exact: true, cost_usd: Some(0.0), millis: 0, cache_read: 0, cache_created: 0 });
     }
     let outcome = providers::complete_with(spec, ctx.config, system, prompt, ctx.cwd, &mut |a| {
         let _ = ctx.tx.send(Event::Activity { agent: agent.into(), kind: a.kind, detail: a.detail });
@@ -214,6 +247,9 @@ fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level
                 ledger.baseline += base;
                 ledger.tokens_in += done.tokens_in;
                 ledger.tokens_out += done.tokens_out;
+            }
+            if done.cache_read > 0 || done.cache_created > 0 {
+                let _ = ctx.record.cortex_add_cache_use(ctx.run, agent, done.tokens_in, done.cache_read, done.cache_created);
             }
             if cacheable && !done.text.trim().is_empty() {
                 let _ = ctx.record.cortex_cache_put(key.as_slice(), &done.text, done.tokens_out, now());
@@ -254,6 +290,56 @@ fn parse_plan(text: &str, config: &Config, whole: Level) -> Option<Vec<Sub>> {
 }
 
 fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String>>) -> Result<String, String> {
+    // File locks shared with every agent on this record: wait for files someone else holds.
+    let (lock_project, holder) = (ctx.cwd.display().to_string(), format!("{}:{}", ctx.client, sub.id));
+    if sub.edits && !sub.files.is_empty() {
+        let (started, mut told) = (std::time::Instant::now(), false);
+        loop {
+            match ctx.record.lock_claim(&lock_project, &holder, &sub.files, now()) {
+                Ok(conflicts) if !conflicts.is_empty() => {
+                    if !told {
+                        let _ = ctx.tx.send(Event::Note(format!("{} waits: {} is held by {}", sub.id, conflicts[0].0, conflicts[0].1)));
+                        told = true;
+                    }
+                    if started.elapsed().as_secs() >= ctx.config.lock_wait_secs || ctx.config.cancel.load(Ordering::Relaxed) {
+                        return Err(format!("files locked by {}", conflicts[0].1));
+                    }
+                    std::thread::sleep(std::time::Duration::from_secs(2));
+                }
+                _ => break,
+            }
+        }
+    }
+    // Isolation: this agent edits its own worktree.
+    let tree = if ctx.isolate && sub.edits {
+        match conductor::prepare(ctx.cwd, ctx.wt_base, ctx.run, &sub.id) {
+            Ok(branch) => {
+                let dir = branch.dir.clone();
+                ctx.trees.lock().unwrap().insert(sub.id.clone(), branch);
+                Some(dir)
+            }
+            Err(error) => {
+                let _ = ctx.tx.send(Event::Note(format!("{}: no isolated worktree ({}); editing in place", sub.id, clip(&error, 80))));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let inner;
+    let c: &Ctx = match &tree {
+        Some(dir) => {
+            inner = ctx.with_cwd(dir);
+            &inner
+        }
+        None => ctx,
+    };
+    let result = worker_run(c, sub, finished);
+    let _ = ctx.record.lock_release(&holder);
+    result
+}
+
+fn worker_run(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String>>) -> Result<String, String> {
     let mut prompt = String::new();
     if !ctx.prefix.is_empty() {
         prompt.push_str(ctx.prefix);
@@ -268,6 +354,13 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
             prompt.push_str(&format!("# Result of {dep}\n{}\n\n", clip(result, 800)));
         }
     }
+    if ctx.config.focus {
+        let note = focus::note(ctx.cwd, &sub.task);
+        if !note.is_empty() {
+            prompt.push_str(&note);
+            prompt.push_str("\n\n");
+        }
+    }
     if sub.edits {
         let team = team_note(ctx, &sub.id);
         if !team.is_empty() {
@@ -277,7 +370,7 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
         log_work(ctx, &format!("{} working on: {}", sub.id, clip(&sub.task, 160)), &sub.files);
     }
     prompt.push_str(&format!("# Your task ({})\n{}", sub.id, sub.task));
-    let result = worker_call(ctx, sub, &prompt);
+    let mut result = worker_call(ctx, sub, &prompt);
     if sub.edits {
         if let Some(row) = ctx.board.lock().unwrap().iter_mut().find(|r| r.id == sub.id) {
             row.running = false;
@@ -286,11 +379,58 @@ fn worker(ctx: &Ctx, sub: &Sub, finished: &HashMap<String, Result<String, String
             log_work(ctx, &format!("{} finished: {}", sub.id, clip(text, 160)), &sub.files);
         }
     }
+    if let Ok(text) = &result
+        && ctx.config.second_opinion
+        && high_stakes(&sub.task)
+        && let Some(differs) = second_opinion(ctx, sub, text)
+    {
+        result = Ok(format!("{text}\n\n{differs}"));
+    }
     result
+}
+
+/// An independent plan from a different model, compared with what was done; only disagreements come back.
+fn second_opinion(ctx: &Ctx, sub: &Sub, answer: &str) -> Option<String> {
+    let first = ctx.models.lock().unwrap().get(&sub.id).cloned()?;
+    let other = ctx.config.pick_for(sub.level, &[first.clone()], false).filter(|m| m.id != first)?;
+    let mut prompt = String::new();
+    if !ctx.prefix.is_empty() {
+        prompt.push_str(ctx.prefix);
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(&format!("# Task\n{}", sub.task));
+    let plan = agent_call(ctx, &format!("{}·2nd", sub.id), "second opinion", other, sub.level, SECOND_SYSTEM, &prompt, &sub.task).ok()?.text;
+    let judge = ctx.config.models.iter().find(|m| m.enabled && m.in_per_mtok == 0.0 && m.out_per_mtok == 0.0 && !m.edits).unwrap_or(other);
+    let compare = format!("# Task\n{}\n\n# Engineer A did\n{}\n\n# Engineer B would\n{}", clip(&sub.task, 400), clip(answer, 1200), clip(&plan, 800));
+    let verdict = agent_call(ctx, &format!("{}·cmp", sub.id), "compare", judge, Level::Light, COMPARE_SYSTEM, &compare, "compare approaches").ok()?.text;
+    (!verdict.trim().to_lowercase().starts_with("none") && !verdict.trim().is_empty()).then(|| format!("Second opinion ({}) disagrees:\n{}", other.id, verdict.trim()))
 }
 
 fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
     let mut level = sub.level;
+    // Read-only work slightly above what a free local model covers: it drafts, the stronger model
+    // only checks, and answers "OK" (a few output tokens) when the draft is right.
+    if !sub.edits
+        && ctx.config.speculate
+        && let Some(local) = ctx.config.models.iter().filter(|m| m.enabled && !m.edits && m.in_per_mtok == 0.0 && m.out_per_mtok == 0.0).max_by_key(|m| m.max_level)
+        && level.number() > local.max_level
+        && level.number() <= local.max_level + 1
+        && let Some(strong) = ctx.config.pick_for(level, &[], false).filter(|m| m.id != local.id)
+        && let Ok(draft) = agent_call(ctx, &format!("{}·draft", sub.id), "draft", local, level, WORKER_SYSTEM, prompt, &sub.task)
+        && !draft.text.trim().is_empty()
+    {
+        let check = format!("{prompt}\n\n# Draft answer from a smaller model\n{}\n\nIf the draft is correct and complete, reply with exactly OK. Otherwise reply with the full corrected answer.", draft.text);
+        if let Ok(review) = agent_call(ctx, &sub.id, "reviewer", strong, level, REVIEW_SYSTEM, &check, &sub.task) {
+            let answer = review.text.trim();
+            if answer.eq_ignore_ascii_case("ok") {
+                let _ = ctx.tx.send(Event::Note(format!("{}: the draft from {} was accepted; {} only read it", sub.id, local.id, strong.id)));
+                return Ok(draft.text);
+            }
+            if !answer.is_empty() {
+                return Ok(review.text);
+            }
+        }
+    }
     let mut avoid: Vec<String> = Vec::new();
     loop {
         let Some(spec) = ctx.config.pick_for(level, &avoid, sub.edits) else { return Err("no enabled model can take this".into()) };
@@ -320,20 +460,34 @@ pub fn run(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender
 
 /// Continues the newest unfinished run from its checkpoint: finished subtasks are not redone.
 pub fn resume(record: &Record, config: &Config, cwd: &Path, tx: &Sender<Event>) -> Result<RunResult, String> {
-    let cp = checkpoint::latest().ok_or("nothing to resume: no run was left unfinished")?;
+    let cp = checkpoint::newest(record).ok_or("nothing to resume: no run was left unfinished")?;
+    resume_from(record, config, cwd, tx, cp)
+}
+
+/// Continues from a given checkpoint (also used by replay to restart from an earlier step).
+pub fn resume_from(record: &Record, config: &Config, cwd: &Path, tx: &Sender<Event>, cp: checkpoint::Checkpoint) -> Result<RunResult, String> {
     let (task, dir) = (cp.task.clone(), Path::new(&cp.cwd).to_path_buf());
     run_inner(record, config, &task, if dir.is_dir() { &dir } else { cwd }, tx, Some(cp))
 }
 
-fn save_checkpoint(run: i64, task: &str, cwd: &Path, level: Level, subs: &[Sub], finished: &HashMap<String, Result<String, String>>) {
-    checkpoint::save(&checkpoint::Checkpoint {
+fn save_checkpoint(record: &Record, key: &str, run: i64, task: &str, cwd: &Path, level: Level, subs: &[Sub], finished: &HashMap<String, Result<String, String>>) {
+    let cp = checkpoint::Checkpoint {
         run,
         task: task.to_owned(),
         cwd: cwd.display().to_string(),
         level: level.number(),
         subs: subs.iter().map(|s| checkpoint::SubSave { id: s.id.clone(), task: s.task.clone(), files: s.files.clone(), deps: s.deps.clone(), level: s.level.number(), edits: s.edits }).collect(),
         done: finished.iter().filter_map(|(k, v)| v.as_ref().ok().map(|t| (k.clone(), t.clone()))).collect(),
-    });
+        at: now(),
+        key: key.to_owned(),
+    };
+    checkpoint::save(&cp);
+    record.run_checkpoint_put(&cp);
+    replay::append(run, &serde_json::json!({"kind": "checkpoint", "cp": cp}));
+}
+
+fn changed_before_dirty(before: &[String]) -> bool {
+    !before.is_empty()
 }
 
 fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender<Event>, resume: Option<checkpoint::Checkpoint>) -> Result<RunResult, String> {
@@ -366,6 +520,17 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
     }
     let project = cwd.to_str().map(str::to_owned);
     let run = record.cortex_start_run(task, project.as_deref(), &config.mode, level.number(), now()).map_err(|e| e.to_string())?;
+    // Everything below also goes to the run's replay log.
+    let (log_tx, log_rx) = std::sync::mpsc::channel::<Event>();
+    let outer = tx.clone();
+    let forwarder = std::thread::spawn(move || {
+        for event in log_rx {
+            replay::append(run, &replay::event_json(&event));
+            let _ = outer.send(event);
+        }
+    });
+    let tx = &log_tx;
+    let cp_key = format!("{}-{run}", now());
     let _ = tx.send(Event::RunStarted { run, level, score, reasons, mode: config.mode.clone() });
     if let Some(warning) = forecast::warn(record, config, level.number(), now()) {
         let _ = tx.send(Event::Note(warning));
@@ -374,7 +539,8 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
     if !branch.is_empty() && branch != "HEAD" {
         let _ = record.cortex_set_branch(run, &branch);
     }
-    let mut prefix = shared_context(record, config, task, cwd);
+    let (brief_part, handoff_part) = shared_parts(record, config, task, cwd);
+    let mut prefix = clip(&format!("{brief_part}{handoff_part}"), config.brief_tokens * 4);
     if !config.extra_context.trim().is_empty() {
         prefix = format!("{prefix}\n\n{}", config.extra_context.trim()).trim().to_owned();
     }
@@ -384,6 +550,19 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
             prefix = format!("{prefix}\n\n{text}").trim().to_owned();
         }
     }
+    let project_id = cwd.to_str().and_then(|p| record.resolve_project(p).ok().flatten());
+    let conflicting = decisions::conflicts(record, project_id, task, now());
+    for line in &conflicting {
+        let _ = tx.send(Event::Note(format!("heads up: {line}")));
+    }
+    if !conflicting.is_empty() {
+        prefix = format!("{prefix}\n\n# Recorded decisions this task may go against\n- {}\nIf the task really requires going against one, say so first in your answer instead of silently doing it.", conflicting.join("\n- ")).trim().to_owned();
+    }
+    {
+        let hash = |t: &str| Sha256::digest(t.as_bytes()).iter().take(6).map(|b| format!("{b:02x}")).collect::<String>();
+        let rules_text = project_rules.as_ref().map(|(r, _)| rules::context(r)).unwrap_or_default();
+        let _ = record.cortex_prefix_add(run, project.as_deref(), &hash(&rules_text), &hash(&brief_part), &hash(&handoff_part), &hash(config.extra_context.trim()), providers::estimate_tokens(&prefix), now());
+    }
     let _ = tx.send(Event::Activity {
         agent: "memory".into(),
         kind: "memory".into(),
@@ -392,7 +571,16 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
     let ledger = Mutex::new(Ledger::default());
     let board = Mutex::new(Vec::new());
     let client = format!("cortex-cli/run{run}");
-    let ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix, board: &board, client: &client };
+    let models = Mutex::new(HashMap::new());
+    let trees = Mutex::new(HashMap::new());
+    let wt_base = Config::path().map(|p| p.with_file_name("worktrees")).unwrap_or_else(|_| std::env::temp_dir().join("cortex-worktrees"));
+    let in_git = !gate::git(cwd, &["rev-parse", "--git-dir"]).trim().is_empty();
+    let ask = config.approval == "ask";
+    if ask && !in_git {
+        return Err("Approval mode `ask` holds changes on a git branch, so this folder needs to be a git repository. Use `/approval edits` here, or `git init`.".into());
+    }
+    let isolate = (config.isolate || ask) && in_git;
+    let mut ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix, board: &board, client: &client, models: &models, trees: &trees, isolate: false, wt_base: &wt_base };
 
     // Easy work skips the planner: planning is tokens too.
     let planner = if level >= Level::Heavy { config.pick_orchestrator(level) } else { None };
@@ -421,6 +609,7 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             }
         }
     }
+    ctx.isolate = isolate && (ask || subs.iter().filter(|s| s.edits).count() >= 2);
     let mut finished: HashMap<String, Result<String, String>> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     if let Some(cp) = &resume {
@@ -433,7 +622,7 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
         }
         let _ = tx.send(Event::Note(format!("resuming: {} of {} subtasks were already done", order.len(), subs.len())));
     }
-    save_checkpoint(run, task, cwd, level, &subs, &finished);
+    save_checkpoint(record, &cp_key, run, task, cwd, level, &subs, &finished);
     let _ = tx.send(Event::Planned { subtasks: subs.iter().map(|s| (s.id.clone(), clip(&s.task, 100), s.level.number())).collect() });
 
     let all_ids: HashSet<String> = subs.iter().map(|s| s.id.clone()).collect();
@@ -471,11 +660,68 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             order.push(id.clone());
             finished.insert(id, result);
         }
-        save_checkpoint(run, task, cwd, level, &subs, &finished);
+        save_checkpoint(record, &cp_key, run, task, cwd, level, &subs, &finished);
+    }
+
+    // Isolated agents: merge their branches one at a time, testing after each.
+    let mut integrated = false;
+    let mut isolation_notes: Vec<String> = Vec::new();
+    if ctx.isolate {
+        let mut ready: Vec<conductor::Branch> = Vec::new();
+        for id in &order {
+            let Some(branch) = trees.lock().unwrap().remove(id) else { continue };
+            if finished.get(id).is_some_and(|r| r.is_ok()) && conductor::commit_all(&branch.dir, &format!("cortex: {id}")) {
+                ready.push(branch);
+            } else {
+                conductor::cleanup(cwd, &branch);
+            }
+        }
+        let leftovers: Vec<conductor::Branch> = trees.lock().unwrap().drain().map(|(_, b)| b).collect();
+        for branch in &leftovers {
+            conductor::cleanup(cwd, branch);
+        }
+        if !ready.is_empty() {
+            let limit = std::time::Duration::from_secs(300);
+            let mut check = |dir: &Path| match gate::test_command(config, dir).filter(|_| config.test_gate) {
+                Some(mut command) => gate::run(&mut command, limit, &config.cancel),
+                None => (true, String::new()),
+            };
+            match conductor::integrate(cwd, &wt_base, run, &ready, &mut check) {
+                Ok(done) => {
+                    for branch in &ready {
+                        if done.merged.contains(&branch.id) {
+                            conductor::cleanup(cwd, branch);
+                        }
+                    }
+                    for (id, why) in &done.dropped {
+                        isolation_notes.push(format!("⚠ {id} was left out: {why} (its branch cortex/{run}-{id} is kept)"));
+                    }
+                    if ask {
+                        if done.merged.is_empty() {
+                            isolation_notes.push("nothing to approve: no agent changed any files".into());
+                        } else {
+                            let h = held::Held { run, task: task.to_owned(), repo: cwd.display().to_string(), branch: done.branch.clone(), dir: done.dir.display().to_string(), merged: done.merged.clone() };
+                            held::save(&h);
+                            let files = held::files(&h);
+                            isolation_notes.push(format!("{} branch(es) merged and tested on `{}` in {}: merge it when ready; held for your approval, nothing changed in your checkout.\n{}\n/approve (all), /approve <file>, or /reject", done.merged.len(), done.branch, done.dir.display(), held::stat(&h).trim_end()));
+                            let _ = files;
+                        }
+                    } else {
+                    match conductor::land(cwd, &done) {
+                        Ok(true) => isolation_notes.push(format!("merged {} agent branch(es) into your checkout after testing each", done.merged.len())),
+                        Ok(false) => isolation_notes.push(format!("{} branch(es) merged and tested on `{}` in {}: merge it when ready (your checkout has uncommitted changes or nothing merged)", done.merged.len(), done.branch, done.dir.display())),
+                        Err(error) => isolation_notes.push(format!("could not merge into your checkout: {}", clip(&error, 120))),
+                    }
+                    }
+                    integrated = true;
+                }
+                Err(error) => isolation_notes.push(format!("could not integrate agent branches: {}", clip(&error, 160))),
+            }
+        }
     }
 
     // Checks on what the editing agents left behind.
-    let mut checks: Vec<String> = Vec::new();
+    let mut checks: Vec<String> = isolation_notes;
     let mut tests_failed = false;
     let edited = subs.iter().any(|s| s.edits) && finished.values().any(|r| r.is_ok()) && !config.cancel.load(Ordering::Relaxed);
     let changed_now = if edited { gate::changed_files(cwd) } else { vec![] };
@@ -488,6 +734,7 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             }
         }
         if config.test_gate
+            && !integrated
             && let Some(mut command) = gate::test_command(config, cwd)
         {
             let _ = tx.send(Event::Note("running the project's tests".into()));
@@ -544,6 +791,32 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             Err(error) => format!("FAILED: {error}"),
         }
     };
+    if !integrated && !changed_before_dirty(&changed_before) && config.approval != "plan" {
+        let stat = gate::git(cwd, &["diff", "--shortstat"]);
+        if !stat.trim().is_empty() {
+            checks.push(format!("changed:{}", stat.trim_end()));
+        }
+    }
+    if config.approval == "auto" && !integrated && failed.is_empty() && !tests_failed && !checks.iter().any(|c| c.starts_with("⚠ edited protected")) {
+        if !changed_before.is_empty() {
+            checks.push("auto mode left the changes uncommitted: your checkout already had uncommitted changes".into());
+        } else if !gate::changed_files(cwd).is_empty() {
+            gate::git(cwd, &["add", "-A"]);
+            let message = format!("cortex: {}", task.chars().take(60).collect::<String>());
+            let committed = std::process::Command::new("git").current_dir(cwd).args(["-c", "user.name=cortex", "-c", "user.email=cortex@local", "commit", "-q", "-m", &message]).output().map(|o| o.status.success()).unwrap_or(false);
+            if committed {
+                checks.push(format!("committed {} (undo with `git revert HEAD`)", gate::git(cwd, &["rev-parse", "--short", "HEAD"]).trim()));
+            }
+        }
+    }
+    for check in &checks {
+        let kind = if check.starts_with("⚠ edited protected files") { "protected_files" } else if check.starts_with('✗') { "tests_failing" } else if check.starts_with("review found") { "review" } else if check.starts_with('⚠') { "branch_dropped" } else if check.contains("branch(es) merged and tested on") { "merge_ready" } else { continue };
+        let bad: Vec<String> = if kind == "protected_files" { check.split(": ").nth(1).and_then(|f| f.split(" (undo").next()).map(|f| f.split(", ").map(str::to_owned).collect()).unwrap_or_default() } else { vec![] };
+        record.cortex_approval_add(run, kind, &clip(check.lines().next().unwrap_or_default(), 120), check, &bad, &cwd.display().to_string(), now());
+    }
+    if text.contains("Second opinion (") {
+        record.cortex_approval_add(run, "disagreement", "A second model disagrees", text.split("Second opinion (").nth(1).unwrap_or_default(), &[], "", now());
+    }
     let text = if checks.is_empty() { text } else { format!("{text}\n\n{}", checks.join("\n")) };
     let ok = failed.is_empty() && !tests_failed;
     let ledger = ledger.into_inner().unwrap();
@@ -563,12 +836,29 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
     );
     if ok {
         checkpoint::remove(run);
+        record.run_checkpoint_done(&cp_key);
         if let Some(old) = &resume {
             checkpoint::remove(old.run);
+            record.run_checkpoint_done(&old.key);
         }
     }
     let _ = record.cortex_finish_run(run, if ok { "ok" } else { "failed" }, now());
+    if ok {
+        for name in distill::run(record, config, now()) {
+            let _ = tx.send(Event::Note(format!("noticed a repeated kind of task and wrote the skill {name} (synced to your devices)")));
+        }
+    }
     let _ = tx.send(Event::Finished { run, ok, text: text.clone(), cost: ledger.cost, baseline: ledger.baseline, tokens: ledger.tokens_in + ledger.tokens_out });
+    drop(log_tx);
+    let _ = forwarder.join();
+    // With cloud sync on, the run log goes to the bucket and the local copy is removed.
+    if record.cloud_configured()
+        && let (Ok(store), Some(file)) = (record.cloud_store(), replay::path(run))
+        && file.exists()
+        && let Err(error) = record.cloud_archive_runlog(&store, run, &file)
+    {
+        eprintln!("cloud: could not archive run {run}: {error}");
+    }
     Ok(RunResult { run_id: run, ok, text, cost: ledger.cost, baseline: ledger.baseline, tokens_in: ledger.tokens_in, tokens_out: ledger.tokens_out, level })
 }
 

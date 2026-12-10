@@ -351,6 +351,12 @@ fn tools() -> Vec<Value> {
             vec!["kind", "summary"],
         ),
         (
+            "claim_files",
+            "Claim files or folders before editing them, so other agents working in the same project do not edit them at the same time. All-or-nothing: returns the conflicts (who holds what) and claims nothing if any file is held by someone else. Claims expire after 30 minutes. Call with release true when you are done.",
+            json!({"project_path": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}, "maxItems": 50}, "release": {"type": "boolean"}}),
+            vec!["project_path"],
+        ),
+        (
             "handoff",
             "The latest handoff an agent left for a project (a project name, id or folder), in full: what was done, files, commands, next steps. Call it when you start work on a project to pick up where the last session stopped. Null when none. With no project, the latest handoff anywhere.",
             json!({"project": {"type": "string", "maxLength": 500}}),
@@ -555,7 +561,7 @@ fn tools() -> Vec<Value> {
             "name": name, "description": description,
             "inputSchema": {"type": "object", "properties": properties, "required": required},
             "annotations": {
-                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note"  | "propose_folder" | "log_work" | "log_event" | "file_entries" | "promote"),
+                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note" | "claim_files" | "propose_folder" | "log_work" | "log_event" | "file_entries" | "promote"),
                 "destructiveHint": false, "openWorldHint": name == "hosted_lookup"
             }
         })
@@ -932,6 +938,17 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
         }
         "log_work" => log_work(record, client, arguments),
         "log_event" => log_event(record, client, arguments),
+        "claim_files" => {
+            let project = arguments["project_path"].as_str().ok_or("Expected project_path")?;
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default();
+            let holder = format!("mcp:{client}");
+            if arguments["release"].as_bool().unwrap_or(false) {
+                return record.lock_release(&holder).map(|n| json!({"released": n})).map_err(|e| e.to_string());
+            }
+            let files: Vec<String> = arguments["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_owned)).collect();
+            let conflicts = record.lock_claim(project, &holder, &files, now).map_err(|e| e.to_string())?;
+            Ok(json!({"claimed": conflicts.is_empty(), "conflicts": conflicts.iter().map(|(f, h)| json!({"file": f, "held_by": h})).collect::<Vec<_>>()}))
+        }
         "handoff" => {
             let project = match arguments["project"].as_str().filter(|p| !p.trim().is_empty()) {
                 Some(target) => match record.resolve_project(target).map_err(|err| err.to_string())? {
@@ -973,6 +990,7 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
         "skill" => {
             let name = arguments["name"].as_str().ok_or("Expected a skill name")?;
             let row = record.skill(name).map_err(|err| err.to_string())?.ok_or_else(|| format!("No skill named {name}. `skills` lists them."))?;
+            record.cortex_log_skill_use(name, client, unix_now());
             match arguments["file"].as_str() {
                 Some(file) => row.bundle.files.get(file).cloned().map(Value::String).ok_or_else(|| format!("{name} has no file {file}")),
                 None => Ok(json!({
@@ -1007,6 +1025,7 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .canvas_entry(id)
                 .map_err(|err| err.to_string())?
                 .ok_or("Entry unavailable")?;
+            record.cortex_log_read(id, client, unix_now());
             Ok(json!({"entry": entry}))
         }
         "timeline" | "day_digest" => {

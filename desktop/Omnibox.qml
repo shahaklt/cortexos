@@ -21,6 +21,7 @@ Dialog {
     signal tableRequested()
     signal dayRequested(string date)
     signal spaceRequested(string name)
+    signal studioRequested(int page, int entry)
 
     property int ticket: 0
     property var rows: []
@@ -76,6 +77,22 @@ Dialog {
             } else {
                 message = qsTr("Enter a valid date.")
             }
+        } else if (command === "studio") {
+            const pages = ["live", "theatre", "day", "spend", "projects", "skills", "night", "privacy"]
+            close()
+            studioRequested(Math.max(0, pages.indexOf(value)), 0)
+        } else if (command === "lens" && /^[1-9][0-9]*$/.test(value)) {
+            close()
+            studioRequested(7, Number(value))
+        } else if (command === "run" && value) {
+            recordBackend.runCortex(["run", value])
+            message = qsTr("Started: the agents are working. Watch them in /studio.")
+        } else if (command === "resume") {
+            recordBackend.runCortex(["resume"])
+            message = qsTr("Resuming the last unfinished run.")
+        } else if (command === "sync") {
+            recordBackend.runCortex(["cloud", "sync"])
+            message = qsTr("Cloud sync started.")
         } else if (command === "filter") {
             if (!value) {
                 recordBackend.patchCanvasView({filter: null})
@@ -88,7 +105,7 @@ Dialog {
             recordBackend.patchCanvasView({focused: value === "focus", neurons: value === "neurons"})
             close()
         } else {
-            message = qsTr("Try /open ID, /table, /timeline YYYY-MM-DD, /filter text, /space name, or /view focus.")
+            message = qsTr("Try /open ID, /table, /timeline YYYY-MM-DD, /filter text, /space name, /view focus, /studio [page], /lens ID, /run task, /resume or /sync.")
         }
     }
 

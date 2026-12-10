@@ -110,21 +110,21 @@ fn resolve_folder(db: &rusqlite::Connection, path: &str, create: bool) -> rusqli
     Ok(parent)
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or_default()
 }
 
-fn random<const N: usize>() -> SourceResult<[u8; N]> {
+pub(crate) fn random<const N: usize>() -> SourceResult<[u8; N]> {
     let mut bytes = [0; N];
     SystemRandom::new().fill(&mut bytes).map_err(|_| "No system randomness")?;
     Ok(bytes)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn unhex(text: &str) -> SourceResult<Vec<u8>> {
+pub(crate) fn unhex(text: &str) -> SourceResult<Vec<u8>> {
     if text.len() % 2 != 0 {
         return Err("Bad hex".into());
     }
@@ -170,7 +170,7 @@ fn unbase32(text: &str) -> SourceResult<Vec<u8>> {
 
 const STD64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
@@ -181,7 +181,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-fn unbase64(text: &str) -> SourceResult<Vec<u8>> {
+pub(crate) fn unbase64(text: &str) -> SourceResult<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut buffer, mut bits) = (0u32, 0);
     for c in text.bytes().filter(|c| *c != b'=') {
@@ -289,17 +289,17 @@ impl Record {
         row.map(|(id, name, address, secret)| Ok(Link { id, name, address, secret: crate::google::unseal(&secret)? })).transpose()
     }
 
-    fn cursor(&self, id: &str, column: &str) -> SourceResult<i64> {
+    pub(crate) fn cursor(&self, id: &str, column: &str) -> SourceResult<i64> {
         Ok(self.read(|db| db.query_row(&format!("SELECT {column} FROM device_links WHERE id = ?1"), [id], |row| row.get(0)))?)
     }
 
-    fn set_cursor(&self, id: &str, column: &str, value: i64) -> SourceResult<()> {
+    pub(crate) fn set_cursor(&self, id: &str, column: &str, value: i64) -> SourceResult<()> {
         self.writer.lock().unwrap().execute(&format!("UPDATE device_links SET {column} = ?2 WHERE id = ?1"), params![id, value])?;
         Ok(())
     }
 
     /// This device's own entries after `after`, for pushing.
-    fn own_entries(&self, after: i64, device: Option<&str>, exclude: Option<&str>) -> SourceResult<(Vec<Value>, i64)> {
+    pub(crate) fn own_entries(&self, after: i64, device: Option<&str>, exclude: Option<&str>) -> SourceResult<(Vec<Value>, i64)> {
         Ok(self.read(|db| {
             let mut statement = db.prepare_cached(
                 "SELECT id, source, source_ref, kind, tier, occurred_at, content, content_hash, device, tombstoned
@@ -343,7 +343,7 @@ impl Record {
         })?)
     }
 
-    fn deletions_after(&self, after: i64) -> SourceResult<(Vec<String>, i64)> {
+    pub(crate) fn deletions_after(&self, after: i64) -> SourceResult<(Vec<String>, i64)> {
         Ok(self.read(|db| {
             let mut statement = db.prepare_cached("SELECT id, content_hash FROM deleted_hashes WHERE id > ?1 ORDER BY id LIMIT ?2")?;
             let rows: Vec<(i64, Vec<u8>)> = statement.query_map(params![after, BATCH * 4], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
@@ -354,7 +354,7 @@ impl Record {
 
     /// Logged edits, tags and folder filings after `after`. A spoke sends only its own (`device`
     /// None); the hub sends a spoke everything that didn't come from that spoke.
-    fn changes_after(&self, after: i64, device: Option<&str>, exclude: Option<&str>) -> SourceResult<(Vec<Value>, i64)> {
+    pub(crate) fn changes_after(&self, after: i64, device: Option<&str>, exclude: Option<&str>) -> SourceResult<(Vec<Value>, i64)> {
         Ok(self.read(|db| {
             let mut statement = db.prepare_cached(
                 "SELECT id, entry_hash, change, CAST(value AS BLOB), device FROM link_changes WHERE id > ?1 ORDER BY id LIMIT ?2",
@@ -393,7 +393,7 @@ impl Record {
     /// Applies changes from a linked device. Entries this device doesn't have (deleted, or not
     /// synced) are skipped. Each applied change is logged under its origin device, so the hub
     /// relays it to the other spokes and nobody sends it back.
-    fn receive_changes(&self, changes: &[Value], forced_device: Option<&str>) -> SourceResult<u64> {
+    pub(crate) fn receive_changes(&self, changes: &[Value], forced_device: Option<&str>) -> SourceResult<u64> {
         let mut writer = self.writer.lock().unwrap();
         let transaction = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         transaction.execute("INSERT OR IGNORE INTO link_applying (one) VALUES (1)", [])?;
@@ -466,7 +466,7 @@ impl Record {
         Ok(applied)
     }
 
-    fn own_moments(&self, after: i64) -> SourceResult<(Vec<Value>, i64)> {
+    pub(crate) fn own_moments(&self, after: i64) -> SourceResult<(Vec<Value>, i64)> {
         let finished = now() - 300;
         Ok(self.read(|db| {
             let mut statement = db.prepare_cached(
@@ -490,7 +490,7 @@ impl Record {
     }
 
     /// Stores entries and deletions from another device. Returns (entries added, deletions applied).
-    fn receive(&self, entries: &[Value], deletions: &[Value], forced_device: Option<&str>) -> SourceResult<(u64, u64)> {
+    pub(crate) fn receive(&self, entries: &[Value], deletions: &[Value], forced_device: Option<&str>) -> SourceResult<(u64, u64)> {
         let mut writer = self.writer.lock().unwrap();
         let transaction = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut added = 0;
@@ -535,7 +535,7 @@ impl Record {
         Ok((added, deleted))
     }
 
-    fn receive_moments(&self, device: &str, moments: &[Value]) -> SourceResult<u64> {
+    pub(crate) fn receive_moments(&self, device: &str, moments: &[Value]) -> SourceResult<u64> {
         let mut writer = self.writer.lock().unwrap();
         let transaction = writer.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let mut stored = 0;

@@ -51,6 +51,14 @@ fn default_router_model() -> String {
     "qwen2.5-coder:1.5b".into()
 }
 
+fn default_approval() -> String {
+    "edits".into()
+}
+
+fn default_lock_wait() -> u64 {
+    120
+}
+
 fn yes() -> bool {
     true
 }
@@ -83,6 +91,10 @@ pub struct Config {
     pub parallel: usize,
     /// `acceptEdits` lets agent CLIs edit files; `plan` keeps them read-only.
     pub permission: String,
+    /// How edits are approved: `plan` (read-only), `ask` (held in a branch until you approve the
+    /// diff), `edits` (applied, then shown) or `auto` (applied and committed when tests pass).
+    #[serde(default = "default_approval")]
+    pub approval: String,
     pub max_output_tokens: u32,
     pub timeout_secs: u64,
     /// Off by default: cortex-cli runs on your subscriptions (the agent CLIs' own logins), and
@@ -96,6 +108,28 @@ pub struct Config {
     /// Night mode: spend leftover usage on unfinished projects while you sleep (off until enabled).
     #[serde(default)]
     pub night: crate::night::NightConfig,
+    #[serde(default)]
+    pub pilot: super::pilot::PilotConfig,
+    #[serde(default)]
+    pub persist: super::persist::PersistConfig,
+    /// Lets agents run any command and use the web without asking (opt-in: `cortex power on`).
+    #[serde(default)]
+    pub power: bool,
+    /// A free local model drafts read-only answers that a stronger model then only checks.
+    #[serde(default = "yes")]
+    pub speculate: bool,
+    /// High-stakes tasks (migrations, auth, money, deletion) get an independent second opinion.
+    #[serde(default = "yes")]
+    pub second_opinion: bool,
+    /// Rank the files a task probably concerns and tell the agent to start there.
+    #[serde(default = "yes")]
+    pub focus: bool,
+    /// Each editing agent works in its own git worktree; a conductor merges and tests the branches.
+    #[serde(default)]
+    pub isolate: bool,
+    /// How long a worker waits for files another agent holds before giving up.
+    #[serde(default = "default_lock_wait")]
+    pub lock_wait_secs: u64,
     /// Run the project's tests after editing agents finish, with one fix attempt on failure.
     #[serde(default = "yes")]
     pub test_gate: bool,
@@ -134,13 +168,22 @@ impl Default for Config {
             max_subtasks: 8,
             parallel: 8,
             permission: "acceptEdits".into(),
+            approval: default_approval(),
             max_output_tokens: 4000,
             timeout_secs: 900,
             bias: 0,
             router: true,
             night: Default::default(),
+            pilot: Default::default(),
+            persist: Default::default(),
+            power: false,
             guard: false,
             test_gate: true,
+            speculate: true,
+            second_opinion: true,
+            focus: true,
+            isolate: false,
+            lock_wait_secs: default_lock_wait(),
             test_command: None,
             router_model: default_router_model(),
             allow_api_keys: false,
@@ -163,7 +206,29 @@ pub fn on_path(program: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|paths| std::env::split_paths(&paths).any(|dir| dir.join(program).is_file()))
 }
 
+pub const APPROVALS: [&str; 4] = ["plan", "ask", "edits", "auto"];
+
 impl Config {
+    /// Sets the approval mode (and the provider-level permission it implies). False for an unknown name.
+    pub fn set_approval(&mut self, mode: &str) -> bool {
+        let mode = match mode {
+            "acceptEdits" => "edits",
+            other => other,
+        };
+        if !APPROVALS.contains(&mode) {
+            return false;
+        }
+        self.approval = mode.to_owned();
+        self.permission = if mode == "plan" { "plan" } else { "acceptEdits" }.to_owned();
+        true
+    }
+
+    /// The next mode in the cycle plan → ask → edits → auto.
+    pub fn next_approval(&self) -> &'static str {
+        let at = APPROVALS.iter().position(|m| *m == self.approval).unwrap_or(2);
+        APPROVALS[(at + 1) % APPROVALS.len()]
+    }
+
     /// A starting registry from the tools found on this machine. Rates are rough list prices.
     pub fn detect() -> Config {
         let mut config = Config::default();
@@ -196,7 +261,14 @@ impl Config {
     pub fn load() -> Result<Config, String> {
         let path = Config::path().map_err(|err| err.to_string())?;
         match std::fs::read_to_string(&path) {
-            Ok(text) => serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display())),
+            Ok(text) => {
+                let mut config: Config = serde_json::from_str(&text).map_err(|err| format!("{}: {err}", path.display()))?;
+                // Older files only know `permission`.
+                if config.permission == "plan" && config.approval != "plan" {
+                    config.set_approval("plan");
+                }
+                Ok(config)
+            }
             Err(_) => {
                 let config = Config::detect();
                 config.save()?;

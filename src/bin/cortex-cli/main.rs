@@ -29,7 +29,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli power [on|off]       let agents run any command and use the web without asking (opt-in)\n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -163,6 +163,111 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             let f = cortexos::cortex::forecast::forecast(&open_record()?, &config, now());
             println!("{}", cortexos::cortex::forecast::describe(&f, now(), cortexos::habits::local_utc_offset_minutes()));
         }
+        Some("approval") => {
+            if let Some(mode) = plain.first() {
+                if !config.set_approval(mode) { return Err("Approval is plan, ask, edits or auto".into()); }
+                config.save()?;
+            }
+            println!("{}", config.approval);
+        }
+        Some(verb @ ("held" | "approve" | "reject")) => {
+            use cortexos::cortex::held;
+            let Some(h) = held::find(None) else { println!("nothing is held for approval"); return Ok(()); };
+            let files: Vec<String> = plain.iter().map(|f| f.to_string()).collect();
+            match verb {
+                "held" => println!("run {}: {}\n{}", h.run, h.task, match files.first() { Some(f) => held::diff(&h, Some(f)), None => held::stat(&h) }),
+                "approve" => println!("{}", held::approve(&h, &files)?),
+                _ => println!("{}", held::reject(&h)),
+            }
+        }
+        Some("power") => {
+            match plain.first().copied() {
+                Some("on") => { config.power = true; config.save()?; println!("power on: agents may run any command, install tools and use the web without asking. They can change or delete anything your user account can. `cortex power off` undoes it. Plan mode stays read-only."); }
+                Some("off") => { config.power = false; config.save()?; println!("power off"); }
+                _ => println!("power: {} · retries: {} attempts per task (`cortex persist N`)", if config.power { "on" } else { "off" }, config.persist.attempts),
+            }
+        }
+        Some("persist") => {
+            if let Some(n) = plain.first() {
+                config.persist.attempts = n.parse::<u32>().ok().filter(|n| (1..=20).contains(n)).ok_or("persist takes a number from 1 to 20 (1 turns retries off)")?;
+                config.save()?;
+            }
+            println!("{} attempts per task", config.persist.attempts);
+        }
+        Some("pilot") => {
+            let record = open_record()?;
+            let project = std::env::current_dir()?;
+            if plain.first() == Some(&"mode") {
+                let mode = plain.get(1).copied().filter(|m| matches!(*m, "auto" | "supervised" | "manual")).ok_or("pilot mode auto|supervised|manual")?;
+                config.pilot.mode = mode.to_owned();
+                config.save()?;
+                println!("pilot mode: {mode}");
+            } else {
+                let rest: Vec<&str> = arguments[1..].iter().map(String::as_str).collect();
+                println!("{}", cortexos::cortex::pilot::command(&record, &config, &project, &rest, &|m| eprintln!("{m}"))?);
+            }
+        }
+        Some("cloud") => cloud_command(&open_record()?, &plain, json, &flag).map_err(|e| e.to_string())?,
+        Some("cache") => {
+            let rows = open_record()?.cortex_cache_report(10)?;
+            if json { println!("{}", serde_json::to_string_pretty(&rows)?); } else if rows.is_empty() { println!("no runs recorded yet"); } else {
+                println!("{:>6} {:>8}  {:<24} {}", "run", "prefix", "changed since last run", "cache hit");
+                for r in rows {
+                    let changed = r["changed"].as_array().map(|a| a.iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+                    let changed = if r["first_in_project"] == true { "(first run here)".to_owned() } else if changed.is_empty() { "nothing: prefix identical".to_owned() } else { changed };
+                    let hit = r["hit_percent"].as_i64().map_or("n/a (provider does not report)".to_owned(), |h| format!("{h}%"));
+                    println!("{:>6} {:>7}t  {:<24} {}", r["run"], r["prefix_tokens"], changed, hit);
+                }
+                println!("A changed brief or handoff means the provider's prompt cache starts cold for the next run; rules and extra context rarely change.");
+            }
+        }
+        Some("locks") => {
+            let rows = open_record()?.locks(None, now())?;
+            if rows.is_empty() { println!("no files are locked"); }
+            for (path, holder, age) in rows { println!("{path:<40} {holder}  ({age}s)"); }
+        }
+        Some("focus") => {
+            let task = plain.join(" ");
+            for f in cortexos::cortex::focus::files(&std::env::current_dir()?, &task, 10) { println!("{f}"); }
+        }
+        Some("decisions") => {
+            let cwd = std::env::current_dir()?;
+            let record = open_record()?;
+            let project = cwd.to_str().and_then(|p| record.resolve_project(p).ok().flatten());
+            let hits = cortexos::cortex::decisions::conflicts(&record, project, &plain.join(" "), now());
+            if hits.is_empty() { println!("no recorded decision conflicts with that"); }
+            for h in hits { println!("{h}"); }
+        }
+        Some("distill") => {
+            let made = cortexos::cortex::distill::run(&open_record()?, &config, now());
+            if made.is_empty() { println!("no kind of task has been solved three times yet"); }
+            for name in made { println!("wrote skill {name}"); }
+        }
+        Some("replay") => {
+            use cortexos::cortex::replay;
+            let Some(run) = plain.first().and_then(|r| r.parse::<i64>().ok()) else {
+                let runs = replay::runs();
+                if runs.is_empty() { println!("no run logs yet"); } else { println!("runs with a log: {}", runs.iter().take(15).map(i64::to_string).collect::<Vec<_>>().join(", ")); }
+                return Ok(());
+            };
+            let lines = replay::load_any(&open_record()?, run)?;
+            let arg = |name: &str| std::env::args().skip_while(|a| a != name).nth(1);
+            if let Some(step) = arg("--step") {
+                println!("{}", replay::detail(&lines, step.parse()?).ok_or("no such step")?);
+            } else if let Some(wave) = arg("--from") {
+                let cp = replay::checkpoint_at(&lines, wave.parse()?).ok_or("no checkpoint with that number (0 is right after planning)")?;
+                let cp = replay::restart_point(cp, arg("--sub").as_deref(), &arg("--say").unwrap_or_default())?;
+                let (tx, rx) = channel();
+                let printer = std::thread::spawn(move || for event in rx { if let Event::Note(n) = event { eprintln!("  ! {n}"); } });
+                let result = orchestrate::resume_from(&open_record()?, &config, &std::env::current_dir()?, &tx, cp);
+                drop(tx);
+                let _ = printer.join();
+                println!("{}", result?.text);
+            } else {
+                println!("{}", replay::render(&lines));
+                println!("\n--step N shows one step in full; --from W [--sub ID] [--say \"new instruction\"] restarts after checkpoint W");
+            }
+        }
         Some("branches") => {
             let days: i64 = plain.first().map(|d| d.parse()).transpose()?.unwrap_or(30);
             let rows = open_record()?.cortex_by_branch(now() - days * 86_400)?;
@@ -208,7 +313,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                     }
                 }
             });
-            let result = if command == "resume" { orchestrate::resume(&record, &config, &cwd, &tx) } else { orchestrate::run(&record, &config, &task, &cwd, &tx) };
+            let result = if command == "resume" { orchestrate::resume(&record, &config, &cwd, &tx) } else { cortexos::cortex::persist::run(&record, &config, &task, &cwd, &tx) };
             drop(tx);
             let _ = printer.join();
             let result = result?;
@@ -221,6 +326,54 @@ fn real_main() -> Result<(), Box<dyn Error>> {
         }
         Some(other) => return Err(format!("Unknown command {other}. Try `cortex-cli help`.").into()),
     }
+    Ok(())
+}
+
+
+/// `cortex-cli cloud ...`
+fn cloud_command(record: &cortexos::Record, plain: &[&str], json: bool, flag: &dyn Fn(&str) -> Option<String>) -> cortexos::source::SourceResult<()> {
+            let sub = plain.first().copied().unwrap_or("status");
+            match sub {
+                "setup" => {
+                    let endpoint = flag("--endpoint").or_else(|| flag("--account").map(|a| format!("https://{a}.r2.cloudflarestorage.com"))).ok_or("cloud setup --account <R2 account id> --bucket <name> --key-id <access key id>   (or --endpoint <url> for another S3 service)")?;
+                    let bucket = flag("--bucket").ok_or("--bucket is required")?;
+                    let access = flag("--key-id").ok_or("--key-id is required")?;
+                    let secret = match std::env::var("CORTEX_R2_SECRET") { Ok(s) => s, Err(_) => cortexos::backup::read_passphrase("R2 secret access key: ")? };
+                    let passphrase = cortexos::backup::read_passphrase("Encryption passphrase (12+ characters; the cloud never sees it, and it cannot be recovered): ")?;
+                    let store = cortexos::s3::S3 { endpoint: endpoint.clone(), bucket: bucket.clone(), region: "auto".into(), access: access.clone(), secret: secret.clone() };
+                    println!("{}", record.cloud_setup(&store, &endpoint, &bucket, &access, &secret, &passphrase)?);
+                    let report = record.cloud_sync(&store)?;
+                    println!("first sync: pushed {} segment(s), pulled {} segment(s)", report.pushed_segments, report.pulled_segments);
+                }
+                "sync" => {
+                    let report = record.cloud_sync(&record.cloud_store()?)?;
+                    if json { println!("{}", serde_json::to_string_pretty(&report)?); } else if let Some(why) = report.skipped { println!("skipped: {why}"); } else {
+                        println!("pushed {} entries in {} segment(s); pulled {} entries, {} change(s) from {} segment(s)", report.pushed_entries, report.pushed_segments, report.pulled_entries, report.pulled_changes, report.pulled_segments);
+                    }
+                }
+                "fetch" | "pin" => {
+                    let name = plain.get(1).ok_or("cloud fetch <blob name>")?;
+                    let store = record.cloud_store()?;
+                    let path = if sub == "pin" { record.cloud_pin(&store, name)? } else { record.cloud_fetch(&store, name)? };
+                    println!("{}", path.display());
+                }
+                "release" => println!("{}", if record.cloud_release(plain.get(1).ok_or("cloud release <blob name>")?)? { "local copy removed (it stays in the cloud)" } else { "no local copy" }),
+                "set" => { record.cloud_set_option(plain.get(1).ok_or("cloud set keep-local on|off | cap <GB> | cache <GB>")?, plain.get(2).unwrap_or(&""))?; println!("saved"); }
+                "off" => { record.cloud_disable()?; println!("cloud sync off on this device (the bucket is untouched)"); }
+                _ => {
+                    let s = record.cloud_status();
+                    if json { println!("{}", serde_json::to_string_pretty(&s)?); } else if !s.configured { println!("cloud sync is not set up: `cortex-cli cloud setup --account <id> --bucket <name> --key-id <id>`"); } else {
+                        let gb = |b: u64| format!("{:.2} GB", b as f64 / 1_073_741_824.0);
+                        let when = s.last_sync.map_or("never".to_owned(), |t| format!("{} min ago", (now() - t) / 60));
+                        println!("bucket {} · last sync {when}", s.bucket);
+                        println!("storage   {} of {} cap (free plan {})", gb(s.storage_bytes), gb(s.storage_cap), gb(cortexos::cloud::FREE_STORAGE));
+                        println!("writes    {} of {} free this month", s.writes_month, cortexos::cloud::FREE_WRITES);
+                        println!("reads     {} of {} free this month", s.reads_month, cortexos::cloud::FREE_READS);
+                        println!("local cache {} of {} ({} pinned)", gb(s.cache_bytes), gb(s.cache_cap), s.pinned);
+                        for (name, seq) in s.peers { println!("peer {name}: synced to segment {seq}"); }
+                    }
+                }
+            }
     Ok(())
 }
 

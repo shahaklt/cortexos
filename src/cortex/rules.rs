@@ -12,10 +12,12 @@ use std::path::{Path, PathBuf};
 #[serde(default)]
 pub struct Rules {
     pub permission: Option<String>,
+    pub approval: Option<String>,
     pub mode: Option<String>,
     pub model: Option<String>,
     pub test_command: Option<String>,
     pub test_gate: Option<bool>,
+    pub isolate: Option<bool>,
     pub never_edit: Vec<String>,
     pub notes: String,
 }
@@ -36,7 +38,10 @@ pub fn load(cwd: &Path) -> Option<(Rules, PathBuf)> {
 
 pub fn apply(rules: &Rules, config: &mut Config) {
     if let Some(p) = rules.permission.as_ref().filter(|p| matches!(p.as_str(), "plan" | "acceptEdits")) {
-        config.permission = p.clone();
+        config.set_approval(p);
+    }
+    if let Some(a) = &rules.approval {
+        config.set_approval(a);
     }
     if let Some(m) = rules.mode.as_ref().filter(|m| matches!(m.as_str(), "eco" | "balanced" | "max")) {
         config.mode = m.clone();
@@ -46,6 +51,9 @@ pub fn apply(rules: &Rules, config: &mut Config) {
     }
     if let Some(g) = rules.test_gate {
         config.test_gate = g;
+    }
+    if let Some(i) = rules.isolate {
+        config.isolate = i;
     }
     config.test_command = rules.test_command.clone();
 }

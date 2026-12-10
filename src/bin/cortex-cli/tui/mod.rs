@@ -221,6 +221,8 @@ pub(crate) struct App {
     attached: Vec<(String, String)>,
     skills: Vec<String>,
     runs: Vec<(i64, String)>,
+    held_files: Vec<String>,
+    popup_token: String,
     pub feed: VecDeque<Feed>,
     pub week: Vec<u64>,
     pub day_spent: f64,
@@ -316,7 +318,7 @@ impl App {
         let (record, cwd) = (Arc::clone(&self.record), self.cwd.clone());
         let task = text;
         std::thread::spawn(move || {
-            let outcome = if resume { orchestrate::resume(&record, &config, &cwd, &tx) } else { orchestrate::run(&record, &config, &task, &cwd, &tx) };
+            let outcome = if resume { orchestrate::resume(&record, &config, &cwd, &tx) } else { cortexos::cortex::persist::run(&record, &config, &task, &cwd, &tx) };
             if let Err(error) = outcome {
                 let _ = tx.send(Event::Note(format!("✗ {error}")));
                 let _ = tx.send(Event::Finished { run: 0, ok: false, text: String::new(), cost: 0.0, baseline: 0.0, tokens: 0 });
@@ -396,6 +398,7 @@ impl App {
                 }
                 if ok && !text.is_empty() { self.last_exchange = Some((task, text)); }
                 self.refresh_stats();
+                self.refresh_held();
                 if let Some(next) = self.queue.pop_front() { self.start_run(next); }
             }
         }
@@ -404,30 +407,62 @@ impl App {
     // ───────────────────────── input
 
     fn context(&self) -> Context<'_> {
-        Context { models: self.cfg.models.iter().map(|m| m.id.clone()).collect(), skills: &self.skills, runs: &self.runs, cwd: &self.cwd }
+        Context { models: self.cfg.models.iter().map(|m| m.id.clone()).collect(), skills: &self.skills, runs: &self.runs, cwd: &self.cwd, held: &self.held_files }
     }
 
     fn refresh_popup(&mut self) {
         let popup = complete::compute(&self.input.chars, self.input.cursor, &self.context());
-        if popup.as_ref().map(|p| (p.start, p.items.len())) != self.popup.as_ref().map(|p| (p.start, p.items.len())) { self.popup_sel = 0; }
+        // The highlight goes back to the top whenever the word being completed changes, so it can
+        // never point past the end of a shorter list.
+        let token: String = popup.as_ref().map(|p| self.input.chars[p.start.min(self.input.chars.len())..p.end.min(self.input.chars.len())].iter().collect()).unwrap_or_default();
+        if token != self.popup_token || popup.as_ref().map(|p| p.start) != self.popup.as_ref().map(|p| p.start) { self.popup_sel = 0; }
+        self.popup_token = token;
+        if let Some(p) = &popup { self.popup_sel = self.popup_sel.min(p.items.len().saturating_sub(1)); }
         self.popup = popup;
+    }
+
+    fn refresh_held(&mut self) {
+        self.held_files = cortexos::cortex::held::find(None).map(|h| cortexos::cortex::held::files(&h)).unwrap_or_default();
     }
 
     /// Takes the highlighted entry. Returns true when the prompt should now be submitted.
     fn accept(&mut self) -> bool {
+        // Work from what is in the box right now, not from a popup computed before the last edit.
+        self.refresh_popup();
         let Some(popup) = self.popup.take() else { return false };
         let Some(item) = popup.items.get(self.popup_sel.min(popup.items.len().saturating_sub(1))).cloned() else { return false };
-        let typed: String = self.input.chars[popup.start..popup.end.min(self.input.chars.len())].iter().collect();
-        self.input.chars.splice(popup.start..popup.end.min(self.input.chars.len()), item.insert.chars());
-        self.input.cursor = popup.start + item.insert.chars().count();
-        let submit = item.complete && typed == item.insert && popup.kind == Kind::Command;
-        match popup.kind {
-            Kind::Command if !item.complete => self.input.insert(' '),
-            Kind::Command if typed != item.insert => self.input.insert(' '),
-            _ => {}
+        let end = popup.end.min(self.input.chars.len());
+        let start = popup.start.min(end);
+        let typed: String = self.input.chars[start..end].iter().collect();
+        let exact = typed == item.insert;
+        // Enter on something already typed in full means "send it", not "complete it again".
+        if exact && (popup.kind != Kind::Command || item.complete) {
+            self.popup_token.clear();
+            return popup.kind == Kind::Command || self.input.chars.get(end).is_none();
         }
+        self.input.chars.splice(start..end, item.insert.chars());
+        self.input.cursor = start + item.insert.chars().count();
+        // A finished word gets a space after it so the next one can start; a folder keeps going.
+        let folder = item.insert.ends_with('/');
+        if popup.kind == Kind::Command || !folder { self.input.insert(' '); }
         self.refresh_popup();
-        submit
+        false
+    }
+
+    /// `/held`, `/approve [file...]`, `/reject` for changes held by approval mode `ask`.
+    fn held_command(&mut self, name: &str, arg: &str) {
+        use cortexos::cortex::held;
+        let Some(h) = held::find(None) else { return self.notice("nothing is held for approval (use /approval ask to hold changes)") };
+        let files: Vec<String> = arg.split_whitespace().map(str::to_owned).collect();
+        match name {
+            "held" => {
+                let text = match files.first() { Some(f) => held::diff(&h, Some(f)), None => format!("{}\n{}", h.task, held::stat(&h)) };
+                self.push(Item::Text(if text.trim().is_empty() { "no differences".into() } else { text }));
+            }
+            "approve" => match held::approve(&h, &files) { Ok(m) => self.notice(m), Err(e) => self.error(e) },
+            _ => { let m = held::reject(&h); self.notice(m); }
+        }
+        self.refresh_held();
     }
 
     fn history_move(&mut self, older: bool) {
@@ -641,13 +676,20 @@ impl App {
                 Some(theme) => { self.theme = theme; self.dirty = true; }
                 None => self.notice(format!("theme: {} (dark, light or mono)", self.theme.name)),
             },
-            "permissions" | "plan" => {
+            "permissions" | "plan" | "approval" => {
                 let value = if name == "plan" { "plan" } else { arg.as_str() };
-                match value {
-                    "plan" | "acceptEdits" => { self.cfg.permission = value.to_owned(); self.notice(format!("agents are {}", if value == "plan" { "read-only (plan mode)" } else { "allowed to edit files" })); }
-                    _ => self.notice(format!("permissions: {} (acceptEdits or plan)", self.cfg.permission)),
+                if value.is_empty() {
+                    let rows = cortexos::cortex::models::APPROVALS.iter().map(|m| (format!("{}{m}", if *m == self.cfg.approval { "● " } else { "  " }), approval_help(m).to_owned())).collect();
+                    self.table("Approval mode (Ctrl+G cycles)", rows);
+                } else if self.cfg.set_approval(value) {
+                    let _ = self.cfg.save();
+                    let m = self.cfg.approval.clone();
+                    self.notice(format!("approval: {m} — {}", approval_help(&m)));
+                } else {
+                    self.notice(format!("approval: {} (plan, ask, edits or auto)", self.cfg.approval));
                 }
             }
+            "held" | "approve" | "reject" => self.held_command(&name, &arg),
             "review" => {
                 if self.running { return self.flash("wait for the current task"); }
                 self.start_run("Review the uncommitted changes (git diff) for bugs, risky changes and missing tests. List concrete issues with file and line.".into());
@@ -727,7 +769,7 @@ impl App {
         self.table("shortcuts", [
             ("Enter", "send (queues while agents work)"), ("Shift+Enter · Ctrl+J · \\Enter", "new line"), ("Tab · ↑↓", "complete · pick"),
             ("@path", "attach a file to the task"), ("!command", "run a shell command"), ("#note", "remember something for every agent"),
-            ("Shift+Tab", "cycle eco / balanced / max"), ("Ctrl+T", "dashboard: auto / on / off"), ("Ctrl+O", "verbose: every fetch, full outputs"),
+            ("Shift+Tab", "cycle eco / balanced / max"), ("Ctrl+G", "cycle approval: plan / ask / edits / auto"), ("Ctrl+T", "dashboard: auto / on / off"), ("Ctrl+O", "verbose: every fetch, full outputs"),
             ("Esc", "stop the agents (Esc Esc clears the prompt)"), ("Ctrl+C", "stop, then clear, then quit"), ("PgUp / PgDn", "scroll"),
             ("↑ ↓ at the edge", "history"), ("Ctrl+A E K U W", "line editing"),
         ].iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect());
@@ -874,17 +916,23 @@ impl App {
                 else if self.last_ctrl_c.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) { self.quit = true; }
                 else { self.last_ctrl_c = Some(Instant::now()); self.flash("press Ctrl+C again to quit"); }
             }
-            KeyCode::Char('d') if ctrl => { if self.input.is_empty() { self.quit = true; } else { self.input.delete(); } }
+            KeyCode::Char('d') if ctrl => { if self.input.is_empty() { self.quit = true; } else { self.input.delete(); self.refresh_popup(); } }
             KeyCode::Char('l') if ctrl => { self.scroll = 0; }
             KeyCode::Char('o') if ctrl => self.command("verbose"),
             KeyCode::Char('t') if ctrl => { self.dash = match self.dash { Dash::Auto => Dash::On, Dash::On => Dash::Off, Dash::Off => Dash::Auto }; self.flash(match self.dash { Dash::Auto => "dashboard: auto", Dash::On => "dashboard: on", Dash::Off => "dashboard: off" }); }
-            KeyCode::Char('a') if ctrl => { self.input.cursor = self.input.line_start(); }
-            KeyCode::Char('e') if ctrl => { self.input.cursor = self.input.line_end(); }
+            KeyCode::Char('a') if ctrl => { self.input.cursor = self.input.line_start(); self.refresh_popup(); }
+            KeyCode::Char('e') if ctrl => { self.input.cursor = self.input.line_end(); self.refresh_popup(); }
+            KeyCode::Char('g') if ctrl => {
+                let next = self.cfg.next_approval();
+                self.cfg.set_approval(next);
+                let _ = self.cfg.save();
+                self.flash(format!("approval: {next} — {}", approval_help(next)));
+            }
             KeyCode::Char('k') if ctrl => { self.input.kill_to_end(); self.refresh_popup(); }
             KeyCode::Char('u') if ctrl => { self.input.kill_to_start(); self.refresh_popup(); }
             KeyCode::Char('w') if ctrl => { self.input.kill_word(); self.refresh_popup(); }
-            KeyCode::Char('b') if ctrl => self.input.cursor = self.input.cursor.saturating_sub(1),
-            KeyCode::Char('f') if ctrl => self.input.cursor = (self.input.cursor + 1).min(self.input.chars.len()),
+            KeyCode::Char('b') if ctrl => { self.input.cursor = self.input.cursor.saturating_sub(1); self.refresh_popup(); }
+            KeyCode::Char('f') if ctrl => { self.input.cursor = (self.input.cursor + 1).min(self.input.chars.len()); self.refresh_popup(); }
             KeyCode::Char('p') if ctrl => self.history_move(true),
             KeyCode::Char('n') if ctrl => self.history_move(false),
             KeyCode::Char('j') if ctrl => { self.input.insert('\n'); }
@@ -908,10 +956,10 @@ impl App {
             KeyCode::Tab => {}
             KeyCode::Up => { if self.input.on_first_line() { self.history_move(true) } else { self.input.up() } }
             KeyCode::Down => { if self.input.on_last_line() { if self.history_pos.is_some() { self.history_move(false) } } else { self.input.down() } }
-            KeyCode::Left => self.input.cursor = if ctrl || alt { self.input.word_left() } else { self.input.cursor.saturating_sub(1) },
-            KeyCode::Right => self.input.cursor = if ctrl || alt { self.input.word_right() } else { (self.input.cursor + 1).min(self.input.chars.len()) },
-            KeyCode::Home => self.input.cursor = self.input.line_start(),
-            KeyCode::End => self.input.cursor = self.input.line_end(),
+            KeyCode::Left => { self.input.cursor = if ctrl || alt { self.input.word_left() } else { self.input.cursor.saturating_sub(1) }; self.refresh_popup(); }
+            KeyCode::Right => { self.input.cursor = if ctrl || alt { self.input.word_right() } else { (self.input.cursor + 1).min(self.input.chars.len()) }; self.refresh_popup(); }
+            KeyCode::Home => { self.input.cursor = self.input.line_start(); self.refresh_popup(); }
+            KeyCode::End => { self.input.cursor = self.input.line_end(); self.refresh_popup(); }
             KeyCode::Backspace => { self.input.backspace(); self.refresh_popup(); }
             KeyCode::Delete => { self.input.delete(); self.refresh_popup(); }
             KeyCode::PageUp => self.scroll = self.scroll.saturating_add(10),
@@ -1114,7 +1162,9 @@ impl App {
             Span::styled(" shift+tab", dim),
         ];
         if let Some(pinned) = &self.cfg.pinned { left.push(Span::styled(format!(" · pinned {pinned}"), Style::default().fg(th.warn))); }
-        if self.cfg.permission == "plan" { left.push(Span::styled(" · read-only", Style::default().fg(th.warn))); }
+        let (badge, color) = match self.cfg.approval.as_str() { "plan" => ("READ-ONLY", th.warn), "ask" => ("ASK", th.accent), "auto" => ("AUTO", th.ok), _ => ("EDITS", th.dim) };
+        left.push(Span::styled(format!(" · {badge}"), Style::default().fg(color)));
+        if !self.held_files.is_empty() { left.push(Span::styled(format!(" · {} held (/approve)", self.held_files.len()), Style::default().fg(th.warn))); }
         left.push(Span::styled(format!(" · {}", self.cwd.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())), dim));
         left.push(Span::styled(format!(" · {} tok", compact(live)), Style::default().fg(th.text)));
         left.push(Span::styled(format!(" · saved ${saved:.2}"), Style::default().fg(th.ok)));
@@ -1136,7 +1186,7 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
     let mut app = App {
         cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
         history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
-        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], feed: VecDeque::new(),
+        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), feed: VecDeque::new(),
         week: vec![], day_spent: 0.0, frame: 0, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
     };
     app.refresh_stats();
@@ -1228,5 +1278,14 @@ mod tests {
         assert_eq!((row, col), (2, 2));
         input.cursor = 4;
         assert_eq!(input.layout(4).1, 1, "a boundary belongs to the next row");
+    }
+}
+
+fn approval_help(mode: &str) -> &'static str {
+    match mode {
+        "plan" => "read-only: agents look but never edit",
+        "ask" => "changes wait in a branch; you approve the diff (/held, /approve, /reject)",
+        "auto" => "edits are applied and committed when tests pass (undo: git revert HEAD)",
+        _ => "agents edit your files; you see the diff afterwards",
     }
 }

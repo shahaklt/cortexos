@@ -97,3 +97,11 @@ cortex-cli update          # manual; also runs itself once a day (cortex-cli aut
 ```
 
 Releases are built by pushing a `v*` tag (`.github/workflows/release.yml`). Private repo: `gh auth login` first.
+
+## Cloud sync (Cloudflare R2, free plan)
+
+1. In Cloudflare: R2 → create a bucket (e.g. `cortex`), then "Manage R2 API tokens" → create a token with Object Read & Write. Note the account id, access key id and secret.
+2. `cortex-cli cloud setup --account <account id> --bucket cortex --key-id <access key id>`; it asks for the secret and an encryption passphrase.
+3. Repeat step 2 on each device with the same passphrase. Background recording then syncs every 5 minutes.
+
+`cortex-cli cloud status` shows storage and monthly operations against the free allowance. Large items stay in the bucket until `cloud fetch <name>`.
