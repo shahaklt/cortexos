@@ -34,12 +34,13 @@ pub fn gradient(stops: &[Color], t: f32) -> Color {
     lerp(stops[i], stops[i + 1], x - i as f32)
 }
 
-const BIG: [&str; 5] = [
-    " ██████  ██████  ██████  ████████ ███████ ██   ██ ",
-    "██      ██    ██ ██   ██    ██    ██       ██ ██  ",
-    "██      ██    ██ ██████     ██    █████     ███   ",
-    "██      ██    ██ ██   ██    ██    ██       ██ ██  ",
-    " ██████  ██████  ██   ██    ██    ███████ ██   ██ ",
+const BIG: [&str; 6] = [
+    " ██████╗ ██████╗ ██████╗ ████████╗███████╗██╗  ██╗",
+    "██╔════╝██╔═══██╗██╔══██╗╚══██╔══╝██╔════╝╚██╗██╔╝",
+    "██║     ██║   ██║██████╔╝   ██║   █████╗   ╚███╔╝ ",
+    "██║     ██║   ██║██╔══██╗   ██║   ██╔══╝   ██╔██╗ ",
+    "╚██████╗╚██████╔╝██║  ██║   ██║   ███████╗██╔╝ ██╗",
+    " ╚═════╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝",
 ];
 const SMALL: [&str; 3] = [
     "░█▀▀░█▀█░█▀▄░▀█▀░█▀▀░█░█",
@@ -60,7 +61,9 @@ pub fn logo(seconds: f32, pop: Color, shine: Color, animate: bool, small: bool) 
         Line::from(text.chars().enumerate().map(|(col, ch)| {
             if col >= shown || ch == ' ' { return Span::raw(" "); }
             let glow = 1.0 - (((col as f32 + row as f32 * 1.5) - sweep).abs() / 6.0).min(1.0);
-            Span::styled(ch.to_string(), Style::default().fg(lerp(pop, shine, glow * 0.85)))
+            // The letters are the face (white); the figlet's shading characters are the shadow (the pop colour).
+            let colour = if matches!(ch, '█' | '▀' | '▄' | '▌' | '▐') { lerp(shine, pop, glow * 0.9) } else { lerp(lerp(pop, Color::Black, 0.35), pop, 0.6 + glow * 0.4) };
+            Span::styled(ch.to_string(), Style::default().fg(colour))
         }).collect::<Vec<_>>())
     }).collect();
     // A thin scan line under the word: a short bright segment keeps travelling along it.
@@ -151,10 +154,10 @@ mod tests {
     fn the_logo_draws_in_and_keeps_its_width() {
         let text = |lines: &[Line]| lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>();
         let done = text(&logo(9.0, Color::Cyan, Color::White, true, false));
-        assert_eq!(done.len(), 6);
+        assert_eq!(done.len(), 7);
         assert!(done.iter().all(|r| r.chars().count() == LOGO_WIDTH), "{done:?}");
         assert!(text(&logo(0.1, Color::Cyan, Color::White, true, false))[0].trim().chars().count() < 10);
-        assert_eq!(text(&logo(0.0, Color::Cyan, Color::White, false, false))[..5], done[..5], "the letters match; only the scan line moves");
+        assert_eq!(text(&logo(0.0, Color::Cyan, Color::White, false, false))[..6], done[..6], "the letters match; only the scan line moves");
         let small = text(&logo(9.0, Color::Cyan, Color::White, true, true));
         assert!(small.len() == 4 && small.iter().all(|r| r.chars().count() == SMALL_WIDTH));
     }
