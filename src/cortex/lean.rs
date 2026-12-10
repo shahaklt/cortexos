@@ -7,7 +7,9 @@
 
 use super::difficulty::Level;
 use super::providers::estimate_tokens;
-use std::collections::HashSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashSet};
+use std::path::Path;
 
 const TERSE_FULL: &str = "Reply tersely: no filler, pleasantries or hedging; fragments are fine. Code, commands, file paths, quoted errors and security warnings stay exact and complete.";
 const TERSE_LITE: &str = "Reply concisely: cut filler, pleasantries and hedging; keep full sentences. Code, commands, file paths, quoted errors and security warnings stay exact and complete.";
@@ -31,6 +33,11 @@ pub fn output_style_instruction(style: &str) -> String {
         "lite" => TERSE_LITE.to_owned(),
         _ => String::new(),
     }
+}
+
+/// Whether `style` is a reply style `output_style_instruction` knows (or the old `normal` name).
+pub fn is_style(style: &str) -> bool {
+    matches!(style.trim().to_ascii_lowercase().as_str(), "full" | "terse" | "lite" | "off" | "normal")
 }
 
 /// Shorten `text` for passing to another agent, keeping it under `max_tokens` (estimated).
@@ -79,6 +86,38 @@ pub fn estimate(technique: &'static str, original: &str, compressed: &str) -> Es
 /// Estimated tokens saved going from `original` to `compressed`. Never negative.
 pub fn tokens_saved(original: &str, compressed: &str) -> usize {
     (estimate_tokens(original) as usize).saturating_sub(estimate_tokens(compressed) as usize)
+}
+
+/// Estimated tokens saved per technique, summed over runs. Estimates only: never shown as measured.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Tally(pub BTreeMap<String, u64>);
+
+impl Tally {
+    pub fn add(&mut self, technique: &str, tokens: usize) {
+        if tokens > 0 {
+            *self.0.entry(technique.to_owned()).or_default() += tokens as u64;
+        }
+    }
+
+    pub fn merge(&mut self, other: &Tally) {
+        for (technique, tokens) in &other.0 {
+            *self.0.entry(technique.clone()).or_default() += tokens;
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The file at `path`, or an empty tally when it is missing or unreadable (savings are best-effort).
+    pub fn load(path: &Path) -> Tally {
+        std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(self).map_err(|error| error.to_string())?;
+        std::fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
+    }
 }
 
 /// One pass over `text`: ANSI codes removed, trailing spaces trimmed, and whether each line is inside
@@ -218,6 +257,23 @@ fn clip_chars(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tally_adds_merges_and_survives_a_save_and_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("savings.json");
+        let mut first = Tally::default();
+        first.add("compress_handoff", 120);
+        first.add("drop_repeats", 0);
+        assert_eq!(first.0.len(), 1, "zero savings are not recorded");
+        let mut total = Tally::load(&path);
+        assert!(total.is_empty(), "a missing file is an empty tally");
+        total.merge(&first);
+        total.merge(&first);
+        total.save(&path).unwrap();
+        assert_eq!(Tally::load(&path).0["compress_handoff"], 240);
+        assert!(is_style("Lite") && !is_style("loud"));
+    }
 
     /// A realistic handoff: a cargo log with ANSI colour, repeated npm warnings, a compiler error
     /// with a `|` gutter, a decision, a code block and some Unicode.

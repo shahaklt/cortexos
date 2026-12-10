@@ -109,6 +109,11 @@ impl Record {
         self.path.parent().unwrap_or(std::path::Path::new(".")).join("profile.json")
     }
 
+    /// Where estimated token savings are summed: beside the record.
+    pub fn savings_path(&self) -> PathBuf {
+        self.path.parent().unwrap_or(std::path::Path::new(".")).join("savings.json")
+    }
+
     /// Hybrid search: full-text and embedding ranks fused, entries in `project` lifted.
     fn evidence(&self, prompt: &str, words: &[String], project: Option<i64>, limit: usize) -> SourceResult<Vec<i64>> {
         let mut scores: HashMap<i64, f64> = HashMap::new();

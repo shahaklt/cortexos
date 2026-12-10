@@ -100,6 +100,9 @@ pub struct Config {
     /// Token budget for the personal profile rendered into each brief. See `profile::Profile::render`.
     #[serde(default = "default_profile_tokens")]
     pub profile_tokens: usize,
+    /// True once the first-run questions were answered or skipped (see `prefs`).
+    #[serde(default)]
+    pub setup_done: bool,
     pub max_subtasks: usize,
     /// Agents running at once.
     pub parallel: usize,
@@ -181,6 +184,7 @@ impl Default for Config {
             brief_tokens: 1200,
             output_style: default_output_style(),
             profile_tokens: default_profile_tokens(),
+            setup_done: false,
             max_subtasks: 8,
             parallel: 8,
             permission: "acceptEdits".into(),

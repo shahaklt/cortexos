@@ -16,6 +16,8 @@ use cortexos::Record;
 use cortexos::cortex::difficulty::{Level, Signals, assess};
 use cortexos::cortex::models::Config;
 use cortexos::cortex::orchestrate::{self, Event};
+use cortexos::cortex::prefs;
+use cortexos::cortex::profile::Profile;
 use dash::compact;
 use ratatui::DefaultTerminal;
 use ratatui::Frame;
@@ -241,6 +243,8 @@ pub(crate) struct App {
     last_esc: Option<Instant>,
     notice: Option<(String, Instant)>,
     update_note: Option<String>,
+    /// First-run questions in progress: the index of the question waiting for an answer.
+    setup: Option<usize>,
 }
 
 impl App {
@@ -516,11 +520,50 @@ impl App {
         }
     }
 
+    /// Ask the first-run questions, one per Enter. Skippable: an empty answer or `skip` keeps the default.
+    fn start_setup(&mut self) {
+        self.setup = Some(0);
+        self.notice(format!("First run, 2 quick questions (Enter to skip each; a /command ends them; /setup asks again later).\n{}", prefs::SETUP_QUESTIONS[0]));
+    }
+
+    /// Take the answer to the waiting setup question; asks the next one or finishes.
+    fn setup_answer(&mut self, answer: &str) {
+        let Some(step) = self.setup else { return };
+        let path = self.record.profile_path();
+        let message = match Profile::load(&path) {
+            Ok(mut profile) => {
+                let message = prefs::answer_setup(&mut self.cfg, &mut profile, step, answer);
+                if let Err(error) = profile.save(&path) { self.error(error); }
+                message
+            }
+            // Never overwrite a profile that could not be read.
+            Err(error) => {
+                self.error(error);
+                "profile not changed".into()
+            }
+        };
+        self.notice(message);
+        if step + 1 < prefs::SETUP_QUESTIONS.len() {
+            self.setup = Some(step + 1);
+            self.notice(prefs::SETUP_QUESTIONS[step + 1]);
+        } else {
+            self.setup = None;
+            prefs::finish_setup(&mut self.cfg);
+            let _ = self.cfg.save();
+            self.flash("setup done. /terse and /me change these later");
+        }
+    }
+
     fn submit(&mut self) {
         let text = self.input.text().trim().to_owned();
         self.input.clear();
         self.popup = None;
         self.history_pos = None;
+        // A waiting question takes any line that is not a command; a command ends the questions (ask again with /setup).
+        if self.setup.is_some() {
+            if !text.starts_with('/') { return self.setup_answer(&text); }
+            self.setup = None;
+        }
         if text.is_empty() { return; }
         self.remember(&text);
         if let Some(command) = text.strip_prefix('/') {
@@ -613,6 +656,28 @@ impl App {
                 _ => self.error("mode is eco, balanced or max"),
             },
             "route" => self.cmd_route(&arg),
+            "me" => match prefs::me_command(&self.record.profile_path(), &rest) {
+                Ok(text) => self.notice(text),
+                Err(error) => self.error(error),
+            },
+            "terse" => match prefs::style_command(&mut self.cfg, &arg) {
+                Ok(text) => {
+                    if !arg.is_empty() { let _ = self.cfg.save(); }
+                    self.notice(text);
+                }
+                Err(error) => self.error(error),
+            },
+            "savings" => match prefs::savings_report(&self.record, &self.record.savings_path(), now() - 7 * 86_400) {
+                Ok(report) => {
+                    self.table("measured (provider usage, last 7 days)", report.measured);
+                    self.table("estimated (characters / 4, not provider numbers)", report.estimated);
+                }
+                Err(error) => self.error(error),
+            },
+            "setup" => {
+                if self.running { return self.flash("wait for the current task"); }
+                self.start_setup();
+            }
             "continue" => {
                 if self.running { return self.flash("wait for the current task"); }
                 self.launch("continue the last unfinished run".into(), true);
@@ -1255,9 +1320,12 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
         cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
         history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
         verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), feed: VecDeque::new(),
-        week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
+        week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None, setup: None,
     };
     app.branch = cortexos::cortex::gate::git(&app.cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
+    if !app.cfg.setup_done {
+        app.start_setup();
+    }
     app.refresh_stats();
     app.refresh_skills();
     // Check for a newer release in the background, at most once a day.

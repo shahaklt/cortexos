@@ -291,3 +291,14 @@ Entries are never rewritten. Tags live in `auto_tags`, which project views and t
 
 - **Phone**: Claude Code's Remote Control already puts a local Claude Code session on your phone; nothing about it was reverse engineered. `cortex mcp` serves the cortex tools (run, queue, status, orders, held/approve/reject, approval, mode, power-off, backlog add, pilot start/stop, usage, forecast, log) over MCP stdio, and `cortex phone` registers it with `claude mcp add --scope user cortex -- <path> mcp`. From the phone you talk to Claude, Claude calls the tools, and they run on this computer. Each tool runs the matching `cortex` command with arguments passed one by one, never through a shell. Safety: the phone can turn power mode off but never on, tool text may not start with `--`, and `cwd` must be an existing folder. Held changes still need `approve`.
 - **Updates**: `cortex` is a copy of `cortex-cli`, not a third release asset. The updater refreshes `cortex` from the `cortex-cli` asset whenever it exists next to the other binaries (even when it is the only one), `install.sh` and `install.ps1` create it, and Windows leftovers are cleaned up. Release assets and checksums are unchanged, so existing installs and the daily auto-update keep working.
+
+## Personal profile, lean prompts, `/me` `/terse` `/savings`
+
+- **Profile is sent once.** The profile renders inside the shared brief (at most a quarter of the brief budget), so it sits in the stable prefix every agent shares. Orchestration never adds it a second time. Tests: `the_profile_reaches_agents_once_in_the_shared_prefix`.
+- **Brief budget follows the level** (`lean::brief_budget`): a quarter, half, then full. The brief is rebuilt per run from that budget, so the prefix stays identical across agents of one run.
+- **Reply style is part of the worker system prompt.** Cache keys are `hash(model, system, prompt)`, so a style or profile change misses the answer cache, as it should. Read-only answers stay cacheable.
+- **Handoffs between agents are compressed** (`compress_handoff`, 200 tokens per result) and the project handoff drops lines the brief already says (`drop_repeats`). Both are pure functions and their savings are estimates.
+- **Savings are kept apart from measured usage.** Estimates are summed per technique in `savings.json` beside the record (`Tally`); `/savings` shows measured numbers from the usage table in a separate table.
+- **Per-project override**: `.cortex.json` `"output_style"` wins over the global `/terse` for runs in that folder.
+- **First-run questions** are optional and never block scripts: only the TUI and `cortex-cli setup` (in a terminal, never with `--json`) ask. `setup_done` in the config stops them repeating.
+- **Learning from the record is not wired.** `Profile::learn_from_record` exists but nothing calls it yet, so only facts the user sets show up in `/me`.
