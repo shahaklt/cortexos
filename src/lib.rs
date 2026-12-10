@@ -32,6 +32,7 @@ pub mod habits;
 pub mod screen_grab;
 pub mod backup;
 pub mod computer_backup;
+pub mod connectors;
 pub mod focus_coach;
 pub mod journal;
 pub mod global_data;
