@@ -57,6 +57,7 @@ pub mod s3;
 pub mod mcp;
 pub mod notes;
 pub mod numbers;
+pub mod toolbox;
 mod omnibox;
 pub mod review;
 #[cfg(any(target_os = "linux", target_os = "windows"))]
