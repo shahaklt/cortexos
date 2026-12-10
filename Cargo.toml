@@ -3,6 +3,10 @@ name = "cortexos"
 version = "0.1.1"
 edition = "2024"
 
+[[bin]]
+name = "cortex"
+path = "src/bin/cortex-cli/main.rs"
+
 [dependencies]
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 sha2 = "0.10"

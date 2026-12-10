@@ -318,7 +318,7 @@ impl App {
         let (record, cwd) = (Arc::clone(&self.record), self.cwd.clone());
         let task = text;
         std::thread::spawn(move || {
-            let outcome = if resume { orchestrate::resume(&record, &config, &cwd, &tx) } else { orchestrate::run(&record, &config, &task, &cwd, &tx) };
+            let outcome = if resume { orchestrate::resume(&record, &config, &cwd, &tx) } else { cortexos::cortex::persist::run(&record, &config, &task, &cwd, &tx) };
             if let Err(error) = outcome {
                 let _ = tx.send(Event::Note(format!("✗ {error}")));
                 let _ = tx.send(Event::Finished { run: 0, ok: false, text: String::new(), cost: 0.0, baseline: 0.0, tokens: 0 });

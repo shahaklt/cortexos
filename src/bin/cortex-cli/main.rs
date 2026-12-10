@@ -29,7 +29,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli power [on|off]       let agents run any command and use the web without asking (opt-in)\n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -180,6 +180,33 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 _ => println!("{}", held::reject(&h)),
             }
         }
+        Some("power") => {
+            match plain.first().copied() {
+                Some("on") => { config.power = true; config.save()?; println!("power on: agents may run any command, install tools and use the web without asking. They can change or delete anything your user account can. `cortex power off` undoes it. Plan mode stays read-only."); }
+                Some("off") => { config.power = false; config.save()?; println!("power off"); }
+                _ => println!("power: {} · retries: {} attempts per task (`cortex persist N`)", if config.power { "on" } else { "off" }, config.persist.attempts),
+            }
+        }
+        Some("persist") => {
+            if let Some(n) = plain.first() {
+                config.persist.attempts = n.parse::<u32>().ok().filter(|n| (1..=20).contains(n)).ok_or("persist takes a number from 1 to 20 (1 turns retries off)")?;
+                config.save()?;
+            }
+            println!("{} attempts per task", config.persist.attempts);
+        }
+        Some("pilot") => {
+            let record = open_record()?;
+            let project = std::env::current_dir()?;
+            if plain.first() == Some(&"mode") {
+                let mode = plain.get(1).copied().filter(|m| matches!(*m, "auto" | "supervised" | "manual")).ok_or("pilot mode auto|supervised|manual")?;
+                config.pilot.mode = mode.to_owned();
+                config.save()?;
+                println!("pilot mode: {mode}");
+            } else {
+                let rest: Vec<&str> = arguments[1..].iter().map(String::as_str).collect();
+                println!("{}", cortexos::cortex::pilot::command(&record, &config, &project, &rest, &|m| eprintln!("{m}"))?);
+            }
+        }
         Some("cloud") => cloud_command(&open_record()?, &plain, json, &flag).map_err(|e| e.to_string())?,
         Some("cache") => {
             let rows = open_record()?.cortex_cache_report(10)?;
@@ -286,7 +313,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                     }
                 }
             });
-            let result = if command == "resume" { orchestrate::resume(&record, &config, &cwd, &tx) } else { orchestrate::run(&record, &config, &task, &cwd, &tx) };
+            let result = if command == "resume" { orchestrate::resume(&record, &config, &cwd, &tx) } else { cortexos::cortex::persist::run(&record, &config, &task, &cwd, &tx) };
             drop(tx);
             let _ = printer.join();
             let result = result?;

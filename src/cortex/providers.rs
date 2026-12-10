@@ -195,7 +195,7 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
     match spec.provider.as_str() {
         "claude" => {
             let mut command = agent_cli("claude", config, cwd);
-            command.args(["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", &config.permission, "--append-system-prompt", system]);
+            command.args(["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", if config.power && config.permission != "plan" { "bypassPermissions" } else { &config.permission }, "--append-system-prompt", system]);
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }
@@ -230,6 +230,9 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
         "codex" => {
             let mut command = agent_cli("codex", config, cwd);
             command.args(["exec", "--skip-git-repo-check"]);
+            if config.power && config.permission != "plan" {
+                command.arg("--dangerously-bypass-approvals-and-sandbox");
+            }
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }
