@@ -6,6 +6,7 @@
 //! run) and sleeps in `poll` otherwise, so an idle cortex-cli costs no CPU.
 
 mod complete;
+mod fx;
 mod dash;
 mod render;
 mod theme;
@@ -227,6 +228,13 @@ pub(crate) struct App {
     pub week: Vec<u64>,
     pub day_spent: f64,
     pub frame: usize,
+    branch: String,
+    born: Instant,
+    /// Animations keep redrawing until this moment, then the screen goes still.
+    anim_until: Instant,
+    /// A brief colour flash on the mode pill: when it started and what colour.
+    pulse: Option<(Instant, Color)>,
+    run_started: Option<Instant>,
     dirty: bool,
     quit: bool,
     last_ctrl_c: Option<Instant>,
@@ -283,6 +291,7 @@ impl App {
     // ───────────────────────── running tasks
 
     fn start_run(&mut self, text: String) {
+        self.run_started = Some(Instant::now());
         self.launch(text, false);
     }
 
@@ -389,6 +398,9 @@ impl App {
                 let cancelled = self.cfg.cancel.load(std::sync::atomic::Ordering::Relaxed);
                 self.running = false;
                 self.rx = None;
+                self.run_started = None;
+                let c = if ok && !cancelled { self.theme.ok } else { self.theme.bad };
+                self.flare(c);
                 let task = self.items.iter().rev().find_map(|i| if let Item::User(t) = i { Some(t.clone()) } else { None }).unwrap_or_default();
                 if let Some(run) = self.current_run() {
                     run.ended = Some(Instant::now());
@@ -463,6 +475,19 @@ impl App {
             _ => { let m = held::reject(&h); self.notice(m); }
         }
         self.refresh_held();
+    }
+
+    fn seconds(&self) -> f32 { self.born.elapsed().as_secs_f32() }
+
+    /// Colour animation only on truecolor themes; mono stays still.
+    fn animated(&self) -> bool { fx::rgb(self.theme.accent).is_some() || fx::rgb(self.theme.dim).is_some() }
+
+    fn animating(&self) -> bool { self.running || Instant::now() < self.anim_until }
+
+    fn flare(&mut self, color: Color) {
+        self.pulse = Some((Instant::now(), color));
+        self.anim_until = self.anim_until.max(Instant::now() + Duration::from_millis(900));
+        self.dirty = true;
     }
 
     fn history_move(&mut self, older: bool) {
@@ -687,6 +712,13 @@ impl App {
                     self.notice(format!("approval: {m} — {}", approval_help(&m)));
                 } else {
                     self.notice(format!("approval: {} (plan, ask, edits or auto)", self.cfg.approval));
+                }
+            }
+            "power" => {
+                match arg.as_str() {
+                    "on" => { self.cfg.power = true; let _ = self.cfg.save(); self.flare(self.theme.bad); self.notice("⚡ power on: agents may run any command, install tools and use the web without asking, with your account's full reach. /power off undoes it; plan mode stays read-only."); }
+                    "off" => { self.cfg.power = false; let _ = self.cfg.save(); self.flare(self.theme.ok); self.notice("power off: agents ask again"); }
+                    _ => self.notice(format!("power: {} (/power on or /power off)", if self.cfg.power { "on" } else { "off" })),
                 }
             }
             "held" | "approve" | "reject" => self.held_command(&name, &arg),
@@ -947,6 +979,7 @@ impl App {
                 self.cfg.mode = match self.cfg.mode.as_str() { "eco" => "balanced", "balanced" => "max", _ => "eco" }.to_owned();
                 let _ = self.cfg.save();
                 self.flash(format!("mode: {}", self.cfg.mode));
+                self.flare(Color::White);
             }
             KeyCode::Enter => {
                 if alt || shift { self.input.insert('\n'); }
@@ -1043,14 +1076,40 @@ impl App {
         for item in &self.items {
             match item {
                 Item::Welcome => {
-                    let model_dots: Vec<Span<'static>> = self.cfg.models.iter().filter(|m| m.enabled).flat_map(|m| [Span::styled("● ", Style::default().fg(self.model_color(&m.id))), Span::styled(format!("{}  ", m.id), dim)]).collect();
-                    out.push(Line::from(vec![Span::styled("cortex", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled("cli", Style::default().fg(th.dim)), Span::styled(format!("  {}", label("the cheapest way to run many agents")), dim)]));
-                    out.push(Line::from(Span::styled("─".repeat(w.min(60)), dim)));
-                    let mut models = vec![Span::styled(format!("{:<9}", label("models")), dim)];
-                    if model_dots.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); } else { models.extend(model_dots); }
-                    out.push(Line::from(models));
-                    out.push(Line::from(vec![Span::styled(format!("{:<9}", label("folder")), dim), Span::styled(truncate(&self.cwd.display().to_string(), 56), Style::default().fg(th.text))]));
-                    out.push(Line::from(vec![Span::styled(format!("{:<9}", label("keys")), dim), Span::styled("/ commands  @ file  ! shell  # remember  ? help", Style::default().fg(th.text))]));
+                    let t = self.seconds();
+                    let animate = self.animated() && t < 3.0;
+                    let shown = |k: f32| !animate || t >= k;
+                    out.push(Line::raw(""));
+                    if !self.animated() { out.push(Line::from(Span::styled("cortex", Style::default().add_modifier(Modifier::BOLD)))); }
+                    else if w >= fx::LOGO_WIDTH + 1 { out.extend(fx::logo(t, th.brand[0], th.text, animate, false)); }
+                    else if w >= fx::SMALL_WIDTH + 1 { out.extend(fx::logo(t, th.brand[0], th.text, animate, true)); }
+                    else { out.push(Line::from(fx::wordmark(t, &th.brand, animate))); }
+                    out.push(Line::from(Span::styled("many models, one memory, the least usage", dim)));
+                    out.push(Line::raw(""));
+                    let row = |k: &str, v: Vec<Span<'static>>| { let mut spans = vec![Span::styled(format!("{k:<8}"), dim)]; spans.extend(v); Line::from(spans) };
+                    if shown(0.7) {
+                        let mut models: Vec<Span<'static>> = Vec::new();
+                        for m in self.cfg.models.iter().filter(|m| m.enabled) {
+                            models.push(Span::styled(m.id.clone(), Style::default().fg(self.model_color(&m.id))));
+                            models.push(Span::styled(format!(" L{}-{}  ", m.min_level, m.max_level), dim));
+                        }
+                        if models.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); }
+                        out.push(row("models", models));
+                    }
+                    if shown(0.85) {
+                        let mut place = vec![Span::styled(truncate(&self.cwd.display().to_string().replacen(&std::env::var("HOME").unwrap_or_default(), "~", 1), 48), Style::default().fg(th.text))];
+                        if !self.branch.is_empty() { place.push(Span::styled(format!("  {}", self.branch), Style::default().fg(th.text))); }
+                        out.push(row("folder", place));
+                    }
+                    if shown(1.0) {
+                        let power = if self.cfg.power { "power on" } else { "power off" };
+                        out.push(row("mode", vec![Span::styled(format!("{}  {}  ", self.cfg.mode, self.cfg.approval), Style::default().fg(th.text)), Span::styled(power, Style::default().fg(if self.cfg.power { th.warn } else { th.dim }))]));
+                    }
+                    if shown(1.15) {
+                        out.push(row("today", vec![Span::styled(format!("${:.2}", self.day_spent), Style::default().fg(th.text)), Span::styled(self.cfg.budget_usd_day.map_or(String::new(), |b| format!(" of ${b:.2}")), dim), Span::styled(format!("   week {} tok", compact(self.week.iter().sum())), dim)]));
+                    }
+                    if shown(1.3) { out.push(row("keys", vec![Span::styled("/ commands   @ file   ! shell   # remember   ? help", dim)])); }
+                    out.push(Line::raw(""));
                 }
                 Item::User(text) => {
                     for (i, line) in text.lines().enumerate() {
@@ -1084,7 +1143,7 @@ impl App {
     fn draw(&self, frame: &mut Frame) {
         let th = &self.theme;
         let area = frame.area();
-        if th.name == "dark" { frame.render_widget(Block::default().style(Style::default().bg(Color::Black)), area); }
+        if th.name != "mono" { frame.render_widget(Block::default().style(Style::default().bg(th.bg)), area); }
         let dim = Style::default().fg(th.dim);
         let (rows, cursor_row, cursor_col) = self.input.layout((area.width as usize).saturating_sub(6));
         let shown = rows.len().clamp(1, 6);
@@ -1117,16 +1176,18 @@ impl App {
         }
 
         // prompt
-        let border = if self.running { th.dim } else { th.text };
-        let title = if self.running { format!(" {} working · esc to stop · type to queue ", SPINNER[self.frame % SPINNER.len()]) } else { String::new() };
-        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(Style::default().fg(border)).title(Span::styled(title, dim));
+        let t = self.seconds();
+        let border = if self.running && self.animated() { fx::lerp(th.dim, th.text, fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.text } else { th.dim };
+        let took = self.run_started.map_or(String::new(), |at| format!(" {}", fx::elapsed(at.elapsed().as_secs())));
+        let title: Vec<Span> = if self.running { let mut v = vec![Span::raw(" ")]; v.extend(if self.animated() { fx::shimmer(&format!("working{took}"), t, th.dim, th.text) } else { vec![Span::styled(format!("working{took}"), dim)] }); v.push(Span::styled("  esc stops, type to queue ", dim)); v } else { vec![] };
+        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(border)).title(Line::from(title));
         let top = cursor_row.saturating_sub(shown - 1);
         let mut prompt_lines: Vec<Line> = Vec::new();
         for (i, row) in rows.iter().enumerate().skip(top).take(shown) {
-            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(th.text)), Span::styled(row.clone(), Style::default().fg(th.text))]));
+            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(row.clone(), Style::default().fg(th.text))]));
         }
         if self.input.is_empty() {
-            prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.accent)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
+            prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
         }
         frame.render_widget(Paragraph::new(prompt_lines).block(block), layout[1]);
         frame.set_cursor_position((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16));
@@ -1142,35 +1203,42 @@ impl App {
             let label_w = popup.items.iter().map(|e| uw(&e.label)).max().unwrap_or(8).min(24) + 2;
             let rows: Vec<Line> = popup.items.iter().enumerate().skip(first).take(visible_count).map(|(i, e)| {
                 let selected = i == self.popup_sel;
-                let style = if selected { Style::default().bg(th.sel) } else { Style::default() };
+                let style = if selected { Style::default().bg(th.sel) } else { Style::default().bg(th.overlay) };
                 Line::from(vec![
                     Span::styled(format!(" {:<w$}", truncate(&e.label, label_w - 1), w = label_w - 1), style.fg(if selected { th.accent } else { th.text }).add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() })),
                     Span::styled(truncate(&e.desc, (width as usize).saturating_sub(label_w + 4)), style.fg(th.dim)),
                 ])
             }).collect();
             frame.render_widget(Clear, rect);
-            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(dim)), rect);
+            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(dim).style(Style::default().bg(th.overlay))), rect);
         }
 
-        // status line
-        let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.accent };
+        // status line: words, not widgets. Colour carries the state.
+        let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.text };
         let runs: Vec<&Run> = self.items.iter().filter_map(|i| if let Item::Run(r) = i { Some(&**r) } else { None }).collect();
         let live: u64 = runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| a.tin + a.tout).sum(), |t| t.2)).sum();
         let saved: f64 = 0.0 + runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| (a.baseline - a.cost).max(0.0)).sum(), |t| (t.1 - t.0).max(0.0))).sum::<f64>();
-        let mut left = vec![
-            Span::styled(format!(" {} ", self.cfg.mode.to_uppercase()), Style::default().fg(Color::Black).bg(mode_color).add_modifier(Modifier::BOLD)),
-            Span::styled(" shift+tab", dim),
-        ];
-        if let Some(pinned) = &self.cfg.pinned { left.push(Span::styled(format!(" · pinned {pinned}"), Style::default().fg(th.warn))); }
-        let (badge, color) = match self.cfg.approval.as_str() { "plan" => ("READ-ONLY", th.warn), "ask" => ("ASK", th.accent), "auto" => ("AUTO", th.ok), _ => ("EDITS", th.dim) };
-        left.push(Span::styled(format!(" · {badge}"), Style::default().fg(color)));
-        if !self.held_files.is_empty() { left.push(Span::styled(format!(" · {} held (/approve)", self.held_files.len()), Style::default().fg(th.warn))); }
-        left.push(Span::styled(format!(" · {}", self.cwd.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned())), dim));
-        left.push(Span::styled(format!(" · {} tok", compact(live)), Style::default().fg(th.text)));
-        left.push(Span::styled(format!(" · saved ${saved:.2}"), Style::default().fg(th.ok)));
-        if !self.queue.is_empty() { left.push(Span::styled(format!(" · {} queued", self.queue.len()), Style::default().fg(th.warn))); }
-        let right = if let Some((text, at)) = &self.notice.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(3)) { let _ = at; text.clone() } else if let Some(note) = &self.update_note { note.clone() } else if self.input.is_empty() && !self.running { "? shortcuts · / commands".to_owned() } else { String::new() };
+        let flash = |base: Color| match self.pulse { Some((at, c)) if at.elapsed() < Duration::from_millis(700) => fx::lerp(c, base, at.elapsed().as_secs_f32() / 0.7), _ => base };
+        let sep = || Span::styled("  ", dim);
+        let mut left = vec![Span::raw(" "), Span::styled(self.cfg.mode.clone(), Style::default().fg(flash(mode_color)).add_modifier(Modifier::BOLD))];
+        let approval_color = match self.cfg.approval.as_str() { "plan" => th.warn, "ask" => th.brand[2], "auto" => th.ok, _ => th.dim };
+        left.push(sep());
+        left.push(Span::styled(self.cfg.approval.clone(), Style::default().fg(approval_color)));
+        if self.cfg.power { left.push(sep()); left.push(Span::styled("power", Style::default().fg(th.warn))); }
+        if let Some(pinned) = &self.cfg.pinned { left.push(sep()); left.push(Span::styled(format!("pinned {pinned}"), Style::default().fg(th.warn))); }
+        if !self.held_files.is_empty() { left.push(sep()); left.push(Span::styled(format!("{} held", self.held_files.len()), Style::default().fg(th.warn))); }
+        left.push(sep());
+        left.push(Span::styled(self.cwd.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), dim));
+        if !self.branch.is_empty() { left.push(Span::styled(format!(" {}", self.branch), Style::default().fg(th.text))); }
+        left.push(sep());
+        left.push(Span::styled(format!("{} tok", compact(live)), Style::default().fg(th.text)));
+        left.push(sep());
+        left.push(Span::styled(format!("saved ${saved:.2}"), Style::default().fg(th.ok)));
+        if !self.queue.is_empty() { left.push(sep()); left.push(Span::styled(format!("{} queued", self.queue.len()), Style::default().fg(th.warn))); }
+        let right = if let Some((text, at)) = &self.notice.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(3)) { let _ = at; text.clone() } else if let Some(note) = &self.update_note { note.clone() } else if self.input.is_empty() && !self.running { "? help".to_owned() } else { String::new() };
         let used: usize = left.iter().map(|s| uw(&s.content)).sum();
+        // The hint goes first when the line is full.
+        let right = if used + uw(&right) + 2 > area.width as usize { String::new() } else { right };
         let pad = (area.width as usize).saturating_sub(used + uw(&right) + 1);
         left.push(Span::raw(" ".repeat(pad)));
         left.push(Span::styled(right, if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(3)) { Style::default().fg(th.accent) } else { dim }));
@@ -1187,8 +1255,9 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
         cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
         history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
         verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), feed: VecDeque::new(),
-        week: vec![], day_spent: 0.0, frame: 0, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
+        week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
     };
+    app.branch = cortexos::cortex::gate::git(&app.cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
     app.refresh_stats();
     app.refresh_skills();
     // Check for a newer release in the background, at most once a day.
@@ -1226,7 +1295,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
             app.dirty = false;
         }
         // Wake for a spinner tick only while agents run; otherwise sleep until something arrives.
-        let wait = if app.running { Duration::from_millis(120) } else { Duration::from_millis(500) };
+        let wait = if app.animating() { Duration::from_millis(70) } else { Duration::from_millis(500) };
         if event::poll(wait)? {
             match event::read()? {
                 Key::Key(key) if key.kind != KeyEventKind::Release => app.on_key(key),
@@ -1235,7 +1304,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
                 _ => {}
             }
         }
-        if app.running {
+        if app.animating() {
             app.frame = app.frame.wrapping_add(1);
             app.dirty = true;
         }

@@ -19,6 +19,7 @@ foreach ($b in "cortexos", "cortex-cli") {
   if ((Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower() -ne $want.ToLower()) { throw "checksum mismatch for $f" }
   Move-Item $tmp (Join-Path $dest "$b.exe") -Force
 }
+Copy-Item (Join-Path $dest "cortex-cli.exe") (Join-Path $dest "cortex.exe") -Force
 $p = [Environment]::GetEnvironmentVariable("Path", "User")
 if ($p -notlike "*$dest*") { [Environment]::SetEnvironmentVariable("Path", "$p;$dest", "User") }
-Write-Host "installed to $dest. Open a new terminal and run: cortex-cli"
+Write-Host "installed to $dest. Open a new terminal and run: cortex"

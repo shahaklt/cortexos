@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "shahaklt/cortexos";
 const BINARIES: [&str; 2] = ["cortexos", "cortex-cli"];
+/// Extra names that are copies of a release binary: `cortex` is `cortex-cli` under a shorter name.
+const ALIASES: [(&str, &str); 1] = [("cortex", "cortex-cli")];
 const MAX_DOWNLOAD: u64 = 200 * 1024 * 1024;
 const CHECK_EVERY_SECS: i64 = 24 * 3600;
 
@@ -180,6 +182,9 @@ pub fn cleanup() {
         for name in BINARIES {
             let _ = std::fs::remove_file(dir.join(format!("{name}.old.exe")));
         }
+        for (alias, _) in ALIASES {
+            let _ = std::fs::remove_file(dir.join(format!("{alias}.old.exe")));
+        }
     }
 }
 
@@ -194,7 +199,12 @@ pub fn update_with(source: &dyn Source, current: &str, dir: &Path, target: &str,
         return Ok(Outcome::Available(newest));
     }
     let exe = if target.contains("windows") { ".exe" } else { "" };
-    let installed: Vec<&str> = BINARIES.into_iter().filter(|b| dir.join(format!("{b}{exe}")).is_file()).collect();
+    let present = |name: &str| dir.join(format!("{name}{exe}")).is_file();
+    let mut installed: Vec<&str> = BINARIES.into_iter().filter(|b| present(b)).collect();
+    // An alias on its own still needs the binary it copies.
+    for (alias, source) in ALIASES {
+        if present(alias) && !installed.contains(&source) { installed.push(source); }
+    }
     if installed.is_empty() {
         return Ok(Outcome::Skipped("no cortexos binaries next to this one".into()));
     }
@@ -216,7 +226,10 @@ pub fn update_with(source: &dyn Source, current: &str, dir: &Path, target: &str,
         if !looks_executable(&data) {
             return Err(format!("{name} is not an executable; nothing was changed"));
         }
-        ready.push((dir.join(format!("{binary}{exe}")), data, binary));
+        for (alias, source) in ALIASES {
+            if source == binary && present(alias) { ready.push((dir.join(format!("{alias}{exe}")), data.clone(), alias)); }
+        }
+        if present(binary) { ready.push((dir.join(format!("{binary}{exe}")), data, binary)); }
     }
     let mut files = Vec::new();
     for (path, data, binary) in ready {
@@ -340,6 +353,21 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(std::fs::metadata(dir.path().join("cortex-cli")).unwrap().permissions().mode() & 0o111, 0o111);
         }
+    }
+
+    #[test]
+    fn the_cortex_copy_is_updated_with_cortex_cli_and_works_alone() {
+        let dir = installed("0.1.0");
+        std::fs::write(dir.path().join("cortex"), binary("cortex-cli-0.1.0")).unwrap();
+        let outcome = update_with(&release("v0.2.0", false), "0.1.0", dir.path(), TARGET, true).unwrap();
+        assert!(matches!(outcome, Outcome::Updated { ref files, .. } if files.contains(&"cortex".to_owned())), "{outcome:?}");
+        assert_eq!(std::fs::read(dir.path().join("cortex")).unwrap(), binary("cortex-cli-v0.2.0"));
+        assert_eq!(std::fs::read(dir.path().join("cortex")).unwrap(), std::fs::read(dir.path().join("cortex-cli")).unwrap());
+        let alone = tempfile::tempdir().unwrap();
+        std::fs::write(alone.path().join("cortex"), binary("old")).unwrap();
+        update_with(&release("v0.2.0", false), "0.1.0", alone.path(), TARGET, true).unwrap();
+        assert_eq!(std::fs::read(alone.path().join("cortex")).unwrap(), binary("cortex-cli-v0.2.0"));
+        assert!(!alone.path().join("cortex-cli").exists(), "nothing else is installed");
     }
 
     #[test]

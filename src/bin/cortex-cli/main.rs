@@ -29,7 +29,7 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli power [on|off]       let agents run any command and use the web without asking (opt-in)\n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli mcp                  serve the cortex tools over MCP (for Claude Code and its phone Remote Control)\n  cortex-cli phone [print]        register that server with Claude Code so your phone session can use cortex\n  cortex-cli power [on|off]       let agents run any command and use the web without asking \n  cortex-cli persist [N]          tries per task before giving up (default 5; each retry takes a new angle)\n  cortex-cli resume               continue the last cancelled or crashed run\n  cortex-cli forecast             spend pace and when today's budget runs out\n  cortex-cli branches [days]      spend per git branch (cost per feature)\n  cortex-cli local [pull MODEL]   local models for routing and read-only work (Ollama)
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -178,6 +178,23 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 "held" => println!("run {}: {}\n{}", h.run, h.task, match files.first() { Some(f) => held::diff(&h, Some(f)), None => held::stat(&h) }),
                 "approve" => println!("{}", held::approve(&h, &files)?),
                 _ => println!("{}", held::reject(&h)),
+            }
+        }
+        Some("mcp") => {
+            let stdin = std::io::stdin();
+            cortexos::cortex::remote::serve(&cortexos::cortex::remote::exec_self, stdin.lock(), std::io::stdout())?;
+        }
+        Some("phone") => {
+            // Registers this binary as an MCP server in Claude Code, so a Claude Code session you
+            // reach from your phone (Remote Control) can use every cortex tool on this computer.
+            let exe = std::env::current_exe()?.canonicalize()?;
+            let exe = exe.to_string_lossy().into_owned();
+            if plain.first() == Some(&"print") {
+                println!("claude mcp add --scope user cortex -- {exe} mcp");
+            } else {
+                let out = std::process::Command::new("claude").args(["mcp", "add", "--scope", "user", "cortex", "--", &exe, "mcp"]).output().map_err(|e| format!("could not run claude: {e}. Run this yourself: claude mcp add --scope user cortex -- {exe} mcp"))?;
+                println!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+                println!("next: on this computer run `claude remote-control` (or /remote-control inside Claude Code), open that session on your phone, and ask it to use the cortex tools.");
             }
         }
         Some("power") => {
