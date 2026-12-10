@@ -278,6 +278,18 @@ pub fn decide(record: &Record, id: i64, action: &str) -> Result<String, String> 
     let (kind, files, cwd): (String, String, String) = record
         .read(|db| db.query_row("SELECT kind, files, cwd FROM cortex_approvals WHERE id = ?1 AND status = 'pending'", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))
         .map_err(|_| "No such pending approval".to_owned())?;
+    if kind == "merge_ready" {
+        // A change held by approval mode `ask`: approve merges it, revert discards it.
+        let run: i64 = record.read(|db| db.query_row("SELECT run_id FROM cortex_approvals WHERE id = ?1", [id], |r| r.get(0))).map_err(|e| e.to_string())?;
+        let held = super::held::find(Some(run)).ok_or("Those changes are no longer held")?;
+        let status = match action {
+            "approve" => { super::held::approve(&held, &[])?; "approved" }
+            "revert" => { super::held::reject(&held); "reverted" }
+            _ => return Err("Action is approve or revert".into()),
+        };
+        record.writer.lock().unwrap().execute("UPDATE cortex_approvals SET status = ?2 WHERE id = ?1", params![id, status]).map_err(|e| e.to_string())?;
+        return Ok(status.to_owned());
+    }
     let status = match action {
         "approve" => "approved",
         "revert" => {

@@ -15,7 +15,7 @@ use super::difficulty::{Assessment, Level, Signals, assess};
 use super::models::{Config, ModelSpec};
 use super::providers::{self, Completion};
 use super::router;
-use super::{checkpoint, conductor, decisions, distill, focus, forecast, gate, replay, rules};
+use super::{held, checkpoint, conductor, decisions, distill, focus, forecast, gate, replay, rules};
 use crate::Record;
 use crate::agent_memory::Event as Memory;
 use serde_json::Value;
@@ -486,6 +486,10 @@ fn save_checkpoint(record: &Record, key: &str, run: i64, task: &str, cwd: &Path,
     replay::append(run, &serde_json::json!({"kind": "checkpoint", "cp": cp}));
 }
 
+fn changed_before_dirty(before: &[String]) -> bool {
+    !before.is_empty()
+}
+
 fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Sender<Event>, resume: Option<checkpoint::Checkpoint>) -> Result<RunResult, String> {
     let task = task.trim();
     if task.is_empty() {
@@ -571,7 +575,11 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
     let trees = Mutex::new(HashMap::new());
     let wt_base = Config::path().map(|p| p.with_file_name("worktrees")).unwrap_or_else(|_| std::env::temp_dir().join("cortex-worktrees"));
     let in_git = !gate::git(cwd, &["rev-parse", "--git-dir"]).trim().is_empty();
-    let isolate = config.isolate && in_git;
+    let ask = config.approval == "ask";
+    if ask && !in_git {
+        return Err("Approval mode `ask` holds changes on a git branch, so this folder needs to be a git repository. Use `/approval edits` here, or `git init`.".into());
+    }
+    let isolate = (config.isolate || ask) && in_git;
     let mut ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix, board: &board, client: &client, models: &models, trees: &trees, isolate: false, wt_base: &wt_base };
 
     // Easy work skips the planner: planning is tokens too.
@@ -601,7 +609,7 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             }
         }
     }
-    ctx.isolate = isolate && subs.iter().filter(|s| s.edits).count() >= 2;
+    ctx.isolate = isolate && (ask || subs.iter().filter(|s| s.edits).count() >= 2);
     let mut finished: HashMap<String, Result<String, String>> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     if let Some(cp) = &resume {
@@ -688,10 +696,22 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
                     for (id, why) in &done.dropped {
                         isolation_notes.push(format!("⚠ {id} was left out: {why} (its branch cortex/{run}-{id} is kept)"));
                     }
+                    if ask {
+                        if done.merged.is_empty() {
+                            isolation_notes.push("nothing to approve: no agent changed any files".into());
+                        } else {
+                            let h = held::Held { run, task: task.to_owned(), repo: cwd.display().to_string(), branch: done.branch.clone(), dir: done.dir.display().to_string(), merged: done.merged.clone() };
+                            held::save(&h);
+                            let files = held::files(&h);
+                            isolation_notes.push(format!("{} branch(es) merged and tested on `{}` in {}: merge it when ready; held for your approval, nothing changed in your checkout.\n{}\n/approve (all), /approve <file>, or /reject", done.merged.len(), done.branch, done.dir.display(), held::stat(&h).trim_end()));
+                            let _ = files;
+                        }
+                    } else {
                     match conductor::land(cwd, &done) {
                         Ok(true) => isolation_notes.push(format!("merged {} agent branch(es) into your checkout after testing each", done.merged.len())),
                         Ok(false) => isolation_notes.push(format!("{} branch(es) merged and tested on `{}` in {}: merge it when ready (your checkout has uncommitted changes or nothing merged)", done.merged.len(), done.branch, done.dir.display())),
                         Err(error) => isolation_notes.push(format!("could not merge into your checkout: {}", clip(&error, 120))),
+                    }
                     }
                     integrated = true;
                 }
@@ -771,6 +791,24 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
             Err(error) => format!("FAILED: {error}"),
         }
     };
+    if !integrated && !changed_before_dirty(&changed_before) && config.approval != "plan" {
+        let stat = gate::git(cwd, &["diff", "--shortstat"]);
+        if !stat.trim().is_empty() {
+            checks.push(format!("changed:{}", stat.trim_end()));
+        }
+    }
+    if config.approval == "auto" && !integrated && failed.is_empty() && !tests_failed && !checks.iter().any(|c| c.starts_with("⚠ edited protected")) {
+        if !changed_before.is_empty() {
+            checks.push("auto mode left the changes uncommitted: your checkout already had uncommitted changes".into());
+        } else if !gate::changed_files(cwd).is_empty() {
+            gate::git(cwd, &["add", "-A"]);
+            let message = format!("cortex: {}", task.chars().take(60).collect::<String>());
+            let committed = std::process::Command::new("git").current_dir(cwd).args(["-c", "user.name=cortex", "-c", "user.email=cortex@local", "commit", "-q", "-m", &message]).output().map(|o| o.status.success()).unwrap_or(false);
+            if committed {
+                checks.push(format!("committed {} (undo with `git revert HEAD`)", gate::git(cwd, &["rev-parse", "--short", "HEAD"]).trim()));
+            }
+        }
+    }
     for check in &checks {
         let kind = if check.starts_with("⚠ edited protected files") { "protected_files" } else if check.starts_with('✗') { "tests_failing" } else if check.starts_with("review found") { "review" } else if check.starts_with('⚠') { "branch_dropped" } else if check.contains("branch(es) merged and tested on") { "merge_ready" } else { continue };
         let bad: Vec<String> = if kind == "protected_files" { check.split(": ").nth(1).and_then(|f| f.split(" (undo").next()).map(|f| f.split(", ").map(str::to_owned).collect()).unwrap_or_default() } else { vec![] };

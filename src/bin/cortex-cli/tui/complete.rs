@@ -25,6 +25,10 @@ pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("status", "", "Folder, branch, mode, models and today's spend"),
     ("doctor", "", "Check logins, API-key safety and the shared record"),
     ("theme", "[dark|light|mono]", "Change the colours"),
+    ("approval", "[plan|ask|edits|auto]", "How edits are approved (Ctrl+G cycles)"),
+    ("approve", "[file...]", "Apply the held changes (all, or just the named files)"),
+    ("reject", "", "Discard the held changes"),
+    ("held", "[file]", "Show the held changes and their diff"),
     ("permissions", "[acceptEdits|plan]", "Let agents edit files, or keep them read-only"),
     ("plan", "", "Read-only mode: agents may look but not edit"),
     ("review", "", "Review the uncommitted changes"),
@@ -84,6 +88,8 @@ pub struct Context<'a> {
     pub skills: &'a [String],
     pub runs: &'a [(i64, String)],
     pub cwd: &'a Path,
+    /// Files in the changes currently held for approval.
+    pub held: &'a [String],
 }
 
 fn rank(candidates: Vec<Entry>, query: &str) -> Vec<Entry> {
@@ -113,6 +119,8 @@ fn arguments(command: &str, context: &Context) -> Vec<Entry> {
         "models" => list(&["detect"]),
         "dash" => vec![entry("auto", "show while agents work"), entry("on", "always show"), entry("off", "hide")],
         "theme" => list(&["dark", "light", "mono"]),
+        "approval" => vec![entry("plan", "read-only: agents look, never edit"), entry("ask", "changes wait in a branch until you approve the diff"), entry("edits", "agents edit; you see the diff afterwards"), entry("auto", "edits, then commit when tests pass (undo: git revert)")],
+        "approve" | "held" => context.held.iter().map(|f| entry(f, "held change")).collect(),
         "permissions" => vec![entry("acceptEdits", "agents edit files"), entry("plan", "read-only")],
         "context" => list(&["on", "off"]),
         "night" => list(&["on", "off", "ideas", "report", "review", "keep", "discard", "skip", "wake"]),
@@ -128,11 +136,14 @@ fn arguments(command: &str, context: &Context) -> Vec<Entry> {
 /// Entries of a folder for a typed path (relative to the working folder), folders first.
 fn files(typed: &str, cwd: &Path, only_dirs: bool) -> Vec<Entry> {
     let (dir_part, name_part) = typed.rsplit_once('/').map_or(("", typed), |(d, n)| (d, n));
-    let base = if let Some(rest) = typed.strip_prefix("~/") {
-        let _ = rest;
-        std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default().join(dir_part.trim_start_matches("~/").trim_start_matches('~'))
-    } else if dir_part.starts_with('/') {
-        std::path::PathBuf::from(dir_part)
+    let home = || std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+    // `dir_part` is what stands before the last slash; "/" alone has an empty one, so root needs its own case.
+    let base = if typed.starts_with("~/") && !typed[2..].contains('/') {
+        home()
+    } else if let Some(rest) = typed.strip_prefix("~/") {
+        home().join(rest.rsplit_once('/').map_or("", |(d, _)| d))
+    } else if typed.starts_with('/') {
+        std::path::PathBuf::from(if dir_part.is_empty() { "/" } else { dir_part })
     } else {
         cwd.join(dir_part)
     };
@@ -153,7 +164,7 @@ fn files(typed: &str, cwd: &Path, only_dirs: bool) -> Vec<Entry> {
         .into_iter()
         .take(60)
         .map(|(dir, name)| {
-            let path = if dir_part.is_empty() && !typed.contains('/') { name.clone() } else { format!("{dir_part}/{name}") };
+            let path = if !typed.contains('/') { name.clone() } else if dir_part.is_empty() { format!("/{name}") } else { format!("{dir_part}/{name}") };
             let shown = if dir { format!("{path}/") } else { path };
             Entry { insert: shown.clone(), label: shown, desc: if dir { "folder".into() } else { String::new() }, complete: false }
         })
@@ -187,6 +198,12 @@ pub fn compute(chars: &[char], cursor: usize, context: &Context) -> Option<Popup
             let items = files(&token, context.cwd, true);
             return (!items.is_empty()).then_some(Popup { kind: Kind::File, start, end: cursor, items });
         }
+        // Only the first argument is offered, except where several make sense: otherwise a finished
+        // "/mode eco " would pop the list up again and Enter would paste a second value.
+        let words_before = chars[first_len..start].iter().collect::<String>().split_whitespace().count();
+        if words_before >= 1 && command != "approve" {
+            return None;
+        }
         let items = rank(arguments(command, context), &token);
         return (!items.is_empty()).then_some(Popup { kind: Kind::Argument, start, end: cursor, items });
     }
@@ -205,7 +222,7 @@ mod tests {
     #[test]
     fn commands_complete_by_prefix_then_substring() {
         let dir = tempfile::tempdir().unwrap();
-        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path() };
+        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path(), held: &[] };
         let all = popup("/", &context).unwrap();
         assert_eq!(all.items.len(), COMMANDS.len());
         let m = popup("/mo", &context).unwrap();
@@ -221,7 +238,7 @@ mod tests {
     fn arguments_complete_from_models_skills_and_choices() {
         let dir = tempfile::tempdir().unwrap();
         let skills = vec!["pdf-tools".to_owned(), "notes".to_owned()];
-        let context = Context { models: vec!["claude-haiku".into(), "codex".into()], skills: &skills, runs: &[(7, "fix the bug".into())], cwd: dir.path() };
+        let context = Context { models: vec!["claude-haiku".into(), "codex".into()], skills: &skills, runs: &[(7, "fix the bug".into())], cwd: dir.path(), held: &[] };
         let mode = popup("/mode e", &context).unwrap();
         assert_eq!((mode.kind.clone(), mode.items[0].insert.as_str(), mode.start), (Kind::Argument, "eco", 6));
         assert_eq!(popup("/model c", &context).unwrap().items.len(), 2);
@@ -236,7 +253,7 @@ mod tests {
         std::fs::write(dir.path().join("src/main.rs"), "").unwrap();
         std::fs::write(dir.path().join("README.md"), "").unwrap();
         std::fs::create_dir_all(dir.path().join("node_modules")).unwrap();
-        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path() };
+        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path(), held: &[] };
         let top = popup("look at @", &context).unwrap();
         let names: Vec<&str> = top.items.iter().map(|e| e.insert.as_str()).collect();
         assert_eq!(names, vec!["@src/", "@README.md"], "folders first, no node_modules");
@@ -244,5 +261,19 @@ mod tests {
         let inner = popup("see @src/m", &context).unwrap();
         assert_eq!(inner.items[0].insert, "@src/main.rs");
         assert!(popup("see @nothing", &context).is_none());
+    }
+
+    #[test]
+    fn a_finished_argument_does_not_reopen_the_list_and_root_paths_list_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = vec!["a.rs".to_owned(), "b.rs".to_owned()];
+        let context = Context { models: vec![], skills: &[], runs: &[], cwd: dir.path(), held: &held };
+        assert!(popup("/mode eco ", &context).is_none(), "one value is enough");
+        assert!(popup("/approval ", &context).is_some());
+        assert_eq!(popup("/approve ", &context).unwrap().items.len(), 2);
+        assert_eq!(popup("/approve a.rs ", &context).unwrap().items.len(), 2, "approve takes several files");
+        let root = popup("@/", &context).unwrap();
+        assert!(root.items.iter().any(|e| e.insert == "@/usr/" || e.insert == "@/tmp/" || e.insert == "@/etc/"), "{:?}", root.items.iter().map(|e| &e.insert).collect::<Vec<_>>());
+        assert_eq!(popup("@/usr/b", &context).unwrap().items[0].insert, "@/usr/bin/");
     }
 }

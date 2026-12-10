@@ -163,6 +163,23 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             let f = cortexos::cortex::forecast::forecast(&open_record()?, &config, now());
             println!("{}", cortexos::cortex::forecast::describe(&f, now(), cortexos::habits::local_utc_offset_minutes()));
         }
+        Some("approval") => {
+            if let Some(mode) = plain.first() {
+                if !config.set_approval(mode) { return Err("Approval is plan, ask, edits or auto".into()); }
+                config.save()?;
+            }
+            println!("{}", config.approval);
+        }
+        Some(verb @ ("held" | "approve" | "reject")) => {
+            use cortexos::cortex::held;
+            let Some(h) = held::find(None) else { println!("nothing is held for approval"); return Ok(()); };
+            let files: Vec<String> = plain.iter().map(|f| f.to_string()).collect();
+            match verb {
+                "held" => println!("run {}: {}\n{}", h.run, h.task, match files.first() { Some(f) => held::diff(&h, Some(f)), None => held::stat(&h) }),
+                "approve" => println!("{}", held::approve(&h, &files)?),
+                _ => println!("{}", held::reject(&h)),
+            }
+        }
         Some("cloud") => cloud_command(&open_record()?, &plain, json, &flag).map_err(|e| e.to_string())?,
         Some("cache") => {
             let rows = open_record()?.cortex_cache_report(10)?;

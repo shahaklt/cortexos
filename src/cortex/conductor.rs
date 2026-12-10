@@ -22,7 +22,7 @@ pub struct Integration {
     pub dropped: Vec<(String, String)>,
 }
 
-fn git(dir: &Path, args: &[&str]) -> (bool, String) {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> (bool, String) {
     match Command::new("git").arg("-C").arg(dir).args(["-c", "user.name=cortex", "-c", "user.email=cortex@local"]).args(args).output() {
         Ok(o) => (o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)).trim().to_owned()),
         Err(e) => (false, e.to_string()),

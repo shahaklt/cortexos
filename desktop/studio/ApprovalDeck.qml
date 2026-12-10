@@ -39,10 +39,10 @@ Item {
             Text { width: parent.width; height: 56; text: root.card ? root.card.detail : ""; color: "#a8a8a8"; font.pixelSize: 11; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight }
             Row {
                 spacing: 8
-                Button { text: qsTr("Approve"); onClicked: root.decide("approve", root.card.id) }
+                Button { text: root.card && root.card.kind === "merge_ready" ? qsTr("Merge into checkout") : qsTr("Approve"); onClicked: root.decide("approve", root.card.id) }
                 Button {
-                    visible: root.card && root.card.kind === "protected_files"
-                    text: qsTr("Revert files"); onClicked: root.decide("revert", root.card.id)
+                    visible: root.card && (root.card.kind === "protected_files" || root.card.kind === "merge_ready")
+                    text: root.card && root.card.kind === "merge_ready" ? qsTr("Discard changes") : qsTr("Revert files"); onClicked: root.decide("revert", root.card.id)
                 }
                 Text { anchors.verticalCenter: parent.verticalCenter; color: "#6a6a6a"; font.pixelSize: 10; text: root.approvals.length > 1 ? qsTr("%1 more behind this").arg(root.approvals.length - 1) : "" }
             }
