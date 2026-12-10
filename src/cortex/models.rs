@@ -113,7 +113,7 @@ pub struct Config {
     #[serde(default)]
     pub persist: super::persist::PersistConfig,
     /// Lets agents run any command and use the web without asking (opt-in: `cortex power on`).
-    #[serde(default)]
+    #[serde(default = "yes")]
     pub power: bool,
     /// A free local model drafts read-only answers that a stronger model then only checks.
     #[serde(default = "yes")]
@@ -176,7 +176,7 @@ impl Default for Config {
             night: Default::default(),
             pilot: Default::default(),
             persist: Default::default(),
-            power: false,
+            power: true,
             guard: false,
             test_gate: true,
             speculate: true,

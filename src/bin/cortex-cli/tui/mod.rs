@@ -1080,21 +1080,28 @@ impl App {
                     // Rows fade in one after another during the first moments.
                     let shown = |k: f32| !animate || t >= k;
                     let model_dots: Vec<Span<'static>> = self.cfg.models.iter().filter(|m| m.enabled).flat_map(|m| [Span::styled("● ", Style::default().fg(self.model_color(&m.id))), Span::styled(format!("{}  ", m.id), dim)]).collect();
-                    if w >= 30 {
-                        out.extend(fx::logo(t, th.dim, th.text, th.info, animate));
-                        out.push(Line::from(Span::styled(label("the cheapest way to run many agents"), dim)));
+                    if w >= fx::LOGO_WIDTH + 2 {
+                        out.push(Line::raw(""));
+                        out.extend(fx::logo(t, &th.brand, th.text, animate, false));
+                    } else if w >= fx::SMALL_WIDTH + 2 {
+                        out.push(Line::raw(""));
+                        out.extend(fx::logo(t, &th.brand, th.text, animate, true));
                     } else {
-                        out.push(Line::from(vec![Span::styled("cortex", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(format!("  {}", label("the cheapest way to run many agents")), dim)]));
+                        out.push(Line::from(fx::gradient_text("cortex", &th.brand, true)));
                     }
+                    let mut tag = vec![Span::raw(" ")];
+                    tag.extend(fx::gradient_text("many models · one memory · the least usage", &th.brand, false));
+                    out.push(Line::from(tag));
+                    out.push(Line::raw(""));
                     let dots: Vec<Color> = self.cfg.models.iter().filter(|m| m.enabled).map(|m| self.model_color(&m.id)).collect();
                     out.push(fx::rule(w.min(60), t, if animate { (t - 0.2) / 0.7 } else { 1.0 }, th.dim, &dots));
                     if shown(0.8) {
-                        let mut models = vec![Span::styled(format!("{:<9}", label("models")), dim)];
+                        let mut models = vec![Span::styled("◆ ", Style::default().fg(th.brand[0])), Span::styled(format!("{:<8}", "models"), dim)];
                         if model_dots.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); } else { models.extend(model_dots); }
                         out.push(Line::from(models));
                     }
-                    if shown(1.0) { out.push(Line::from(vec![Span::styled(format!("{:<9}", label("folder")), dim), Span::styled(truncate(&self.cwd.display().to_string(), 56), Style::default().fg(th.text))])); }
-                    if shown(1.2) { out.push(Line::from(vec![Span::styled(format!("{:<9}", label("keys")), dim), Span::styled("/ commands  @ file  ! shell  # remember  ? help", Style::default().fg(th.text))])); }
+                    if shown(1.0) { out.push(Line::from(vec![Span::styled("◆ ", Style::default().fg(th.brand[1])), Span::styled(format!("{:<8}", "folder"), dim), Span::styled(truncate(&self.cwd.display().to_string(), 56), Style::default().fg(th.text))])); }
+                    if shown(1.2) { out.push(Line::from(vec![Span::styled("◆ ", Style::default().fg(th.brand[2])), Span::styled(format!("{:<8}", "keys"), dim), Span::styled("/ commands  @ file  ! shell  # remember  ? help", Style::default().fg(th.text))])); }
                 }
                 Item::User(text) => {
                     for (i, line) in text.lines().enumerate() {
@@ -1128,7 +1135,7 @@ impl App {
     fn draw(&self, frame: &mut Frame) {
         let th = &self.theme;
         let area = frame.area();
-        if th.name == "dark" { frame.render_widget(Block::default().style(Style::default().bg(Color::Black)), area); }
+        if th.name != "mono" { frame.render_widget(Block::default().style(Style::default().bg(th.bg)), area); }
         let dim = Style::default().fg(th.dim);
         let (rows, cursor_row, cursor_col) = self.input.layout((area.width as usize).saturating_sub(6));
         let shown = rows.len().clamp(1, 6);
@@ -1162,17 +1169,17 @@ impl App {
 
         // prompt
         let t = self.seconds();
-        let border = if self.running && self.animated() { fx::lerp(th.dim, th.info, fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.accent } else { th.text };
+        let border = if self.running && self.animated() { fx::lerp(th.brand[0], th.brand[2], fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.brand[1] } else { th.dim };
         let took = self.run_started.map_or(String::new(), |at| format!(" · {}", fx::elapsed(at.elapsed().as_secs())));
         let title = if self.running { format!(" {} working{took} · esc to stop · type to queue ", SPINNER[self.frame % SPINNER.len()]) } else { String::new() };
-        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(Style::default().fg(border)).title(Span::styled(title, dim));
+        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(border)).style(Style::default().bg(th.surface)).title(Span::styled(title, dim));
         let top = cursor_row.saturating_sub(shown - 1);
         let mut prompt_lines: Vec<Line> = Vec::new();
         for (i, row) in rows.iter().enumerate().skip(top).take(shown) {
-            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(th.text)), Span::styled(row.clone(), Style::default().fg(th.text))]));
+            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "❯ " } else { "  " }, Style::default().fg(th.brand[1]).add_modifier(Modifier::BOLD)), Span::styled(row.clone(), Style::default().fg(th.text))]));
         }
         if self.input.is_empty() {
-            prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.accent)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
+            prompt_lines = vec![Line::from(vec![Span::styled("❯ ", Style::default().fg(th.brand[1]).add_modifier(Modifier::BOLD)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
         }
         frame.render_widget(Paragraph::new(prompt_lines).block(block), layout[1]);
         frame.set_cursor_position((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16));
@@ -1188,14 +1195,14 @@ impl App {
             let label_w = popup.items.iter().map(|e| uw(&e.label)).max().unwrap_or(8).min(24) + 2;
             let rows: Vec<Line> = popup.items.iter().enumerate().skip(first).take(visible_count).map(|(i, e)| {
                 let selected = i == self.popup_sel;
-                let style = if selected { Style::default().bg(th.sel) } else { Style::default() };
+                let style = if selected { Style::default().bg(th.sel) } else { Style::default().bg(th.overlay) };
                 Line::from(vec![
                     Span::styled(format!(" {:<w$}", truncate(&e.label, label_w - 1), w = label_w - 1), style.fg(if selected { th.accent } else { th.text }).add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() })),
                     Span::styled(truncate(&e.desc, (width as usize).saturating_sub(label_w + 4)), style.fg(th.dim)),
                 ])
             }).collect();
             frame.render_widget(Clear, rect);
-            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(dim)), rect);
+            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(th.brand[2])).style(Style::default().bg(th.overlay))), rect);
         }
 
         // status line
@@ -1224,6 +1231,7 @@ impl App {
         let pad = (area.width as usize).saturating_sub(used + uw(&right) + 1);
         left.push(Span::raw(" ".repeat(pad)));
         left.push(Span::styled(right, if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(3)) { Style::default().fg(th.accent) } else { dim }));
+        if th.name != "mono" { frame.render_widget(Block::default().style(Style::default().bg(th.surface)), layout[2]); }
         frame.render_widget(Paragraph::new(Line::from(left)), layout[2]);
     }
 }
