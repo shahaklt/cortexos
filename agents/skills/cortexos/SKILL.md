@@ -118,7 +118,7 @@ Cite what you found by entry ID, so the user can open it in the app.
   `todo_list` reads it. A todo with `due` notifies the user when it is due.
 - `fetch_page`: fetches a public web page as text. It is off until the user runs `cortex fetch on`, and it
   refuses private and local addresses.
-- `read_document`: reads a local file the user named (txt, md, pdf, docx) as text.
+- `read_document`: reads a local file the user named as text. It also saves the file to the record, so it needs `user_authorized: true`.
 - `export_record`: writes matching records to a new file. It never overwrites; `user_authorized: true` needed.
 - `connectors`: lists the user's opt-in sources and when each last synced. `connector_add`, `connector_remove`
   and `connector_send` need `user_authorized: true` for this exact action. A send posts a message to the user's

@@ -386,7 +386,7 @@ fn push_text(segment: &str, in_title: bool, text: &mut String, title: &mut Strin
 /// Fetches a page and returns its readable text, at most `max_bytes` of it read from the network.
 pub fn fetch_page(record: &Record, raw_url: &str, max_bytes: usize) -> Result<Value, String> {
     if !fetch_enabled(record) {
-        return Err("fetch_page is off. The user turns it on with cli([\"fetch\", \"on\"]).".into());
+        return Err("fetch_page is off. The user turns it on with `cortex fetch on`.".into());
     }
     if !(1..=MAX_FETCH_BYTES).contains(&max_bytes) {
         return Err(format!("max_bytes must be 1 to {MAX_FETCH_BYTES}"));
