@@ -53,6 +53,7 @@ pub mod origins;
 pub mod games;
 pub mod context_pack;
 pub mod resume;
+pub mod onboarding;
 pub mod cloud;
 pub mod link;
 pub mod s3;
