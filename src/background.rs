@@ -270,6 +270,12 @@ fn auto_tag_loop(record: &Record) {
         if let Err(error) = record.discover_projects().and_then(|_| record.folder_tags(at)) {
             eprintln!("Projects: {error}");
         }
+        // Tag new entries (rules at once; the small local model only while the computer is free).
+        let idle = record.machine_load(at).is_ok_and(|load| load.busy().is_none());
+        let tagger = if idle { crate::node_tags::model() } else { None };
+        if let Err(error) = record.tag_nodes(tagger.as_deref(), 200, at, &mut || None, &|_, _| {}) {
+            eprintln!("Node tags: {error}");
+        }
         if record.local_model_name().is_none() {
             continue;
         }

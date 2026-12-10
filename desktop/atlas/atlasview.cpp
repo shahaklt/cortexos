@@ -275,7 +275,7 @@ void AtlasView::paint(QPainter *painter)
             continue;
         painter->setPen(Qt::NoPen);
         if (showLabels && (!filtering || matchingIds.contains(point.id)) && !labels.contains(point.folder))
-            labels.insert(point.folder, {screen, point.unfiled ? tr("Inbox") : point.folderName});
+            labels.insert(point.folder, {screen, point.folderName.isEmpty() ? tr("Inbox") : point.folderName});
         if (!pointsDrawn)
             continue;
         auto colour = opacity(point.colour);
@@ -505,8 +505,17 @@ void AtlasView::placeRecords()
     formInputs.clear();
     folderPatches.clear();
     QHash<qint64, int> folderSizes;
+    // An entry with no folder still has a place in the brain: with the others of its region
+    // (project or tagged topic). The key stays clear of real folder numbers.
+    const auto groupKey = [](const QVariantMap &item) {
+        const auto folder = item.value(QStringLiteral("folder_id"));
+        if (!folder.isNull())
+            return folder.toLongLong();
+        const auto region = item.value(QStringLiteral("region")).toString();
+        return qint64((quint64(qHash(region, 0)) & 0xffffffffULL) | (1ULL << 40));
+    };
     for (const auto &value : records)
-        folderSizes[value.toMap().value(QStringLiteral("folder_id")).toLongLong()]++;
+        folderSizes[groupKey(value.toMap())]++;
     const auto recordCount = float(std::max<qsizetype>(1, records.size()));
     const auto cortex = atlas.constFind(QStringLiteral("cortex"));
     const auto cord = atlas.constFind(QStringLiteral("cord"));
@@ -518,7 +527,7 @@ void AtlasView::placeRecords()
     if (clusterLayout) {
         QSet<qint64> unique;
         for (const auto &record : records)
-            unique.insert(record.toMap().value(QStringLiteral("folder_id")).toLongLong());
+            unique.insert(groupKey(record.toMap()));
         groups = unique.values();
         std::sort(groups.begin(), groups.end());
         for (qsizetype i = 0; i < groups.size(); ++i)
@@ -532,7 +541,7 @@ void AtlasView::placeRecords()
         const auto item = value.toMap();
         const auto id = item.value(QStringLiteral("id")).toLongLong();
         const auto folderValue = item.value(QStringLiteral("folder_id"));
-        const auto folder = folderValue.toLongLong();
+        const auto folder = groupKey(item);
         const auto time = item.value(QStringLiteral("occurred_at")).toLongLong();
         const bool unfiled = folderValue.isNull();
         QVector3D position;
@@ -546,11 +555,6 @@ void AtlasView::placeRecords()
             const qreal radius = spacing * 0.36 * std::cbrt(qreal((seed >> 32) & 0xffff) / 65535);
             const qreal band = radius * std::sqrt(1 - height * height);
             position = center + QVector3D(x + band * std::cos(angle), y + radius * height, band * std::sin(angle));
-        } else if (unfiled && cord != atlas.constEnd() && !cord->vertices.isEmpty()) {
-            const auto &vertices = cord->vertices;
-            const auto seed = stableMix(quint64(id)) % vertices.size();
-            position = vertices[seed];
-            position.setY(cordBottom.y() + (position.y() - cordBottom.y()) * 0.16f);
         } else {
             const auto &vertices = cortex->vertices;
             const auto &patch = folderPatch(folder, vertices, folderSizes.value(folder) / recordCount);
@@ -560,14 +564,14 @@ void AtlasView::placeRecords()
         if (dataPalette == QStringLiteral("Mono") && item.value(QStringLiteral("links")).toInt() >= 5)
             colour = QColor(Qt::white);
         const auto ageDays = std::clamp((double(now) - double(time)) / 86400.0, 0.0, 90.0);
-        colour.setAlphaF(float((unfiled ? 0.64 : 1.0) * (1.0 - 0.46 * ageDays / 90.0)));
+        colour.setAlphaF(float((unfiled ? 0.85 : 1.0) * (1.0 - 0.46 * ageDays / 90.0)));
         const auto words = item.value(QStringLiteral("words")).toDouble();
         const auto degree = item.value(QStringLiteral("links")).toDouble();
         const auto radius = std::min(3.0, 0.75 + std::min(1.25, std::log1p(words) / 5)
                                      + std::min(1.0, std::log1p(degree) / 4));
         RecordPoint point{id, position, colour, radius,
                           item.value(QStringLiteral("review_pending")).toBool(), unfiled, folder,
-                          item.value(QStringLiteral("folder_name")).toString(), qint64(time)};
+                          item.value(unfiled ? QStringLiteral("region") : QStringLiteral("folder_name")).toString(), qint64(time)};
         point.alpha = float(colour.alphaF());
         points.append(point);
         forms::Input input;
