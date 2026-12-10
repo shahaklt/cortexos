@@ -26,21 +26,6 @@ pub fn breathe(seconds: f32, speed: f32) -> f32 {
     ((seconds * speed * std::f32::consts::TAU).sin() + 1.0) / 2.0
 }
 
-/// "cortex" in the ANSI Shadow figlet font.
-const BIG: [&str; 6] = [
-    " ██████╗ ██████╗ ██████╗ ████████╗███████╗██╗  ██╗",
-    "██╔════╝██╔═══██╗██╔══██╗╚══██╔══╝██╔════╝╚██╗██╔╝",
-    "██║     ██║   ██║██████╔╝   ██║   █████╗   ╚███╔╝ ",
-    "██║     ██║   ██║██╔══██╗   ██║   ██╔══╝   ██╔██╗ ",
-    "╚██████╗╚██████╔╝██║  ██║   ██║   ███████╗██╔╝ ██╗",
-    " ╚═════╝ ╚═════╝ ╚═╝  ╚═╝   ╚═╝   ╚══════╝╚═╝  ╚═╝",
-];
-/// The same word in the three-row "pagga" font, for narrow windows.
-const SMALL: [&str; 3] = ["░█▀▀░█▀█░█▀▄░▀█▀░█▀▀░█░█", "░█░░░█░█░█▀▄░░█░░█▀▀░▄▀▄", "░▀▀▀░▀▀▀░▀░▀░░▀░░▀▀▀░▀░▀"];
-
-pub const LOGO_WIDTH: usize = 50;
-pub const SMALL_WIDTH: usize = 24;
-
 /// Colour along a list of stops, `t` from 0 to 1.
 pub fn gradient(stops: &[Color], t: f32) -> Color {
     if stops.len() < 2 { return stops.first().copied().unwrap_or(Color::Reset); }
@@ -49,21 +34,28 @@ pub fn gradient(stops: &[Color], t: f32) -> Color {
     lerp(stops[i], stops[i + 1], x - i as f32)
 }
 
-/// The wordmark: figlet letters painted with the brand gradient on a diagonal. While `animate` is
-/// on, the word is drawn in from the left and a bright band sweeps across it.
-pub fn logo(seconds: f32, brand: &[Color; 4], shine: Color, animate: bool, small: bool) -> Vec<Line<'static>> {
-    let rows: Vec<&str> = if small { SMALL.to_vec() } else { BIG.to_vec() };
-    let width = if small { SMALL_WIDTH } else { LOGO_WIDTH };
-    let shown = if animate { ((seconds / 0.7).clamp(0.0, 1.0) * width as f32).ceil() as usize } else { width };
-    let sweep = if animate { (seconds * 22.0) % (width as f32 + 40.0) - 12.0 } else { -99.0 };
-    rows.iter().enumerate().map(|(row, text)| {
-        let spans = text.chars().enumerate().map(|(col, ch)| {
-            if col >= shown || ch == ' ' { return Span::raw(" "); }
-            let base = gradient(brand, (col as f32 + row as f32 * 2.0) / (width as f32 + 10.0));
-            let glow = 1.0 - (((col as f32 + row as f32 * 2.0) - sweep).abs() / 7.0).min(1.0);
-            Span::styled(ch.to_string(), Style::default().fg(lerp(base, shine, glow * 0.75)))
-        }).collect::<Vec<_>>();
-        Line::from(spans)
+/// The wordmark: "cortex" in the brand gradient. The colours drift slowly while `animate` is on and
+/// the letters arrive one by one at the start.
+pub fn wordmark(seconds: f32, brand: &[Color; 4], animate: bool) -> Vec<Span<'static>> {
+    let word: Vec<char> = "cortex".chars().collect();
+    let visible = if animate { (seconds / 0.09) as usize } else { word.len() };
+    word.iter().enumerate().map(|(i, ch)| {
+        if i >= visible { return Span::raw(" "); }
+        let phase = if animate { (seconds * 0.22).fract() } else { 0.0 };
+        let pos = (i as f32 / word.len() as f32 + phase).fract();
+        // Ping-pong so the gradient never jumps from pink back to teal.
+        let t = if pos < 0.5 { pos * 2.0 } else { (1.0 - pos) * 2.0 };
+        Span::styled(ch.to_string(), Style::default().fg(gradient(brand, t)).add_modifier(Modifier::BOLD))
+    }).collect()
+}
+
+/// Text with a soft highlight travelling through it, for "working" states.
+pub fn shimmer(text: &str, seconds: f32, base: Color, bright: Color) -> Vec<Span<'static>> {
+    let n = text.chars().count().max(1) as f32;
+    let at = (seconds * 0.9).fract() * (n + 8.0) - 4.0;
+    text.chars().enumerate().map(|(i, ch)| {
+        let glow = 1.0 - ((i as f32 - at).abs() / 4.0).min(1.0);
+        Span::styled(ch.to_string(), Style::default().fg(lerp(base, bright, glow)))
     }).collect()
 }
 
@@ -118,19 +110,14 @@ mod tests {
     }
 
     #[test]
-    fn the_wordmark_draws_in_and_keeps_its_width() {
+    fn the_wordmark_arrives_letter_by_letter_and_gradients_hit_their_ends() {
         let brand = [Color::Rgb(0, 255, 255), Color::Rgb(0, 0, 255), Color::Rgb(255, 0, 255), Color::Rgb(255, 0, 0)];
-        let text = |lines: &[Line]| lines.iter().map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>()).collect::<Vec<_>>();
-        let done = text(&logo(9.0, &brand, Color::White, true, false));
-        assert_eq!(done.len(), 6);
-        assert!(done.iter().all(|r| r.chars().count() == LOGO_WIDTH), "{done:?}");
-        let early = text(&logo(0.1, &brand, Color::White, true, false));
-        assert!(early[0].trim().chars().count() < 12, "{early:?}");
-        assert_eq!(text(&logo(0.0, &brand, Color::White, false, false)), done, "no animation shows it whole");
-        let small = text(&logo(9.0, &brand, Color::White, true, true));
-        assert!(small.len() == 3 && small.iter().all(|r| r.chars().count() == SMALL_WIDTH));
-        assert_eq!(gradient(&brand, 0.0), brand[0]);
-        assert_eq!(gradient(&brand, 1.0), brand[3]);
+        let text = |spans: &[Span]| spans.iter().map(|s| s.content.as_ref()).collect::<String>();
+        assert_eq!(text(&wordmark(5.0, &brand, true)), "cortex");
+        assert_eq!(text(&wordmark(0.2, &brand, true)).trim(), "co");
+        assert_eq!(text(&wordmark(0.0, &brand, false)), "cortex");
+        assert_eq!((gradient(&brand, 0.0), gradient(&brand, 1.0)), (brand[0], brand[3]));
+        assert_eq!(text(&shimmer("working", 0.3, Color::Gray, Color::White)), "working");
     }
 
     #[test]
