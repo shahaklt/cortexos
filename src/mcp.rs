@@ -1,3 +1,4 @@
+use crate::cortex::profile::{Origin, Profile};
 use crate::{Record, local_model};
 use rusqlite::params;
 use serde_json::{Value, json};
@@ -125,13 +126,16 @@ fn error(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 
+/// Tools listed directly in lean mode; every other tool is reached through `call`.
+const LEAN_DIRECT: [&str; 3] = ["context", "read_entry", "profile"];
+
 fn lean_tools() -> Vec<Value> {
-    let names: Vec<String> = tools().iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).filter(|name| !matches!(name.as_str(), "context" | "read_entry")).collect();
-    let mut lean: Vec<Value> = tools().into_iter().filter(|tool| tool["name"] == "context" || tool["name"] == "read_entry").collect();
+    let names: Vec<String> = tools().iter().filter_map(|tool| tool["name"].as_str().map(str::to_owned)).filter(|name| !LEAN_DIRECT.contains(&name.as_str())).collect();
+    let mut lean: Vec<Value> = tools().into_iter().filter(|tool| LEAN_DIRECT.iter().any(|direct| tool["name"] == *direct)).collect();
     lean.push(json!({
         "name": "call",
         "description": format!(
-            "Run any other cortexOS tool by name. Start with context; use call for something specific. Tools: {}. Write tools need user_authorized: true in arguments, only after the user agreed.",
+            "Run another tool by name. Tools: {}. Writes need user_authorized: true.",
             names.join(", ")
         ),
         "inputSchema": {
@@ -174,7 +178,7 @@ fn tools() -> Vec<Value> {
         ),
         (
             "context_pack",
-            "Everything the record holds about one project, in one call. Use it when starting work on a project. Target is a project name, a folder path or plain words. Returns, newest first: the user's notes, coding-agent conversations and logged work, shell commands (failed first) and files changed under the project's folders, git commits, and other matches. Each item has an id for read_entry.",
+            "Everything the record holds about one project, in one call, when starting work on it. Target: project name, folder path or plain words. Returns newest first: notes, agent conversations and logged work, shell commands (failed first), files changed under its folders, git commits, other matches. Each item has an id for read_entry.",
             json!({"target": {"type": "string", "minLength": 1, "maxLength": 500},
                    "days": {"type": "integer", "minimum": 1, "maximum": 90, "default": 14},
                    "per_section": {"type": "integer", "minimum": 1, "maximum": 50, "default": 15}}),
@@ -230,7 +234,7 @@ fn tools() -> Vec<Value> {
         ),
         (
             "timesheet",
-            "Active time per project per day, split by device and app, between two Unix times (default the last 7 days). Each five-minute moment goes to the project capture attributed it to, else the project most of its entries belong to, else a project named in its window title, else '(no project)'. Days are local.",
+            "Active time per project per day, by device and app, between two Unix times (default last 7 days). Each five-minute moment goes to its attributed project, else the project most of its entries belong to, else one named in its window title, else '(no project)'. Days are local.",
             json!({"start": {"type": "integer"}, "end": {"type": "integer"}}),
             vec![],
         ),
@@ -290,9 +294,20 @@ fn tools() -> Vec<Value> {
         ),
         (
             "context",
-            "Start here. Give the user's request (verbatim or close to it) and get back exactly the knowledge it needs from the user's record, as compact lines within a token budget: the project it's about, recent work there, relevant promises, people, time or reading, and the best-matching records by keyword and by meaning. Expand any #id with read_entry.",
-            json!({"prompt": {"type": "string", "minLength": 1, "maxLength": 4000}, "budget": {"type": "integer", "minimum": 200, "maximum": 8000, "default": 1200}}),
+            "Start here: pass the user's request; get the knowledge it needs as compact lines within a token budget (project, work, promises, people, time, reading, records, profile). Expand #ids with read_entry. mode compact: ~400 tokens.",
+            json!({"prompt": {"type": "string", "minLength": 1, "maxLength": 4000},
+                   "budget": {"type": "integer", "minimum": 200, "maximum": 8000, "default": 1200},
+                   "mode": {"enum": ["full", "compact"], "default": "full"}}),
             vec!["prompt"],
+        ),
+        (
+            "profile",
+            "Your profile, added to every brief. Actions: view, set, forget, on, off. Writes need user_authorized: true.",
+            json!({"action": {"enum": ["view", "set", "forget", "on", "off"], "default": "view"},
+                   "key": {"type": "string", "minLength": 1, "maxLength": 80},
+                   "value": {"type": "string", "minLength": 1, "maxLength": 300},
+                   "user_authorized": {"type": "boolean"}}),
+            vec![],
         ),
         (
             "global_data",
@@ -302,7 +317,7 @@ fn tools() -> Vec<Value> {
         ),
         (
             "project_journal",
-            "A running page for one project, built from the record: active time per day and app, where the user left off (newest files, commits, commands, chats, notes), decisions they wrote down, and their open promises as next steps. With no project, lists projects with their time, newest activity and open promises. Nothing generated is stored.",
+            "A running page for one project from the record: active time per day and app, where the user left off (files, commits, commands, chats, notes), decisions they wrote down, open promises as next steps. With no project, lists projects with time, newest activity and open promises. Nothing generated is stored.",
             json!({"project": {"type": "string", "description": "Project name, unique name prefix or id; omit for the list"}, "days": {"type": "integer", "minimum": 1, "maximum": 366, "default": 30}}),
             vec![],
         ),
@@ -340,7 +355,7 @@ fn tools() -> Vec<Value> {
         ),
         (
             "log_event",
-            "Record a structured event for the next agent session: a decision (and why), a failure (what broke, what you tried), a lesson (what to do or avoid next time), a todo, a work summary, or a handoff (end-of-session state, files touched, commands run, next steps). Stored as agent activity, never as the user's writing; secrets are masked; respects capture pause. Give project_path so it is filed under the project. Prefer handoff when you stop with work unfinished.",
+            "Record a structured event for the next agent session: decision (and why), failure (what broke, what you tried), lesson (what to avoid next time), todo, work summary, or handoff (end state, files touched, commands run, next steps). Stored as agent activity, never the user's writing; secrets masked; respects capture pause. Give project_path to file it under the project. Prefer handoff when stopping with work unfinished.",
             json!({"kind": {"enum": ["work", "decision", "failure", "lesson", "handoff", "todo"]},
                    "summary": {"type": "string", "minLength": 1, "maxLength": 1500},
                    "outcome": {"enum": ["success", "failure", "partial"]},
@@ -352,7 +367,7 @@ fn tools() -> Vec<Value> {
         ),
         (
             "claim_files",
-            "Claim files or folders before editing them, so other agents working in the same project do not edit them at the same time. All-or-nothing: returns the conflicts (who holds what) and claims nothing if any file is held by someone else. Claims expire after 30 minutes. Call with release true when you are done.",
+            "Claim files or folders before editing so other agents in the project do not edit them too. All-or-nothing: returns conflicts (who holds what) and claims nothing if any file is held by someone else. Claims expire after 30 minutes. Call with release true when done.",
             json!({"project_path": {"type": "string"}, "files": {"type": "array", "items": {"type": "string"}, "maxItems": 50}, "release": {"type": "boolean"}}),
             vec!["project_path"],
         ),
@@ -375,7 +390,7 @@ fn tools() -> Vec<Value> {
         ),
         (
             "cortex_usage",
-            "What cortex-cli (the user's multi-model coding orchestrator) spent: totals, per-model usage, per-day tokens and the latest runs with every agent each spawned (model, difficulty level, tokens, API-equivalent cost, cached or failed), plus what routing saved against running everything on the strongest model. Use it to see which models are cheap and reliable for which work.",
+            "What cortex-cli (the user's multi-model coding orchestrator) spent: totals, per-model and per-day tokens, latest runs with each agent (model, level, tokens, API-equivalent cost, cached or failed), and what routing saved versus the strongest model. Use it to see which models are cheap and reliable for which work.",
             json!({"days": {"type": "integer", "minimum": 1, "maximum": 365, "default": 7},
                    "runs": {"type": "integer", "minimum": 0, "maximum": 50, "default": 10}}),
             vec![],
@@ -561,7 +576,7 @@ fn tools() -> Vec<Value> {
             "name": name, "description": description,
             "inputSchema": {"type": "object", "properties": properties, "required": required},
             "annotations": {
-                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note" | "claim_files" | "propose_folder" | "log_work" | "log_event" | "file_entries" | "promote"),
+                "readOnlyHint": !matches!(name, "space" | "hosted_lookup" | "build_table" | "set_view" | "set_retention" | "review_decide" | "tag_run" | "write_note" | "claim_files" | "propose_folder" | "log_work" | "log_event" | "file_entries" | "promote" | "profile"),
                 "destructiveHint": false, "openWorldHint": name == "hosted_lookup"
             }
         })
@@ -890,9 +905,15 @@ fn call(record: &Record, client: &str, name: &str, arguments: &Value) -> Result<
                 .map(|d| d.as_secs() as i64)
                 .unwrap_or_default();
             let prompt = arguments["prompt"].as_str().filter(|p| !p.trim().is_empty()).ok_or("Expected the user's request")?;
-            let budget = arguments["budget"].as_u64().unwrap_or(crate::brief::DEFAULT_BUDGET as u64) as usize;
+            let mut budget = arguments["budget"].as_u64().unwrap_or(crate::brief::DEFAULT_BUDGET as u64) as usize;
+            match arguments["mode"].as_str() {
+                None | Some("full") => {}
+                Some("compact") => budget = budget.min(crate::brief::COMPACT_BUDGET),
+                Some(_) => return Err("Mode must be full or compact".into()),
+            }
             Ok(Value::String(record.brief(prompt, budget, now).map_err(|err| err.to_string())?))
         }
+        "profile" => profile_tool(record, arguments),
         "global_data" => {
             let source = match arguments["source"].as_str() {
                 Some(name) => Some(crate::global_data::Source::parse(name).ok_or("Unknown source")?),
@@ -1347,6 +1368,41 @@ fn project_domains(record: &Record, arguments: &Value) -> Result<Value, String> 
     Ok(json!({"projects": projects}))
 }
 
+/// View or change the personal profile. Only `view` is free; every change needs the user's authorization.
+fn profile_tool(record: &Record, arguments: &Value) -> Result<Value, String> {
+    let path = record.profile_path();
+    let mut profile = Profile::load(&path)?;
+    let action = arguments["action"].as_str().unwrap_or("view");
+    let key = arguments["key"].as_str().unwrap_or_default().trim();
+    match action {
+        "view" => {}
+        "set" | "forget" | "on" | "off" => {
+            require_user_authorization(arguments)?;
+            match action {
+                "set" => {
+                    let value = arguments["value"].as_str().unwrap_or_default().trim();
+                    profile.set(key, value);
+                    if profile.facts.get(key).map(String::as_str) != Some(value) {
+                        return Err("Not stored: the key or value is empty, or looks like a secret".into());
+                    }
+                }
+                "forget" => {
+                    profile.forget(key);
+                }
+                _ => profile.set_enabled(action == "on"),
+            }
+            profile.save(&path)?;
+        }
+        _ => return Err("Action must be view, set, forget, on or off".into()),
+    }
+    let from: std::collections::BTreeMap<&str, String> = profile
+        .origins
+        .iter()
+        .map(|(key, origin)| (key.as_str(), match origin { Origin::Set => "set".to_string(), Origin::Learned(evidence) => evidence.clone() }))
+        .collect();
+    Ok(json!({"enabled": !profile.disabled, "facts": profile.facts, "from": from}))
+}
+
 fn require_user_authorization(arguments: &Value) -> Result<(), String> {
     if arguments["user_authorized"] != true {
         return Err("This write requires explicit user authorization".into());
@@ -1517,4 +1573,97 @@ fn search_places(record: &Record, arguments: &Value) -> Result<Value, String> {
         })?.collect::<rusqlite::Result<Vec<_>>>()
     }).map_err(|err| err.to_string())?;
     Ok(json!({"places": places}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Attribution, Entry, Tier};
+
+    fn record_with_notes() -> (tempfile::TempDir, Record) {
+        let dir = tempfile::tempdir().unwrap();
+        let record = Record::open(&dir.path().join("record.db")).unwrap();
+        let now = 2_000_000_000;
+        record.writer.lock().unwrap().execute("INSERT INTO projects (id, name, root_paths, status) VALUES (1, 'Harbour', '[]', 'active')", []).unwrap();
+        for i in 0..40 {
+            let text = format!("Harbour sensor calibration note {i}: the offset came from the gland seal; replaced the O-ring and it holds at 0.2 cm.");
+            record.import(&[Entry { source: "import", source_ref: &text, kind: "note", default_tier: Tier::Authored, attribution: Attribution::default(), occurred_at: now - 3000 - i, content: &text }]).unwrap();
+        }
+        (dir, record)
+    }
+
+    /// Runs `requests` through a lean or full server session and returns each response as JSON.
+    fn exchange(record: &Record, lean: bool, requests: &[Value]) -> Vec<Value> {
+        let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": VERSION, "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}}});
+        let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+        let mut input = format!("{init}\n{ready}\n");
+        for request in requests {
+            input.push_str(&format!("{request}\n"));
+        }
+        let mut out = Vec::new();
+        serve_mode(record, lean, input.as_bytes(), &mut out).unwrap();
+        String::from_utf8(out).unwrap().lines().skip(1).map(|line| serde_json::from_str(line).unwrap()).collect()
+    }
+
+    fn tool_text(response: &Value) -> String {
+        response["result"]["content"][0]["text"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn lean_list_is_direct_for_context_read_entry_profile_and_call() {
+        let (_dir, record) = record_with_notes();
+        let listed = exchange(&record, true, &[json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})]);
+        let names: Vec<&str> = listed[0]["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["context", "profile", "read_entry", "call"]);
+        let bytes = serde_json::to_string(&listed[0]["result"]).unwrap().len();
+        assert!(bytes < 2600, "lean tools/list is {bytes} bytes");
+        let full = exchange(&record, false, &[json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})]);
+        assert!(full[0]["result"]["tools"].as_array().unwrap().iter().any(|tool| tool["name"] == "profile"));
+    }
+
+    #[test]
+    fn profile_view_is_free_and_writes_need_authorization() {
+        let (_dir, record) = record_with_notes();
+        let view = call_tool(&record, "test", "profile", &json!({})).unwrap();
+        assert_eq!(view["facts"], json!({}));
+        assert!(call_tool(&record, "test", "profile", &json!({"action": "set", "key": "editor", "value": "neovim"})).is_err());
+        assert!(call_tool(&record, "test", "profile", &json!({"action": "off", "user_authorized": false})).is_err());
+        let set = call_tool(&record, "test", "profile", &json!({"action": "set", "key": "editor", "value": "neovim", "user_authorized": true})).unwrap();
+        assert_eq!(set["facts"]["editor"], "neovim");
+        assert_eq!(set["from"]["editor"], "set");
+        assert!(call_tool(&record, "test", "profile", &json!({"action": "set", "key": "x", "value": "sk-abcdefghijklmnopqrst", "user_authorized": true})).is_err(), "secrets are refused");
+        assert!(call_tool(&record, "test", "profile", &json!({"action": "nope"})).is_err());
+    }
+
+    #[test]
+    fn profile_reaches_the_brief_within_budget_and_off_removes_it() {
+        let (_dir, record) = record_with_notes();
+        let authorized = |action: &str, key: &str, value: &str| json!({"action": action, "key": key, "value": value, "user_authorized": true});
+        call_tool(&record, "test", "profile", &authorized("set", "answer length", "short")).unwrap();
+        call_tool(&record, "test", "profile", &authorized("set", "languages", "rust")).unwrap();
+        let question = json!({"prompt": "Why is the harbour sensor calibration off again?", "budget": 400});
+        let text = tool_text(&exchange(&record, true, &[json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "context", "arguments": question}})])[0]);
+        assert!(text.contains("Profile:\n- answer length: short"), "{text}");
+        assert!(text.len().div_ceil(4) <= 400, "{} tokens", text.len().div_ceil(4));
+        call_tool(&record, "test", "profile", &json!({"action": "off", "user_authorized": true})).unwrap();
+        let off = record.brief("Why is the harbour sensor calibration off again?", 400, 2_000_000_000).unwrap();
+        assert!(!off.contains("Profile:"), "{off}");
+        call_tool(&record, "test", "profile", &json!({"action": "on", "user_authorized": true})).unwrap();
+        call_tool(&record, "test", "profile", &json!({"action": "forget", "key": "languages", "user_authorized": true})).unwrap();
+        let view = call_tool(&record, "test", "profile", &json!({})).unwrap();
+        assert_eq!(view["facts"], json!({"answer length": "short"}));
+    }
+
+    #[test]
+    fn context_compact_mode_is_smaller_and_bad_modes_are_refused() {
+        let (_dir, record) = record_with_notes();
+        let prompt = "Why is the harbour sensor calibration off again?";
+        let full = call_tool(&record, "test", "context", &json!({"prompt": prompt})).unwrap();
+        let compact = call_tool(&record, "test", "context", &json!({"prompt": prompt, "mode": "compact"})).unwrap();
+        let (full, compact) = (full.as_str().unwrap(), compact.as_str().unwrap());
+        assert!(compact.len() < full.len(), "compact {} vs full {}", compact.len(), full.len());
+        assert!(compact.len().div_ceil(4) <= crate::brief::COMPACT_BUDGET);
+        assert!(compact.contains("Harbour"), "{compact}");
+        assert!(call_tool(&record, "test", "context", &json!({"prompt": prompt, "mode": "tiny"})).is_err());
+    }
 }
