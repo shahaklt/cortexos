@@ -7,6 +7,11 @@ edition = "2024"
 name = "cortex"
 path = "src/bin/cortex-cli/main.rs"
 
+# Declared explicitly because naming `cortex` for the same file stops cargo inferring this one.
+[[bin]]
+name = "cortex-cli"
+path = "src/bin/cortex-cli/main.rs"
+
 [dependencies]
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
 sha2 = "0.10"

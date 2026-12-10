@@ -6,6 +6,7 @@
 //! run) and sleeps in `poll` otherwise, so an idle cortex-cli costs no CPU.
 
 mod complete;
+mod fx;
 mod dash;
 mod render;
 mod theme;
@@ -227,6 +228,12 @@ pub(crate) struct App {
     pub week: Vec<u64>,
     pub day_spent: f64,
     pub frame: usize,
+    born: Instant,
+    /// Animations keep redrawing until this moment, then the screen goes still.
+    anim_until: Instant,
+    /// A brief colour flash on the mode pill: when it started and what colour.
+    pulse: Option<(Instant, Color)>,
+    run_started: Option<Instant>,
     dirty: bool,
     quit: bool,
     last_ctrl_c: Option<Instant>,
@@ -283,6 +290,7 @@ impl App {
     // ───────────────────────── running tasks
 
     fn start_run(&mut self, text: String) {
+        self.run_started = Some(Instant::now());
         self.launch(text, false);
     }
 
@@ -389,6 +397,9 @@ impl App {
                 let cancelled = self.cfg.cancel.load(std::sync::atomic::Ordering::Relaxed);
                 self.running = false;
                 self.rx = None;
+                self.run_started = None;
+                let c = if ok && !cancelled { self.theme.ok } else { self.theme.bad };
+                self.flare(c);
                 let task = self.items.iter().rev().find_map(|i| if let Item::User(t) = i { Some(t.clone()) } else { None }).unwrap_or_default();
                 if let Some(run) = self.current_run() {
                     run.ended = Some(Instant::now());
@@ -463,6 +474,19 @@ impl App {
             _ => { let m = held::reject(&h); self.notice(m); }
         }
         self.refresh_held();
+    }
+
+    fn seconds(&self) -> f32 { self.born.elapsed().as_secs_f32() }
+
+    /// Colour animation only on truecolor themes; mono stays still.
+    fn animated(&self) -> bool { fx::rgb(self.theme.accent).is_some() || fx::rgb(self.theme.dim).is_some() }
+
+    fn animating(&self) -> bool { self.running || Instant::now() < self.anim_until }
+
+    fn flare(&mut self, color: Color) {
+        self.pulse = Some((Instant::now(), color));
+        self.anim_until = self.anim_until.max(Instant::now() + Duration::from_millis(900));
+        self.dirty = true;
     }
 
     fn history_move(&mut self, older: bool) {
@@ -687,6 +711,13 @@ impl App {
                     self.notice(format!("approval: {m} — {}", approval_help(&m)));
                 } else {
                     self.notice(format!("approval: {} (plan, ask, edits or auto)", self.cfg.approval));
+                }
+            }
+            "power" => {
+                match arg.as_str() {
+                    "on" => { self.cfg.power = true; let _ = self.cfg.save(); self.flare(self.theme.bad); self.notice("⚡ power on: agents may run any command, install tools and use the web without asking, with your account's full reach. /power off undoes it; plan mode stays read-only."); }
+                    "off" => { self.cfg.power = false; let _ = self.cfg.save(); self.flare(self.theme.ok); self.notice("power off: agents ask again"); }
+                    _ => self.notice(format!("power: {} (/power on or /power off)", if self.cfg.power { "on" } else { "off" })),
                 }
             }
             "held" | "approve" | "reject" => self.held_command(&name, &arg),
@@ -947,6 +978,7 @@ impl App {
                 self.cfg.mode = match self.cfg.mode.as_str() { "eco" => "balanced", "balanced" => "max", _ => "eco" }.to_owned();
                 let _ = self.cfg.save();
                 self.flash(format!("mode: {}", self.cfg.mode));
+                self.flare(Color::White);
             }
             KeyCode::Enter => {
                 if alt || shift { self.input.insert('\n'); }
@@ -1043,14 +1075,26 @@ impl App {
         for item in &self.items {
             match item {
                 Item::Welcome => {
+                    let t = self.seconds();
+                    let animate = self.animated() && t < 3.0;
+                    // Rows fade in one after another during the first moments.
+                    let shown = |k: f32| !animate || t >= k;
                     let model_dots: Vec<Span<'static>> = self.cfg.models.iter().filter(|m| m.enabled).flat_map(|m| [Span::styled("● ", Style::default().fg(self.model_color(&m.id))), Span::styled(format!("{}  ", m.id), dim)]).collect();
-                    out.push(Line::from(vec![Span::styled("cortex", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled("cli", Style::default().fg(th.dim)), Span::styled(format!("  {}", label("the cheapest way to run many agents")), dim)]));
-                    out.push(Line::from(Span::styled("─".repeat(w.min(60)), dim)));
-                    let mut models = vec![Span::styled(format!("{:<9}", label("models")), dim)];
-                    if model_dots.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); } else { models.extend(model_dots); }
-                    out.push(Line::from(models));
-                    out.push(Line::from(vec![Span::styled(format!("{:<9}", label("folder")), dim), Span::styled(truncate(&self.cwd.display().to_string(), 56), Style::default().fg(th.text))]));
-                    out.push(Line::from(vec![Span::styled(format!("{:<9}", label("keys")), dim), Span::styled("/ commands  @ file  ! shell  # remember  ? help", Style::default().fg(th.text))]));
+                    if w >= 30 {
+                        out.extend(fx::logo(t, th.dim, th.text, th.info, animate));
+                        out.push(Line::from(Span::styled(label("the cheapest way to run many agents"), dim)));
+                    } else {
+                        out.push(Line::from(vec![Span::styled("cortex", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(format!("  {}", label("the cheapest way to run many agents")), dim)]));
+                    }
+                    let dots: Vec<Color> = self.cfg.models.iter().filter(|m| m.enabled).map(|m| self.model_color(&m.id)).collect();
+                    out.push(fx::rule(w.min(60), t, if animate { (t - 0.2) / 0.7 } else { 1.0 }, th.dim, &dots));
+                    if shown(0.8) {
+                        let mut models = vec![Span::styled(format!("{:<9}", label("models")), dim)];
+                        if model_dots.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); } else { models.extend(model_dots); }
+                        out.push(Line::from(models));
+                    }
+                    if shown(1.0) { out.push(Line::from(vec![Span::styled(format!("{:<9}", label("folder")), dim), Span::styled(truncate(&self.cwd.display().to_string(), 56), Style::default().fg(th.text))])); }
+                    if shown(1.2) { out.push(Line::from(vec![Span::styled(format!("{:<9}", label("keys")), dim), Span::styled("/ commands  @ file  ! shell  # remember  ? help", Style::default().fg(th.text))])); }
                 }
                 Item::User(text) => {
                     for (i, line) in text.lines().enumerate() {
@@ -1117,8 +1161,10 @@ impl App {
         }
 
         // prompt
-        let border = if self.running { th.dim } else { th.text };
-        let title = if self.running { format!(" {} working · esc to stop · type to queue ", SPINNER[self.frame % SPINNER.len()]) } else { String::new() };
+        let t = self.seconds();
+        let border = if self.running && self.animated() { fx::lerp(th.dim, th.info, fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.accent } else { th.text };
+        let took = self.run_started.map_or(String::new(), |at| format!(" · {}", fx::elapsed(at.elapsed().as_secs())));
+        let title = if self.running { format!(" {} working{took} · esc to stop · type to queue ", SPINNER[self.frame % SPINNER.len()]) } else { String::new() };
         let block = Block::default().borders(Borders::ALL).border_type(BorderType::Plain).border_style(Style::default().fg(border)).title(Span::styled(title, dim));
         let top = cursor_row.saturating_sub(shown - 1);
         let mut prompt_lines: Vec<Line> = Vec::new();
@@ -1158,7 +1204,7 @@ impl App {
         let live: u64 = runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| a.tin + a.tout).sum(), |t| t.2)).sum();
         let saved: f64 = 0.0 + runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| (a.baseline - a.cost).max(0.0)).sum(), |t| (t.1 - t.0).max(0.0))).sum::<f64>();
         let mut left = vec![
-            Span::styled(format!(" {} ", self.cfg.mode.to_uppercase()), Style::default().fg(Color::Black).bg(mode_color).add_modifier(Modifier::BOLD)),
+            Span::styled(format!(" {} ", self.cfg.mode.to_uppercase()), Style::default().fg(Color::Black).bg(match self.pulse { Some((at, c)) if at.elapsed() < Duration::from_millis(700) => fx::lerp(c, mode_color, at.elapsed().as_secs_f32() / 0.7), _ => mode_color }).add_modifier(Modifier::BOLD)),
             Span::styled(" shift+tab", dim),
         ];
         if let Some(pinned) = &self.cfg.pinned { left.push(Span::styled(format!(" · pinned {pinned}"), Style::default().fg(th.warn))); }
@@ -1169,8 +1215,12 @@ impl App {
         left.push(Span::styled(format!(" · {} tok", compact(live)), Style::default().fg(th.text)));
         left.push(Span::styled(format!(" · saved ${saved:.2}"), Style::default().fg(th.ok)));
         if !self.queue.is_empty() { left.push(Span::styled(format!(" · {} queued", self.queue.len()), Style::default().fg(th.warn))); }
+        if self.cfg.power { left.push(Span::styled(" · ⚡ POWER", Style::default().fg(th.bad).add_modifier(Modifier::BOLD))); }
+        if self.running && self.animated() { left.push(Span::raw(" ")); left.extend(fx::wave(8, t, th.dim, th.info)); }
         let right = if let Some((text, at)) = &self.notice.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(3)) { let _ = at; text.clone() } else if let Some(note) = &self.update_note { note.clone() } else if self.input.is_empty() && !self.running { "? shortcuts · / commands".to_owned() } else { String::new() };
         let used: usize = left.iter().map(|s| uw(&s.content)).sum();
+        // The hint goes first when the line is full.
+        let right = if used + uw(&right) + 2 > area.width as usize { String::new() } else { right };
         let pad = (area.width as usize).saturating_sub(used + uw(&right) + 1);
         left.push(Span::raw(" ".repeat(pad)));
         left.push(Span::styled(right, if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(3)) { Style::default().fg(th.accent) } else { dim }));
@@ -1187,7 +1237,7 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
         cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
         history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
         verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), feed: VecDeque::new(),
-        week: vec![], day_spent: 0.0, frame: 0, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
+        week: vec![], day_spent: 0.0, frame: 0, born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None,
     };
     app.refresh_stats();
     app.refresh_skills();
@@ -1226,7 +1276,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
             app.dirty = false;
         }
         // Wake for a spinner tick only while agents run; otherwise sleep until something arrives.
-        let wait = if app.running { Duration::from_millis(120) } else { Duration::from_millis(500) };
+        let wait = if app.animating() { Duration::from_millis(70) } else { Duration::from_millis(500) };
         if event::poll(wait)? {
             match event::read()? {
                 Key::Key(key) if key.kind != KeyEventKind::Release => app.on_key(key),
@@ -1235,7 +1285,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
                 _ => {}
             }
         }
-        if app.running {
+        if app.animating() {
             app.frame = app.frame.wrapping_add(1);
             app.dirty = true;
         }
