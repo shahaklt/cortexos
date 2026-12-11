@@ -393,9 +393,14 @@ impl App {
                         a.text = text;
                         a.ended = Some(Instant::now());
                         a.cached = cached;
-                        if ok { a.tin = tokens_in; a.tout = tokens_out; a.cost = cost; }
+                        a.tin = tokens_in;
+                        a.tout = tokens_out;
+                        a.cost = cost;
                         a.baseline = baseline_spec.as_ref().map_or(0.0, |m| m.cost(a.tin, a.tout)).max(a.cost);
                     }
+                }
+                if let Ok(spent) = self.record.cortex_spent_since(now() - 86_400) {
+                    self.day_spent = spent;
                 }
             }
             Event::Note(note) => {
@@ -886,20 +891,27 @@ impl App {
     fn cmd_model(&mut self, arg: &str) {
         if arg.is_empty() {
             let mut rows: Vec<(String, String)> = vec![("auto".into(), format!("let cortex choose{}", if self.cfg.pinned.is_none() { "  ← now" } else { "" }))];
-            rows.extend(self.cfg.models.iter().map(|m| (m.id.clone(), format!("levels {}-{}{}{}", m.min_level, m.max_level, if m.enabled { "" } else { "  (disabled)" }, if self.cfg.pinned.as_deref() == Some(&m.id) { "  ← pinned" } else { "" }))));
-            return self.table("models (/model <id> pins one for everything)", rows);
+            rows.extend(self.cfg.models.iter().map(|m| (m.id.clone(), format!("levels {}-{}{}{}{}", m.min_level, m.max_level, if m.enabled { "" } else { "  (disabled)" }, if self.cfg.pinned.as_deref() == Some(&m.id) { "  ← pinned" } else { "" }, self.cfg.codex_reasoning(&m.id)))));
+            if let Some(error) = &self.cfg.codex_discovery_error {
+                rows.push(("Codex discovery".into(), error.clone()));
+            }
+            return self.table("models (/model <id> [reasoning])", rows);
         }
-        if arg == "auto" { self.cfg.pinned = None; return self.notice("model: auto"); }
-        match self.cfg.models.iter().find(|m| m.id == arg) {
-            Some(m) if m.enabled => { self.cfg.pinned = Some(arg.to_owned()); self.notice(format!("pinned {arg} for planning and every task (/model auto to undo)")); }
-            Some(_) => self.error(format!("{arg} is disabled")),
-            None => self.error(format!("no model {arg}")),
+        let mut words = arg.split_whitespace();
+        let Some(id) = words.next() else { return; };
+        let effort = words.next();
+        if words.next().is_some() { return self.error("/model <id> [reasoning]"); }
+        match self.cfg.select_model(id, effort) {
+            Ok(()) => self.notice(format!("model: {arg}")),
+            Err(error) => self.error(error),
         }
     }
 
     fn cmd_models(&mut self, arg: &str) {
         if arg == "detect" {
             let found = Config::detect();
+            self.cfg.codex_catalog = found.codex_catalog;
+            self.cfg.codex_discovery_error = found.codex_discovery_error;
             let mut added = vec![];
             for model in found.models {
                 if !self.cfg.models.iter().any(|m| m.id == model.id) { added.push(model.id.clone()); self.cfg.models.push(model); }
@@ -925,13 +937,14 @@ impl App {
     }
 
     fn cmd_usage(&mut self, days: i64) {
-        match self.record.cortex_usage(now() - days.clamp(1, 365) * 86_400, 0) {
+        let days = days.clamp(1, 365);
+        match self.record.cortex_usage(now() - days * 86_400, 0) {
             Ok(report) => {
                 let t = &report["totals"];
                 let f = |k: &str| t[k].as_f64().unwrap_or(0.0);
                 let mut rows = vec![
                     ("runs · calls".to_owned(), format!("{} · {}", t["runs"], t["calls"])),
-                    ("tokens".to_owned(), format!("{} in · {} out", compact(f("tokens_in") as u64), compact(f("tokens_out") as u64))),
+                    ("tokens".to_owned(), format!("{} in · {} out", compact(t["tokens_in"].as_u64().unwrap_or(0)), compact(t["tokens_out"].as_u64().unwrap_or(0)))),
                     ("api-equivalent".to_owned(), format!("${:.2}  (strongest-model baseline ${:.2})", f("cost_usd"), f("baseline_usd"))),
                     ("saved by routing".to_owned(), format!("${:.2}", f("saved_usd"))),
                     ("cache hits · failed".to_owned(), format!("{} · {}", t["cache_hits"], t["failed_calls"])),

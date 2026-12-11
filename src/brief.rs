@@ -63,7 +63,7 @@ fn day(at: i64) -> String {
 }
 
 /// Words worth searching for, without stopwords or FTS5 syntax.
-fn search_words(prompt: &str) -> Vec<String> {
+pub(crate) fn search_words(prompt: &str) -> Vec<String> {
     let mut seen = Vec::new();
     for word in prompt.split(|ch: char| !ch.is_alphanumeric() && ch != '_' && ch != '-').map(|word| word.trim_matches('-').to_lowercase()) {
         if word.chars().count() >= 3 && !STOPWORDS.contains(&word.as_str()) && !seen.contains(&word) {
@@ -75,7 +75,7 @@ fn search_words(prompt: &str) -> Vec<String> {
 }
 
 /// The line of an entry that matches the most prompt words (its first line when none do).
-fn best_line(content: &str, words: &[String]) -> String {
+pub(crate) fn best_line(content: &str, words: &[String]) -> String {
     let lines: Vec<&str> = content.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("**")).collect();
     let score = |line: &str| {
         let lower = line.to_lowercase();

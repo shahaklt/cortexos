@@ -561,14 +561,14 @@ fn core_tools() -> Vec<Value> {
          json!({"decision": {"enum": ["accept", "reject", "undo"]}, "ids": {
                      "type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "integer", "minimum": 1}},
                  "user_authorized": {"const": true}}), vec!["decision", "ids", "user_authorized"]),
-        ("tag_run", "Plan, sample, approve, resume or inspect a local tag run. Results enter Review.",
+        ("tag_run", "Plan, sample, approve, resume or inspect a tag run. Results enter Review. For Jev runs, allow_hosted=true on sample or resume authorizes sending entry excerpts and tag cues to TypeSafe.",
          json!({"action": {"enum": ["plan", "sample", "approve", "resume", "status", "compare"]},
                 "schema": {"type": "object", "properties": {"rules": {"type": "array", "items": {
                     "type": "object", "properties": {"tag": {"type": "string"}, "contains": {"type": "string"}},
                     "required": ["tag", "contains"]}}}, "required": ["rules"]},
                 "entry_ids": {"type": "array", "items": {"type": "integer"}},
                 "run_id": {"type": "integer"}, "other_run_id": {"type": "integer"}, "limit": {"type": "integer"},
-                "sample_size": {"type": "integer"}, "route": {"enum": ["no-ai", "ollama"]}, "user_authorized": {"const": true}}), vec!["action"]),
+                "sample_size": {"type": "integer"}, "route": {"enum": ["no-ai", "ollama", "jev"]}, "allow_hosted": {"const": true}, "user_authorized": {"const": true}}), vec!["action"]),
         ("write_note", "Save exact user-authored text after the user explicitly authorizes the write.",
          json!({"content": {"type": "string", "minLength": 1}, "user_authorized": {"const": true}}),
          vec!["content", "user_authorized"]),
@@ -1519,6 +1519,7 @@ fn rank_evidence(
             "properties": {"entry_ids": {"type": "array", "maxItems": permitted.len(),
                 "items": {"type": "integer", "enum": permitted}}}
         }),
+        None,
     )?;
     let rows = result["entry_ids"]
         .as_array()

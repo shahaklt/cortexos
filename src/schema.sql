@@ -582,3 +582,25 @@ CREATE TABLE IF NOT EXISTS toolbox_todos (
     notified_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS toolbox_todos_due ON toolbox_todos(done_at, due);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS cortex_memory_metadata USING fts5(labels);
+CREATE INDEX IF NOT EXISTS cortex_memory_handoffs ON entries(occurred_at DESC, id DESC)
+WHERE source = 'agent' AND kind = 'agent-handoff' AND tombstoned = 0;
+CREATE INDEX IF NOT EXISTS cortex_memory_tag_entries ON entry_tags(tag_id, entry_id);
+CREATE TRIGGER IF NOT EXISTS cortex_memory_metadata_insert AFTER INSERT ON entries
+WHEN NEW.tombstoned = 0
+BEGIN
+    INSERT INTO cortex_memory_metadata(rowid, labels)
+    VALUES (NEW.id, substr(NEW.source, 1, 128) || ' ' || substr(NEW.kind, 1, 128) || ' ' || substr(NEW.source_ref, 1, 256));
+END;
+CREATE TRIGGER IF NOT EXISTS cortex_memory_metadata_delete AFTER DELETE ON entries
+BEGIN
+    DELETE FROM cortex_memory_metadata WHERE rowid = OLD.id;
+END;
+CREATE TRIGGER IF NOT EXISTS cortex_memory_metadata_tombstone AFTER UPDATE OF tombstoned ON entries
+BEGIN
+    DELETE FROM cortex_memory_metadata WHERE rowid = NEW.id;
+    INSERT INTO cortex_memory_metadata(rowid, labels)
+    SELECT NEW.id, substr(NEW.source, 1, 128) || ' ' || substr(NEW.kind, 1, 128) || ' ' || substr(NEW.source_ref, 1, 256)
+    WHERE NEW.tombstoned = 0;
+END;

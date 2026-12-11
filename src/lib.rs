@@ -322,6 +322,15 @@ impl Record {
                     hash.update((entry.source_ref.len() as u64).to_le_bytes());
                     hash.update(entry.source_ref);
                 }
+                let handoff_root = (entry.source == "agent" && entry.kind == "agent-handoff")
+                    .then_some(entry.attribution.cwd)
+                    .flatten()
+                    .and_then(Path::to_str);
+                if let Some(root) = handoff_root {
+                    hash.update(b"cortex workspace handoff\0");
+                    hash.update((root.len() as u64).to_le_bytes());
+                    hash.update(root);
+                }
                 if entry.source == "git" {
                     hash.update(b"corpusbrain git commit\0");
                     hash.update(entry.source_ref);
@@ -356,6 +365,12 @@ impl Record {
                     ],
                     |row| row.get(0),
                 )?;
+                if let Some(root) = handoff_root {
+                    transaction.execute(
+                        "INSERT OR IGNORE INTO entry_roots(entry_id, root) VALUES (?1, ?2)",
+                        params![id, root],
+                    )?;
+                }
                 if let Some(metadata) = metadata {
                     let (exit_code, duration_ns, cwd, session) = metadata[index];
                     captured += transaction.execute(

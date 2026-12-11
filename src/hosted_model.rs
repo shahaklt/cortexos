@@ -21,6 +21,17 @@ static REDACTIONS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     }).collect()
 });
 
+pub(crate) fn redact_hosted(input: &str, people: Option<&Regex>) -> String {
+    let mut value = secret_screen::mask(input).into_owned();
+    if let Some(people) = people {
+        value = people.replace_all(&value, "[name]").into_owned();
+    }
+    for (pattern, replacement) in REDACTIONS.iter() {
+        value = pattern.replace_all(&value, *replacement).into_owned();
+    }
+    value
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HostedQuery {
@@ -73,16 +84,7 @@ impl Record {
                     .join("|")
             ))?)
         };
-        let redact = |input: &str| {
-            let mut value = secret_screen::mask(input).into_owned();
-            if let Some(people) = &people {
-                value = people.replace_all(&value, "[name]").into_owned();
-            }
-            for (pattern, replacement) in REDACTIONS.iter() {
-                value = pattern.replace_all(&value, *replacement).into_owned();
-            }
-            value
-        };
+        let redact = |input: &str| redact_hosted(input, people.as_ref());
         let mut seen = std::collections::BTreeSet::new();
         let mut evidence = Vec::new();
         for (index, id) in query.entry_ids.iter().enumerate() {

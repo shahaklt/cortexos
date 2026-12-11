@@ -49,8 +49,10 @@ impl App {
         let (mut tin, mut tout, mut cost, mut base, mut hits, mut failed) = (0u64, 0u64, 0f64, 0f64, 0usize, 0usize);
         for run in &runs {
             for a in &run.agents {
-                tin += a.tin;
-                tout += a.tout;
+                if a.state != AgentState::Running {
+                    tin += a.tin;
+                    tout += a.tout;
+                }
                 hits += a.cached as usize;
                 failed += (a.state == AgentState::Failed) as usize;
                 if run.totals.is_none() {
@@ -74,7 +76,7 @@ impl App {
         ]));
         out.push(Line::from(Span::styled(format!(" vs ${base:.3} if everything ran on your strongest model"), dim)));
         if let Some(limit) = self.cfg.budget_usd_day {
-            let used = self.day_spent + cost;
+            let used = self.day_spent;
             let (a, b) = bar(used / limit.max(0.000_001), 20);
             out.push(Line::from(vec![Span::styled(" budget ", dim), Span::styled(a, Style::default().fg(if used / limit > 0.8 { th.bad } else { th.accent })), Span::styled(b, dim), Span::styled(format!(" ${used:.2}/${limit:.2}"), dim)]));
         }
@@ -90,7 +92,9 @@ impl App {
         for run in &runs {
             for a in &run.agents {
                 let entry = by_model.entry(a.model.as_str()).or_default();
-                entry.0 += a.tin + a.tout;
+                if a.state != AgentState::Running {
+                    entry.0 += a.tin + a.tout;
+                }
                 entry.1 += 1;
                 entry.2 += (a.state == AgentState::Running) as usize;
             }

@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelSpec {
     pub id: String,
-    /// `claude`, `codex`, `gemini`, `ollama`, `openai` or `command`.
+    /// `claude`, `codex`, `agy`, `gemini`, `ollama`, `openai` or `command`.
     pub provider: String,
     /// The provider's model name (an alias such as `sonnet` for `claude`).
     #[serde(default)]
@@ -173,6 +173,12 @@ pub struct Config {
     /// A model the user pinned for this session: it takes every task and planning call.
     #[serde(skip)]
     pub pinned: Option<String>,
+    #[serde(skip)]
+    pub codex_effort: Option<String>,
+    #[serde(skip)]
+    pub codex_catalog: std::collections::BTreeMap<String, CodexModel>,
+    #[serde(skip)]
+    pub codex_discovery_error: Option<String>,
 }
 
 impl Default for Config {
@@ -211,6 +217,9 @@ impl Default for Config {
             cancel: Arc::default(),
             extra_context: String::new(),
             pinned: None,
+            codex_effort: None,
+            codex_catalog: Default::default(),
+            codex_discovery_error: None,
         }
     }
 }
@@ -227,6 +236,42 @@ pub fn on_path(program: &str) -> bool {
 }
 
 pub const APPROVALS: [&str; 4] = ["plan", "ask", "edits", "auto"];
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexModel {
+    model: String,
+    pub hidden: bool,
+    pub is_default: bool,
+    pub default_reasoning_effort: Option<String>,
+    pub supported_reasoning_efforts: Vec<CodexEffort>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodexEffort {
+    pub reasoning_effort: String,
+    pub description: String,
+}
+
+/// Every model the Antigravity CLI (`agy`) lists (`agy models`: slug, then display name). The
+/// effort suffix in the slug sets the levels; rates are rough list prices.
+fn agy_models() -> Vec<ModelSpec> {
+    let Ok(output) = std::process::Command::new("agy").arg("models").output() else { return Vec::new() };
+    parse_agy_models(&String::from_utf8_lossy(&output.stdout))
+}
+
+fn parse_agy_models(text: &str) -> Vec<ModelSpec> {
+    text
+        .lines()
+        .filter_map(|line| line.split('\t').next())
+        .filter(|slug| !slug.is_empty() && slug.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.'))
+        .map(|slug| {
+            let levels = if slug.ends_with("-xhigh") { (4, 4) } else if slug.ends_with("-high") { (3, 4) } else if slug.ends_with("-medium") { (2, 3) } else { (1, 2) };
+            let rates = if slug.starts_with("claude-opus") { (15.0, 75.0) } else if slug.starts_with("claude-sonnet") { (3.0, 15.0) } else { (1.25, 10.0) };
+            spec(&format!("agy-{slug}"), "agy", slug, levels, rates, true, true)
+        })
+        .collect()
+}
 
 impl Config {
     /// Sets the approval mode (and the provider-level permission it implies). False for an unknown name.
@@ -257,9 +302,8 @@ impl Config {
             config.models.push(spec("claude-sonnet", "claude", "sonnet", (2, 3), (3.0, 15.0), true, true));
             config.models.push(spec("claude-opus", "claude", "opus", (3, 4), (15.0, 75.0), true, true));
         }
-        if on_path("codex") {
-            config.models.push(spec("codex", "codex", "", (2, 4), (1.25, 10.0), true, true));
-        }
+        config.refresh_codex();
+        config.models.extend(agy_models());
         if on_path("gemini") {
             config.models.push(spec("gemini", "gemini", "", (1, 3), (0.3, 2.5), true, true));
         }
@@ -270,6 +314,87 @@ impl Config {
             config.models.push(spec(&format!("local-{}", name.replace([':', '/'], "-")), "ollama", &name, (1, top), (0.0, 0.0), false, false));
         }
         config
+    }
+
+    pub fn refresh_codex(&mut self) {
+        if !on_path("codex") { return; }
+        let result = std::env::current_dir().map_err(|err| err.to_string()).and_then(|cwd| {
+            super::providers::codex_rpc(self, &cwd, |call| {
+                let account = call("account/read", serde_json::json!({}))?;
+                if !account["account"].is_object() {
+                    return Err("Codex account unavailable; sign in with codex login".into());
+                }
+                let mut catalog = std::collections::BTreeMap::new();
+                let mut cursors = std::collections::HashSet::new();
+                let mut cursor = None;
+                loop {
+                    let page = call("model/list", serde_json::json!({"includeHidden": true, "limit": 100, "cursor": cursor}))?;
+                    let models: Vec<CodexModel> = serde_json::from_value(page["data"].clone()).map_err(|err| err.to_string())?;
+                    for model in models {
+                        if model.model.is_empty() || model.model.chars().any(char::is_control) {
+                            return Err("Codex returned an invalid model identifier".into());
+                        }
+                        catalog.insert(format!("codex-{}", model.model), model);
+                    }
+                    cursor = match page.get("nextCursor") {
+                        None | Some(serde_json::Value::Null) => break,
+                        Some(serde_json::Value::String(next)) if cursors.insert(next.clone()) => Some(next.clone()),
+                        _ => return Err("Codex returned an invalid model cursor".into()),
+                    };
+                }
+                Ok(catalog)
+            })
+        });
+        match result {
+            Ok(catalog) => {
+                for (id, model) in &catalog {
+                    if self.get(id).is_none() {
+                        let (levels, rates) = if model.model.contains("sol") || model.model.contains("astra") {
+                            ((3, 4), (5.0, 30.0))
+                        } else {
+                            ((2, 3), (1.25, 10.0))
+                        };
+                        self.models.push(spec(id, "codex", &model.model, levels, rates, true, true));
+                    }
+                }
+                self.codex_catalog = catalog;
+                self.codex_discovery_error = None;
+            }
+            Err(error) => self.codex_discovery_error = Some(error),
+        }
+    }
+
+    pub fn validate_effort(&self, model: &ModelSpec, effort: &str) -> Result<(), String> {
+        if model.provider == "codex" && self.codex_catalog.values().any(|entry| {
+            entry.model == model.model && entry.supported_reasoning_efforts.iter().any(|option| option.reasoning_effort == effort)
+        }) {
+            Ok(())
+        } else {
+            Err(format!("{} does not advertise reasoning effort {effort}", model.id))
+        }
+    }
+
+    pub fn select_model(&mut self, id: &str, effort: Option<&str>) -> Result<(), String> {
+        if id != "auto" {
+            let model = self.get(id).filter(|m| m.enabled).ok_or_else(|| format!("{id} is missing or disabled"))?;
+            if let Some(effort) = effort { self.validate_effort(model, effort)?; }
+        } else if effort.is_some() {
+            return Err("reasoning selection requires a Codex model".into());
+        }
+        self.pinned = (id != "auto").then(|| id.to_owned());
+        self.codex_effort = effort.map(str::to_owned);
+        Ok(())
+    }
+
+    pub fn codex_reasoning(&self, id: &str) -> String {
+        self.codex_catalog.get(id).map_or_else(String::new, |model| {
+            let efforts: Vec<_> = model.supported_reasoning_efforts.iter().map(|option| option.reasoning_effort.as_str()).collect();
+            format!(" · reasoning {} (default {}){}", efforts.join(", "), model.default_reasoning_effort.as_deref().unwrap_or("provider"), if model.hidden { " · hidden in Codex" } else { "" })
+        })
+    }
+
+    fn auto_model(&self, model: &ModelSpec) -> bool {
+        model.enabled && !self.codex_catalog.get(&model.id).is_some_and(|entry| entry.hidden)
     }
 
     pub fn path() -> std::io::Result<PathBuf> {
@@ -286,6 +411,16 @@ impl Config {
                 // Older files only know `permission`.
                 if config.permission == "plan" && config.approval != "plan" {
                     config.set_approval("plan");
+                }
+                config.refresh_codex();
+                let mut added = false;
+                if !config.models.iter().any(|m| m.id.starts_with("agy-")) {
+                    let found = agy_models();
+                    added |= !found.is_empty();
+                    config.models.extend(found);
+                }
+                if added {
+                    config.save()?;
                 }
                 Ok(config)
             }
@@ -330,7 +465,7 @@ impl Config {
             "max" => level.up(),
             _ => level,
         };
-        let usable = |model: &&ModelSpec| model.enabled && !avoid.contains(&model.id) && (!edits || model.edits);
+        let usable = |model: &&ModelSpec| self.auto_model(model) && !avoid.contains(&model.id) && (!edits || model.edits);
         let covering: Vec<&ModelSpec> = self.models.iter().filter(usable).filter(|m| m.covers(effective)).collect();
         let choice = match self.mode.as_str() {
             "balanced" => covering.iter().copied().min_by(|a, b| {
@@ -356,7 +491,7 @@ impl Config {
         if let Some(pinned) = self.models.iter().find(|m| m.enabled && self.pinned.as_deref() == Some(m.id.as_str())) {
             return Some(pinned);
         }
-        let capable = |m: &&ModelSpec| m.enabled && m.orchestrator;
+        let capable = |m: &&ModelSpec| self.auto_model(m) && m.orchestrator;
         let by_cost = |a: &&ModelSpec, b: &&ModelSpec| a.blended().total_cmp(&b.blended());
         self.models
             .iter()
@@ -368,7 +503,7 @@ impl Config {
 
     /// The strongest, priciest model: what every call would have used with no routing.
     pub fn baseline(&self) -> Option<&ModelSpec> {
-        self.models.iter().filter(|m| m.enabled).max_by(|a, b| a.blended().total_cmp(&b.blended()))
+        self.models.iter().filter(|m| self.auto_model(m)).max_by(|a, b| a.blended().total_cmp(&b.blended()))
     }
 }
 
@@ -388,6 +523,20 @@ mod tests {
             ..Config::default()
         }
     }
+    #[test]
+    fn codex_and_agy_catalogs_become_one_model_each() {
+        let model: CodexModel = serde_json::from_str(r#"{"model":"gpt-test","hidden":true,"isDefault":false,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low","description":"fast"}]}"#).unwrap();
+        let mut config = Config::default();
+        config.models.push(spec("codex-gpt-test", "codex", "gpt-test", (2, 4), (0.0, 0.0), true, true));
+        config.codex_catalog.insert("codex-gpt-test".into(), model);
+        assert!(config.select_model("codex-gpt-test", Some("high")).is_err());
+        assert!(config.select_model("codex-gpt-test", Some("low")).is_ok());
+        let agy = parse_agy_models("Fetching available models...\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)\nclaude-opus-5-5-low\tClaude Opus 5.5 (Low)\n");
+        assert_eq!(agy.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["agy-gemini-4-neon-xhigh", "agy-claude-opus-5-5-low"]);
+        assert_eq!((agy[0].min_level, agy[0].max_level), (4, 4));
+        assert_eq!((agy[1].min_level, agy[1].max_level), (1, 2));
+    }
+
     fn id(config: &Config, level: Level) -> String {
         config.pick(level, &[]).unwrap().id.clone()
     }

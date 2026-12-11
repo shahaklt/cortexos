@@ -181,8 +181,7 @@ fn diff_lines(cwd: &Path) -> usize {
         .unwrap_or(0)
 }
 
-/// The shared memory every agent starts from: the cortexOS brief for this request and the last
-/// handoff for the project. Empty when the record has nothing, so no tokens are spent on it.
+/// Build the shared prompt prefix once for every agent in the run.
 pub fn shared_context(record: &Record, config: &Config, task: &str, cwd: &Path) -> String {
     let (brief, handoff, _) = shared_parts(record, task, cwd, config.brief_tokens);
     clip(&format!("{brief}{handoff}"), config.brief_tokens * 4)
@@ -231,7 +230,12 @@ fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level
     let price = |tokens_in: u64, tokens_out: u64| baseline.map_or(0.0, |m| m.cost(tokens_in, tokens_out));
     // Only read-only answers are cached: an editing agent's answer depends on the files it saw.
     let cacheable = !spec.edits || ctx.config.permission == "plan";
-    let key = Sha256::digest(format!("{}\n{}\n{}", spec.id, system, prompt).as_bytes());
+    let key = if spec.provider == "codex" {
+        let effort = ctx.config.codex_effort.as_deref().filter(|_| ctx.config.pinned.as_deref() == Some(&spec.id));
+        Sha256::digest(serde_json::json!([spec.id, spec.model, effort, system, prompt]).to_string().as_bytes())
+    } else {
+        Sha256::digest(format!("{}\n{}\n{}", spec.id, system, prompt).as_bytes())
+    };
     if cacheable
         && let Ok(Some((text, tokens_out))) = ctx.record.cortex_cache_get(key.as_slice())
     {
@@ -274,7 +278,7 @@ fn agent_call(ctx: &Ctx, agent: &str, role: &str, spec: &ModelSpec, level: Level
         }
         Err(error) => {
             let _ = ctx.record.cortex_add_call(
-                &crate::cortex::usage::CallRow { run_id: ctx.run, agent, role, model: &spec.id, level: level.number(), task: label, tokens_in: providers::estimate_tokens(prompt), tokens_out: 0, exact: false, cost_usd: 0.0, baseline_usd: 0.0, millis: 0, status: "error", cached: false },
+                &crate::cortex::usage::CallRow { run_id: ctx.run, agent, role, model: &spec.id, level: level.number(), task: label, tokens_in: 0, tokens_out: 0, exact: false, cost_usd: 0.0, baseline_usd: 0.0, millis: 0, status: "error", cached: false },
                 now(),
             );
             let _ = ctx.tx.send(Event::AgentDone { agent: agent.into(), ok: false, text: error.clone(), tokens_in: 0, tokens_out: 0, cost: 0.0, millis: 0, cached: false });
@@ -460,6 +464,9 @@ fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
                 let reason = failure.err().unwrap_or_else(|| "empty answer".into());
                 if ctx.config.cancel.load(Ordering::Relaxed) {
                     return Err("cancelled".into());
+                }
+                if spec.provider == "codex" && ctx.config.pinned.as_deref() == Some(&spec.id) {
+                    return Err(reason);
                 }
                 avoid.push(spec.id.clone());
                 let next = level.up();
@@ -966,6 +973,12 @@ mod tests {
         let result = run(&record, &failing, "rename the variable y in src/b.rs", directory.path(), &tx).unwrap();
         assert!(result.ok && result.text.starts_with("done:"), "{result:?}");
         assert!(rx.try_iter().any(|e| matches!(e, Event::Note(note) if note.contains("retrying"))));
+        let report = record.cortex_usage(0, 1).unwrap();
+        let attempts = report["recent_runs"][0]["agents"].as_array().unwrap();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[0]["status"], "error");
+        assert_eq!(attempts[0]["tokens_in"], 0);
+        assert_eq!(attempts[1]["tokens_in"], result.tokens_in);
     }
 
     #[test]

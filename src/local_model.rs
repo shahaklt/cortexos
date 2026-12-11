@@ -48,18 +48,25 @@ pub fn verify_installed(model: &str) -> SourceResult<()> {
     Ok(())
 }
 
-pub fn generate(model: &str, system: &str, prompt: &str, format: Value) -> SourceResult<Value> {
-    let reply = request(
-        "generate",
-        &json!({
-            "model": model,
-            "system": system,
-            "prompt": prompt,
-            "format": format,
-            "stream": false,
-            "options": {"temperature": 0, "num_predict": 512}
-        }),
-    )?;
+pub fn generate(
+    model: &str,
+    system: &str,
+    prompt: &str,
+    format: Value,
+    think: Option<bool>,
+) -> SourceResult<Value> {
+    let mut payload = json!({
+        "model": model,
+        "system": system,
+        "prompt": prompt,
+        "format": format,
+        "stream": false,
+        "options": {"temperature": 0, "num_predict": 512}
+    });
+    if let Some(think) = think {
+        payload["think"] = json!(think);
+    }
+    let reply = request("generate", &payload)?;
     if reply["done"] != true || reply["done_reason"] == "length" {
         return Err("Ollama did not finish the structured response".into());
     }

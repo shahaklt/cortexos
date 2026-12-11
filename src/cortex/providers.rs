@@ -41,6 +41,21 @@ fn activity(kind: &str, detail: impl Into<String>) -> Activity {
     Activity { kind: kind.into(), detail: detail.into() }
 }
 
+fn claude_tokens(usage: &Value) -> Option<(u64, u64)> {
+    let mut input = usage["input_tokens"].as_u64()?;
+    for key in ["cache_read_input_tokens", "cache_creation_input_tokens"] {
+        if let Some(value) = usage.get(key) {
+            input = input.checked_add(value.as_u64()?)?;
+        }
+    }
+    Some((input, usage["output_tokens"].as_u64()?))
+}
+
+fn claude_result(output: &str) -> Option<Value> {
+    output.lines().rev().filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find(|value| value["type"] == "result")
+}
+
 /// What a Claude Code stream-json line says the agent is doing: its tool calls (what it reads,
 /// searches, fetches, runs and edits) and the token usage so far. Unknown lines say nothing.
 pub fn claude_activity(line: &str) -> Vec<Activity> {
@@ -50,9 +65,7 @@ pub fn claude_activity(line: &str) -> Vec<Activity> {
     }
     let message = &value["message"];
     let mut out = Vec::new();
-    let usage = &message["usage"];
-    if let Some(output) = usage["output_tokens"].as_u64() {
-        let input: u64 = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].iter().filter_map(|k| usage[*k].as_u64()).sum();
+    if let Some((input, output)) = claude_tokens(&message["usage"]) {
         out.push(activity("usage", format!("{input} {output}")));
     }
     for block in message["content"].as_array().into_iter().flatten() {
@@ -176,6 +189,118 @@ fn agent_cli(program: &str, config: &Config, cwd: &Path) -> Command {
     command
 }
 
+pub(super) fn codex_rpc<T>(
+    config: &Config, cwd: &Path,
+    work: impl FnOnce(&mut dyn FnMut(&str, Value) -> Result<Value, String>) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut child = agent_cli("codex", config, cwd)
+        .args(["app-server", "--listen", "stdio://"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|err| format!("could not start Codex app-server: {err}"))?;
+    let mut input = child.stdin.take().expect("piped stdin");
+    let output = child.stdout.take().expect("piped stdout");
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(output).lines().map_while(Result::ok) {
+            if send.send(line).is_err() { break; }
+        }
+    });
+    let result = (|| {
+        let mut id = 0;
+        let mut call = |method: &str, params: Value| {
+            id += 1;
+            writeln!(input, "{}", json!({"id": id, "method": method, "params": params}))
+                .map_err(|err| err.to_string())?;
+            let deadline = Instant::now() + Duration::from_secs(config.timeout_secs.min(8));
+            loop {
+                if config.cancel.load(Ordering::Relaxed) { return Err("cancelled".into()); }
+                if Instant::now() >= deadline { return Err(format!("Codex {method} timed out")); }
+                let line = match receive.recv_timeout(Duration::from_millis(50)) {
+                    Ok(line) => line,
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                    Err(_) => return Err(format!("Codex app-server exited during {method}")),
+                };
+                let event: Value = serde_json::from_str(&line).map_err(|err| err.to_string())?;
+                if event["id"].as_u64() != Some(id) { continue; }
+                if let Some(result) = event.get("result") {
+                    if method == "initialize" {
+                        writeln!(input, "{{\"method\":\"initialized\"}}").map_err(|err| err.to_string())?;
+                    }
+                    return Ok(result.clone());
+                }
+                return Err(format!("Codex {method}: {}", event["error"]));
+            }
+        };
+        call("initialize", json!({"clientInfo":{"name":"cortex_cli","version":env!("CARGO_PKG_VERSION")}}))?;
+        work(&mut call)
+    })();
+    let _ = child.kill();
+    let _ = child.wait();
+    result
+}
+
+fn codex_sandbox(config: &Config, native: &Value, requirements: &Value) -> Result<Option<&'static str>, String> {
+    if config.guard { return Err("Codex exec cannot enforce Cortex's unattended command restrictions".into()); }
+    if !native.is_object() { return Err("Codex returned no effective configuration".into()); }
+    if !native["approval_policy"].is_null() && native["approval_policy"] != "never" {
+        return Err(format!("Codex exec cannot honor approval policy {}", native["approval_policy"]));
+    }
+    let requested = match config.permission.as_str() {
+        "plan" => "read-only",
+        "acceptEdits" => "workspace-write",
+        mode => return Err(format!("unsupported Codex execution mode: {mode}")),
+    };
+    if native["sandbox_mode"] == "read-only" && requested == "workspace-write" {
+        return Err("Cortex acceptEdits conflicts with Codex's configured read-only sandbox".into());
+    }
+    if !native["sandbox_mode"].is_null()
+        && !matches!(native["sandbox_mode"].as_str(), Some("read-only" | "workspace-write" | "danger-full-access"))
+    {
+        return Err("unsupported Codex sandbox configuration".into());
+    }
+    let approvals = &requirements["allowedApprovalPolicies"];
+    if !approvals.is_null() && !approvals.as_array().is_some_and(|allowed| allowed.iter().any(|entry| entry == "never")) {
+        return Err("Codex managed approval policy excludes never".into());
+    }
+    let configured_profile = native["default_permissions"].as_str().or(requirements["defaultPermissions"].as_str());
+    if let Some(profile) = configured_profile {
+        let matching = matches!((profile, requested), (":read-only", "read-only") | (":workspace", "workspace-write"));
+        if matching && native["sandbox_mode"].is_null() {
+            return Ok(None);
+        }
+        return Err(format!("Cortex {} cannot preserve Codex permissions profile {profile}", config.permission));
+    }
+    if !requirements["allowedPermissionProfiles"].is_null() {
+        return Err("Codex managed permissions profiles require a compatible default profile".into());
+    }
+    let modes = &requirements["allowedSandboxModes"];
+    if !modes.is_null() && !modes.as_array().is_some_and(|allowed| allowed.iter().any(|entry| entry == requested)) {
+        return Err(format!("Codex managed sandbox modes exclude {requested}"));
+    }
+    Ok(Some(requested))
+}
+
+fn codex_result(output: &str) -> Result<(String, (u64, u64)), String> {
+    let mut answer = None;
+    let mut usage = None;
+    for line in output.lines() {
+        let event: Value = serde_json::from_str(line).map_err(|err| format!("invalid Codex event: {err}"))?;
+        match event["type"].as_str() {
+            Some("item.completed") if event["item"]["type"] == "agent_message" => {
+                answer = event["item"]["text"].as_str().map(str::to_owned);
+            }
+            Some("turn.completed") => {
+                // Cached input is already included in input_tokens.
+                usage = event["usage"]["input_tokens"].as_u64().zip(event["usage"]["output_tokens"].as_u64());
+            }
+            Some("turn.failed") => return Err(event["error"]["message"].as_str().unwrap_or("Codex turn failed").to_owned()),
+            _ => {}
+        }
+    }
+    Ok((answer.ok_or("Codex returned no answer")?, usage.ok_or("Codex returned no native token usage")?))
+}
+
 pub fn complete(spec: &ModelSpec, config: &Config, system: &str, prompt: &str, cwd: &Path) -> Result<Completion, String> {
     complete_with(spec, config, system, prompt, cwd, &mut |_| {})
 }
@@ -208,11 +333,7 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
                 }
             })?;
             // The stream ends with one `result` line: the answer, the final usage and the cost.
-            let value: Value = output
-                .lines()
-                .rev()
-                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-                .find(|v| v["type"] == "result")
+            let value = claude_result(&output)
                 .ok_or_else(|| format!("claude gave no result: {}", output.lines().last().unwrap_or_default().chars().take(200).collect::<String>()))?;
             if value["is_error"].as_bool().unwrap_or(false) {
                 return Err(value["result"].as_str().unwrap_or("claude reported an error").to_owned());
@@ -228,6 +349,18 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             Ok(done)
         }
         "codex" => {
+            let effort = config.codex_effort.as_deref().filter(|_| config.pinned.as_deref() == Some(&spec.id));
+            if let Some(effort) = effort {
+                config.validate_effort(spec, effort)?;
+            }
+            let sandbox = codex_rpc(config, cwd, |call| {
+                let response = call("config/read", json!({"cwd": cwd, "includeLayers": false}))?;
+                if cwd.ancestors().any(|path| response["config"]["projects"][path.to_string_lossy().as_ref()]["trust_level"] == "untrusted") {
+                    return Err("Codex exec cannot honor the project's untrusted approval policy".into());
+                }
+                let requirements = call("configRequirements/read", json!({}))?;
+                codex_sandbox(config, &response["config"], &requirements["requirements"])
+            })?;
             let mut command = agent_cli("codex", config, cwd);
             command.args(["exec", "--skip-git-repo-check"]);
             if config.power && config.permission != "plan" {
@@ -236,7 +369,21 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }
-            command.arg(format!("{system}\n\n{prompt}"));
+            if let Some(effort) = effort {
+                command.args(["-c", &format!("model_reasoning_effort={}", json!(effort))]);
+            }
+            command.arg("-");
+            let output = run_process(command, Some(&format!("{system}\n\n{prompt}")), timeout, &config.cancel, &mut |_| {})?;
+            let (answer, tokens) = codex_result(&output)?;
+            Ok(finish(answer, Some(tokens), None))
+        }
+        "agy" => {
+            let mut command = agent_cli("agy", config, cwd);
+            command.args(["--mode", if config.permission == "acceptEdits" { "accept-edits" } else { "plan" }]);
+            if !spec.model.is_empty() {
+                command.args(["--model", &spec.model]);
+            }
+            command.arg(format!("--print={system}\n\n{prompt}"));
             Ok(finish(run_process(command, None, timeout, &config.cancel, &mut |_| {})?, None, None))
         }
         "gemini" => {
@@ -256,7 +403,7 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}),
                 timeout,
             )?;
-            let tokens = reply["eval_count"].as_u64().map(|out| (reply["prompt_eval_count"].as_u64().unwrap_or_default(), out));
+            let tokens = reply["prompt_eval_count"].as_u64().zip(reply["eval_count"].as_u64());
             Ok(finish(reply["message"]["content"].as_str().unwrap_or_default().to_owned(), tokens, None))
         }
         "openai" => {
@@ -275,7 +422,7 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
                         "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}]}),
                 timeout,
             )?;
-            let tokens = reply["usage"]["completion_tokens"].as_u64().map(|out| (reply["usage"]["prompt_tokens"].as_u64().unwrap_or_default(), out));
+            let tokens = reply["usage"]["prompt_tokens"].as_u64().zip(reply["usage"]["completion_tokens"].as_u64());
             Ok(finish(reply["choices"][0]["message"]["content"].as_str().unwrap_or_default().to_owned(), tokens, None))
         }
         "command" => {
@@ -291,6 +438,54 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_modes_and_native_usage() {
+        let mut config = Config::default();
+        assert_eq!(codex_sandbox(&config, &json!({}), &Value::Null).unwrap(), Some("workspace-write"));
+        assert!(codex_sandbox(&config, &json!({"sandbox_mode":"read-only"}), &Value::Null).is_err());
+        config.permission = "plan".into();
+        assert_eq!(codex_sandbox(&config, &json!({"sandbox_mode":"workspace-write"}), &Value::Null).unwrap(), Some("read-only"));
+        assert_eq!(codex_sandbox(&config, &json!({"default_permissions":":read-only"}), &Value::Null).unwrap(), None);
+        assert!(codex_sandbox(&config, &json!({"default_permissions":"custom"}), &Value::Null).is_err());
+        assert!(codex_sandbox(&config, &json!({"approval_policy":"on-request"}), &Value::Null).is_err());
+        assert!(codex_sandbox(&config, &json!({}), &json!({"allowedSandboxModes":["workspace-write"]})).is_err());
+        let output = concat!(
+            "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"OK\"}}\n",
+            "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":100,\"cached_input_tokens\":80,\"output_tokens\":12,\"reasoning_output_tokens\":8}}",
+        );
+        assert_eq!(codex_result(output).unwrap(), ("OK".into(), (100, 12)));
+    }
+
+    #[test]
+    #[ignore = "requires a signed-in Codex CLI and consumes subscription usage"]
+    fn codex_live_smoke() {
+        let mut config = Config { permission: "plan".into(), timeout_secs: 60, ..Config::default() };
+        config.refresh_codex();
+        let (id, model) = config.codex_catalog.iter().find(|(_, model)| model.is_default)
+            .expect("Codex catalog default");
+        let id = id.clone();
+        let effort = model.default_reasoning_effort.clone();
+        config.select_model(&id, effort.as_deref()).unwrap();
+        let cwd = tempfile::tempdir().unwrap();
+        let result = complete(config.get(&id).unwrap(), &config, "Reply exactly CORTEX_OK. Do not use tools.", "Reply now.", cwd.path()).unwrap();
+        assert_eq!(result.text.trim(), "CORTEX_OK");
+        assert!(result.exact && result.tokens_in > 0 && result.tokens_out > 0);
+        let target = cwd.path().join("forbidden");
+        codex_rpc(&config, cwd.path(), |call| {
+            let result = call("command/exec", json!({
+                "command": ["touch", target.to_str().unwrap()],
+                "cwd": cwd.path(),
+                "sandboxPolicy": {"type": "readOnly"},
+                "timeoutMs": 3000
+            }))?;
+            assert_ne!(result["exitCode"], 0);
+            assert!(result["stderr"].as_str().unwrap_or_default().contains("Operation not permitted")
+                || result["stderr"].as_str().unwrap_or_default().contains("Permission denied"));
+            assert!(!target.exists());
+            Ok(())
+        }).unwrap();
+    }
 
     #[test]
     fn agents_start_without_api_credentials_unless_allowed() {
@@ -315,6 +510,16 @@ mod tests {
         let error = complete(&spec, &config, "", "hi", Path::new(".")).err().unwrap();
         assert_eq!(error, "cancelled");
         assert!(started.elapsed() < Duration::from_secs(3));
+    }
+
+    #[test]
+    fn claude_counts_final_usage_once_with_cache_and_thinking() {
+        let stream = r#"{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":2,"cache_read_input_tokens":50,"output_tokens":3}}}
+{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":2,"cache_read_input_tokens":50,"output_tokens":7}}}
+{"type":"result","usage":{"input_tokens":4,"cache_read_input_tokens":100,"cache_creation_input_tokens":20,"output_tokens":15,"output_tokens_details":{"thinking_tokens":6}}}"#;
+        let result = claude_result(stream).unwrap();
+        assert_eq!(claude_tokens(&result["usage"]), Some((124, 15)));
+        assert_eq!(claude_tokens(&json!({"output_tokens": 15})), None);
     }
 
     #[test]

@@ -68,7 +68,7 @@ fn ask(model: &str, text: &str) -> Option<(String, String, String)> {
         "topic": {"type": "string", "enum": TOPICS},
         "keywords": {"type": "array", "maxItems": 5, "items": {"type": "string"}},
         "summary": {"type": "string"}}});
-    let reply = crate::local_model::generate(model, SYSTEM, text, schema).ok()?;
+    let reply = crate::local_model::generate(model, SYSTEM, text, schema, None).ok()?;
     let topic = reply["topic"].as_str().filter(|t| TOPICS.contains(t))?.to_owned();
     let words: Vec<&str> = reply["keywords"].as_array()?.iter().filter_map(|w| w.as_str()).take(5).collect();
     let summary: String = reply["summary"].as_str()?.split_whitespace().take(14).collect::<Vec<_>>().join(" ");
