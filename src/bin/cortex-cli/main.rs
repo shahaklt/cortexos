@@ -22,6 +22,8 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli route <prompt>       how a prompt would be scored and which models would take it
   cortex-cli models               your models, their levels and rates
   cortex-cli models on|off <id>   enable or disable one
+  cortex-cli models add <id> <claude|codex|gemini|agy|opencode|ollama> [model]
+                                  add a model by provider; opencode takes provider/model, ollama a local tag
   cortex-cli mode [eco|balanced|max]
                                   eco starts a level lower and escalates on failure; max goes a level up
   cortex-cli budget <dollars|off> a daily cap, in API-equivalent dollars, checked before each run
@@ -154,6 +156,16 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
         }
         Some("models") => match (plain.first().copied(), plain.get(1)) {
+            (Some("add"), Some(id)) => {
+                let provider = *plain.get(2).ok_or("Usage: models add <id> <provider> [model]")?;
+                if !["claude", "codex", "gemini", "agy", "opencode", "ollama"].contains(&provider) {
+                    return Err(format!("Unknown provider {provider}; expected claude, codex, gemini, agy, opencode or ollama").into());
+                }
+                if config.get(id).is_some() { return Err(format!("{id} already exists").into()); }
+                config.models.push(cortexos::cortex::models::custom(id, provider, plain.get(3).copied().unwrap_or_default()));
+                config.save()?;
+                println!("added {id} ({provider})");
+            }
             (Some(state @ ("on" | "off")), Some(id)) => {
                 let model = config.models.iter_mut().find(|m| m.id == **id).ok_or("No such model")?;
                 model.enabled = state == "on";
