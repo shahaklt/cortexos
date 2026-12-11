@@ -4,7 +4,7 @@
 //!
 //! - `difficulty`: scores a prompt in microseconds, with no model call.
 //! - `models`: the user's model registry, plus how a level and a mode pick a model.
-//! - `providers`: one `complete` call over Claude Code, Codex, Gemini, Ollama, any
+//! - `providers`: one `complete` call over Claude Code, Codex, Antigravity (agy), Gemini, Ollama, any
 //!   OpenAI-compatible API, or a custom command.
 //! - `usage`: what every spawned agent used, kept in the record for the app and the CLI to show.
 //! - `router`: a small local model labels each request (difficulty, edits files or not).
@@ -29,6 +29,7 @@ pub mod playbook;
 pub mod remote;
 pub mod studio;
 pub mod difficulty;
+pub mod memory;
 pub mod models;
 pub mod orchestrate;
 pub mod providers;

@@ -17,7 +17,7 @@ use std::sync::mpsc::channel;
 const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend as little usage as possible
 
   cortex-cli                      open the TUI
-  cortex-cli run <task> [--mode eco|balanced|max] [--json]
+  cortex-cli run <task> [--mode eco|balanced|max] [--model ID [--reasoning EFFORT]] [--json]
                                   run one task and print the result (agents and usage on stderr)
   cortex-cli route <prompt>       how a prompt would be scored and which models would take it
   cortex-cli models               your models, their levels and rates
@@ -90,7 +90,7 @@ fn real_main() -> Result<(), Box<dyn Error>> {
         let mut skip = false;
         for word in arguments.iter().skip(1) {
             if skip { skip = false; continue; }
-            if word == "--mode" { skip = true; continue; }
+            if matches!(word.as_str(), "--mode" | "--model" | "--reasoning") { skip = true; continue; }
             if !word.starts_with("--") { out.push(word.as_str()); }
         }
         out
@@ -160,13 +160,21 @@ fn real_main() -> Result<(), Box<dyn Error>> {
                 config.save()?;
                 println!("{id}: {state}");
             }
-            _ if json => println!("{}", serde_json::to_string_pretty(&config)?),
+            _ if json => {
+                let mut output = serde_json::to_value(&config)?;
+                output["codex_catalog"] = serde_json::to_value(&config.codex_catalog)?;
+                output["codex_discovery_error"] = serde_json::to_value(&config.codex_discovery_error)?;
+                println!("{}", serde_json::to_string_pretty(&output)?);
+            }
             _ => {
+                if let Some(error) = &config.codex_discovery_error { eprintln!("Codex discovery: {error}"); }
                 if config.models.is_empty() {
                     println!("No models found. Log in to an agent CLI (claude, codex or gemini) or start Ollama, then delete {} to detect again.", Config::path()?.display());
                 }
                 for m in &config.models {
                     println!("{} {:<16} {:<7} levels {}-{}  ${:.2}/${:.2} per Mtok{}{}", if m.enabled { "●" } else { "○" }, m.id, m.provider, m.min_level, m.max_level, m.in_per_mtok, m.out_per_mtok, if m.orchestrator { "  orchestrator" } else { "" }, if m.edits { "  edits files" } else { "" });
+                    let reasoning = config.codex_reasoning(&m.id);
+                    if !reasoning.is_empty() { println!("  {reasoning}"); }
                 }
             }
         },
@@ -412,6 +420,18 @@ fn real_main() -> Result<(), Box<dyn Error>> {
         }
         Some(command @ ("run" | "resume")) => {
             let task = plain.join(" ");
+            for name in ["--model", "--reasoning"] {
+                if arguments.iter().any(|arg| arg == name)
+                    && flag(name).is_none_or(|value| value.starts_with("--"))
+                {
+                    return Err(format!("{name} requires a value").into());
+                }
+            }
+            let model = flag("--model");
+            let effort = flag("--reasoning");
+            if model.is_some() || effort.is_some() {
+                config.select_model(model.as_deref().unwrap_or("auto"), effort.as_deref())?;
+            }
             if let Some(mode) = flag("--mode") {
                 if !matches!(mode.as_str(), "eco" | "balanced" | "max") { return Err("Mode is eco, balanced or max".into()); }
                 config.mode = mode;

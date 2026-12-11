@@ -6,7 +6,7 @@ use std::path::Path;
 pub const COMMANDS: &[(&str, &str, &str)] = &[
     ("help", "", "Commands and keyboard shortcuts"),
     ("clear", "", "Clear the screen and start a fresh conversation"),
-    ("model", "[id|auto]", "Pin one model for everything, or let cortex choose (auto)"),
+    ("model", "[id [reasoning]|auto]", "Pin one model for everything, or let cortex choose (auto)"),
     ("models", "[detect]", "List your models; detect finds newly installed ones"),
     ("mode", "[eco|balanced|max]", "How hard to save usage: eco, balanced or max"),
     ("route", "<prompt>", "Score a prompt and show which models would take it"),

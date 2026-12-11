@@ -101,6 +101,12 @@ impl Record {
                 content,
             }])
             .map_err(|err| err.to_string())?;
+        if let Some(&id) = ids.first()
+            && let Ok(Some(tagger)) = crate::tag_runs::memory_tagger()
+        {
+            // Best effort: a failing tagger leaves the entry for the backfill and never fails the write.
+            let _ = self.tag_memory_write(&tagger, id);
+        }
         Ok(ids.first().copied())
     }
 

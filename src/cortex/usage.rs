@@ -94,10 +94,12 @@ impl Record {
     }
 
     /// Totals, per-model usage, per-day spend and the latest runs with every agent they spawned.
+    /// Legacy failed attempts may contain a prompt estimate made without a provider response.
+    /// Keep those rows, but exclude their estimates from reported usage.
     pub fn cortex_usage(&self, since: i64, recent: u32) -> Result<Value> {
         let totals = self.read(|db| {
             db.query_row(
-                "SELECT count(DISTINCT run_id), count(*), coalesce(sum(tokens_in),0), coalesce(sum(tokens_out),0), coalesce(sum(cost_usd),0),
+                "SELECT count(DISTINCT run_id), count(*), coalesce(sum(tokens_in) FILTER (WHERE exact OR status = 'ok'),0), coalesce(sum(tokens_out) FILTER (WHERE exact OR status = 'ok'),0), coalesce(sum(cost_usd),0),
                         coalesce(sum(baseline_usd),0), coalesce(sum(cached),0), coalesce(sum(status != 'ok'),0)
                  FROM cortex_calls WHERE at >= ?1",
                 [since],
@@ -111,7 +113,7 @@ impl Record {
         })?;
         let by_model: Vec<Value> = self.read(|db| {
             let mut statement = db.prepare(
-                "SELECT model, count(*), sum(tokens_in), sum(tokens_out), sum(cost_usd), sum(baseline_usd), sum(millis), sum(status != 'ok'), sum(cached)
+                "SELECT model, count(*), coalesce(sum(tokens_in) FILTER (WHERE exact OR status = 'ok'),0), coalesce(sum(tokens_out) FILTER (WHERE exact OR status = 'ok'),0), sum(cost_usd), sum(baseline_usd), sum(millis), sum(status != 'ok'), sum(cached)
                  FROM cortex_calls WHERE at >= ?1 GROUP BY model ORDER BY sum(cost_usd) DESC, count(*) DESC",
             )?;
             statement
@@ -124,7 +126,7 @@ impl Record {
         })?;
         let by_day: Vec<Value> = self.read(|db| {
             let mut statement = db.prepare(
-                "SELECT date(at, 'unixepoch', 'localtime'), sum(tokens_in + tokens_out), sum(cost_usd), sum(baseline_usd)
+                "SELECT date(at, 'unixepoch', 'localtime'), coalesce(sum(tokens_in + tokens_out) FILTER (WHERE exact OR status = 'ok'),0), sum(cost_usd), sum(baseline_usd)
                  FROM cortex_calls WHERE at >= ?1 GROUP BY 1 ORDER BY 1",
             )?;
             statement
@@ -134,7 +136,7 @@ impl Record {
         // Which level of work went to which model and role: the table to adjust routing from.
         let by_route: Vec<Value> = self.read(|db| {
             let mut statement = db.prepare(
-                "SELECT level, role, model, count(*), sum(tokens_in), sum(tokens_out), sum(cost_usd), sum(baseline_usd), sum(status != 'ok'), sum(cached)
+                "SELECT level, role, model, count(*), coalesce(sum(tokens_in) FILTER (WHERE exact OR status = 'ok'),0), coalesce(sum(tokens_out) FILTER (WHERE exact OR status = 'ok'),0), sum(cost_usd), sum(baseline_usd), sum(status != 'ok'), sum(cached)
                  FROM cortex_calls WHERE at >= ?1 GROUP BY level, role, model ORDER BY level, role, sum(cost_usd) DESC",
             )?;
             statement
@@ -155,7 +157,10 @@ impl Record {
         for (id, started, finished, task, project, mode, level, status) in runs {
             let agents: Vec<Value> = self.read(|db| {
                 let mut statement = db.prepare(
-                    "SELECT agent, role, model, level, task, tokens_in, tokens_out, cost_usd, millis, status, cached FROM cortex_calls WHERE run_id = ?1 ORDER BY id",
+                    "SELECT agent, role, model, level, task,
+                            CASE WHEN exact OR status = 'ok' THEN tokens_in ELSE 0 END,
+                            CASE WHEN exact OR status = 'ok' THEN tokens_out ELSE 0 END,
+                            cost_usd, millis, status, cached FROM cortex_calls WHERE run_id = ?1 ORDER BY id",
                 )?;
                 statement
                     .query_map([id], |row| {
@@ -174,6 +179,37 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_failed_prompt_estimates_are_excluded_without_rewriting_rows() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let run = record.cortex_start_run("task", None, "eco", 1, 1000).unwrap();
+        for (model, exact, status, tokens_in) in [
+            ("failed", false, "error", 100),
+            ("reported", true, "error", 10),
+            ("estimate", false, "ok", 20),
+        ] {
+            record.cortex_add_call(&CallRow {
+                run_id: run, agent: "worker", role: "worker", model, level: 1, task: "task",
+                tokens_in, tokens_out: 0, exact, cost_usd: 0.0, baseline_usd: 0.0,
+                millis: 0, status, cached: false,
+            }, 1001).unwrap();
+        }
+        let report = record.cortex_usage(0, 1).unwrap();
+        assert_eq!(report["totals"]["tokens_in"], 30);
+        assert_eq!(report["totals"]["failed_calls"], 2);
+        assert_eq!(report["by_day"][0]["tokens"], 30);
+        for group in ["by_model", "by_route"] {
+            let failed = report[group].as_array().unwrap().iter().find(|row| row["model"] == "failed").unwrap();
+            assert_eq!(failed["tokens_in"], 0);
+        }
+        assert_eq!(report["recent_runs"][0]["agents"][0]["tokens_in"], 0);
+        let saved: i64 = record.read(|db| db.query_row(
+            "SELECT tokens_in FROM cortex_calls WHERE model = 'failed'", [], |row| row.get(0)
+        )).unwrap();
+        assert_eq!(saved, 100);
+    }
 
     #[test]
     fn totals_savings_and_per_agent_rows_add_up() {
