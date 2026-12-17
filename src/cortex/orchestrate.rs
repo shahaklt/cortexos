@@ -90,6 +90,8 @@ struct Ctx<'a> {
     trees: &'a Mutex<HashMap<String, conductor::Branch>>,
     isolate: bool,
     wt_base: &'a Path,
+    /// The run was split into two or more subtasks (the `subagent` role takes them).
+    split: bool,
 }
 
 impl<'a> Ctx<'a> {
@@ -97,7 +99,7 @@ impl<'a> Ctx<'a> {
     where
         'a: 'b,
     {
-        Ctx { record: self.record, config: self.config, cwd, tx: self.tx, run: self.run, ledger: self.ledger, prefix: self.prefix, board: self.board, client: self.client, models: self.models, trees: self.trees, isolate: self.isolate, wt_base: self.wt_base }
+        Ctx { record: self.record, config: self.config, cwd, tx: self.tx, run: self.run, ledger: self.ledger, prefix: self.prefix, board: self.board, client: self.client, models: self.models, trees: self.trees, isolate: self.isolate, wt_base: self.wt_base, split: self.split }
     }
 }
 
@@ -456,7 +458,14 @@ fn worker_call(ctx: &Ctx, sub: &Sub, prompt: &str) -> Result<String, String> {
     }
     let mut avoid: Vec<String> = Vec::new();
     loop {
-        let Some(spec) = ctx.config.pick_for(level, &avoid, sub.edits) else { return Err("no enabled model can take this".into()) };
+        // Fixed roles first: subtasks of a split run go to the subagent model, the rest to primary;
+        // after a failure, the fallback model.
+        let by_role = if ctx.config.pinned.is_some() { None } else if avoid.is_empty() {
+            if ctx.split { ctx.config.role("subagent", &avoid) } else { ctx.config.role("primary", &avoid) }
+        } else {
+            ctx.config.role("fallback", &avoid)
+        };
+        let Some(spec) = by_role.or_else(|| ctx.config.pick_for(level, &avoid, sub.edits)) else { return Err("no enabled model can take this".into()) };
         match agent_call(ctx, &sub.id, "worker", spec, level, &system, prompt, &sub.task) {
             Ok(done) if !done.text.trim().is_empty() => return Ok(done.text),
             failure => {
@@ -610,7 +619,7 @@ fn run_inner(record: &Record, config: &Config, task: &str, cwd: &Path, tx: &Send
         return Err("Approval mode `ask` holds changes on a git branch, so this folder needs to be a git repository. Use `/approval edits` here, or `git init`.".into());
     }
     let isolate = (config.isolate || ask) && in_git;
-    let mut ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix, board: &board, client: &client, models: &models, trees: &trees, isolate: false, wt_base: &wt_base };
+    let mut ctx = Ctx { record, config, cwd, tx, run, ledger: &ledger, prefix: &prefix, board: &board, client: &client, models: &models, trees: &trees, isolate: false, wt_base: &wt_base, split: false };
 
     // Easy work skips the planner: planning is tokens too.
     let planner = if level >= Level::Heavy { config.pick_orchestrator(level) } else { None };
@@ -640,6 +649,7 @@ where level is 1 (trivial) to 4 (hard). Use a single subtask if the work is not 
         }
     }
     ctx.isolate = isolate && (ask || subs.iter().filter(|s| s.edits).count() >= 2);
+    ctx.split = subs.len() >= 2;
     let mut finished: HashMap<String, Result<String, String>> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     if let Some(cp) = &resume {
@@ -916,7 +926,31 @@ mod tests {
     }
 
     fn command(id: &str, level: (u8, u8), price: f64, orchestrator: bool, line: &str) -> ModelSpec {
-        ModelSpec { id: id.into(), provider: "command".into(), model: String::new(), command: Some(line.into()), base_url: None, key_env: None, min_level: level.0, max_level: level.1, in_per_mtok: price, out_per_mtok: price, orchestrator, edits: false, enabled: true }
+        ModelSpec { id: id.into(), provider: "command".into(), model: String::new(), command: Some(line.into()), base_url: None, key_env: None, min_level: level.0, max_level: level.1, in_per_mtok: price, out_per_mtok: price, orchestrator, edits: false, enabled: true, effort: None }
+    }
+
+    #[test]
+    fn roles_override_cost_picking_and_subtasks_go_to_the_subagent() {
+        let directory = tempfile::tempdir().unwrap();
+        let record = Record::open(&directory.path().join("record.db")).unwrap();
+        let line = fake(directory.path());
+        let config = Config {
+            models: vec![command("cheap", (1, 2), 1.0, false, &line), command("big", (3, 4), 20.0, true, &line)],
+            primary: Some("big".into()),
+            subagent: Some("cheap".into()),
+            ..Config::default()
+        };
+        let (tx, rx) = channel();
+        let task = "Redesign the whole codebase's storage layer end to end: find the race condition, optimize performance, and migrate from scratch";
+        let result = run(&record, &config, task, directory.path(), &tx).unwrap();
+        assert!(result.ok, "{result:?}");
+        let started: Vec<(String, String)> = rx.try_iter().filter_map(|e| match e { Event::AgentStarted { agent, model, .. } => Some((agent, model)), _ => None }).collect();
+        let model_of = |agent: &str| started.iter().find(|(a, _)| a == agent).map(|(_, m)| m.clone()).unwrap();
+        assert_eq!(model_of("planner"), "big");
+        // Subtask b is level 3, which cost-based picking gives to "big"; the subagent role overrides that.
+        assert_eq!(model_of("a"), "cheap");
+        assert_eq!(model_of("b"), "cheap");
+        assert_eq!(model_of("c"), "cheap");
     }
 
     #[test]

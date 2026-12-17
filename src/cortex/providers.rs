@@ -179,7 +179,7 @@ const API_CREDENTIALS: &[&str] = &[
 /// Starts an agent CLI on the user's subscription login: API credentials are removed from its
 /// environment unless the user opted in, so a stray key in the shell can never turn usage into spend.
 fn agent_cli(program: &str, config: &Config, cwd: &Path) -> Command {
-    let mut command = Command::new(program);
+    let mut command = Command::new(config.agent_path(program));
     command.current_dir(cwd);
     if !config.allow_api_keys {
         for name in API_CREDENTIALS {
@@ -363,6 +363,9 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             if !spec.model.is_empty() {
                 command.args(["--model", &spec.model]);
             }
+            if let Some(effort) = &spec.effort {
+                command.args(["--effort", effort]);
+            }
             if config.guard {
                 command.args(["--disallowedTools", "Bash(git push:*)", "Bash(gh:*)", "Bash(npm publish:*)"]);
             }
@@ -388,7 +391,7 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
             Ok(done)
         }
         "codex" => {
-            let effort = config.codex_effort.as_deref().filter(|_| config.pinned.as_deref() == Some(&spec.id));
+            let effort = config.codex_effort.as_deref().filter(|_| config.pinned.as_deref() == Some(&spec.id)).or(spec.effort.as_deref());
             if let Some(effort) = effort {
                 config.validate_effort(spec, effort)?;
             }
@@ -560,7 +563,7 @@ mod tests {
 
     #[test]
     fn cancelling_kills_a_running_agent_quickly() {
-        let spec = ModelSpec { id: "slow".into(), provider: "command".into(), model: String::new(), command: Some("sleep 30".into()), base_url: None, key_env: None, min_level: 1, max_level: 4, in_per_mtok: 0.0, out_per_mtok: 0.0, orchestrator: false, edits: false, enabled: true };
+        let spec = ModelSpec { id: "slow".into(), provider: "command".into(), model: String::new(), command: Some("sleep 30".into()), base_url: None, key_env: None, min_level: 1, max_level: 4, in_per_mtok: 0.0, out_per_mtok: 0.0, orchestrator: false, edits: false, enabled: true, effort: None };
         let config = Config::default();
         let flag = config.cancel.clone();
         std::thread::spawn(move || {
@@ -622,7 +625,7 @@ mod tests {
 
     #[test]
     fn api_models_are_refused_on_a_subscription_only_config() {
-        let spec = ModelSpec { id: "x".into(), provider: "openai".into(), model: "m".into(), command: None, base_url: None, key_env: Some("K".into()), min_level: 1, max_level: 4, in_per_mtok: 0.0, out_per_mtok: 0.0, orchestrator: false, edits: false, enabled: true };
+        let spec = ModelSpec { id: "x".into(), provider: "openai".into(), model: "m".into(), command: None, base_url: None, key_env: Some("K".into()), min_level: 1, max_level: 4, in_per_mtok: 0.0, out_per_mtok: 0.0, orchestrator: false, edits: false, enabled: true, effort: None };
         let error = complete(&spec, &Config::default(), "", "hi", Path::new(".")).err().unwrap();
         assert!(error.contains("subscriptions only"), "{error}");
     }

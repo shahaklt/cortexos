@@ -41,6 +41,9 @@ pub struct ModelSpec {
     pub edits: bool,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Reasoning effort sent with every call (`claude --effort`, Codex `model_reasoning_effort`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 fn default_auto_update() -> String {
@@ -170,6 +173,19 @@ pub struct Config {
     /// Extra context for one run (attached files and skills, the previous exchange), after the shared memory.
     #[serde(skip)]
     pub extra_context: String,
+    /// Fixed roles, by model id, that override cost-based picking when set: `primary` plans and
+    /// takes single-piece work, `subagent` takes the subtasks of a parallel plan, and `fallback`
+    /// takes over when either fails.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<String>,
+    /// Absolute paths for agent CLIs that should not come from PATH (e.g. a newer `codex` bundled
+    /// with an app), keyed by program name.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub agent_paths: std::collections::BTreeMap<String, String>,
     /// A model the user pinned for this session: it takes every task and planning call.
     #[serde(skip)]
     pub pinned: Option<String>,
@@ -185,6 +201,10 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             models: Vec::new(),
+            primary: None,
+            fallback: None,
+            subagent: None,
+            agent_paths: Default::default(),
             mode: "balanced".into(),
             budget_usd_day: None,
             brief_tokens: 1200,
@@ -227,7 +247,7 @@ impl Default for Config {
 fn spec(id: &str, provider: &str, model: &str, levels: (u8, u8), rates: (f64, f64), orchestrator: bool, edits: bool) -> ModelSpec {
     ModelSpec {
         id: id.into(), provider: provider.into(), model: model.into(), command: None, base_url: None, key_env: None,
-        min_level: levels.0, max_level: levels.1, in_per_mtok: rates.0, out_per_mtok: rates.1, orchestrator, edits, enabled: true,
+        min_level: levels.0, max_level: levels.1, in_per_mtok: rates.0, out_per_mtok: rates.1, orchestrator, edits, enabled: true, effort: None,
     }
 }
 
@@ -332,7 +352,7 @@ impl Config {
     }
 
     pub fn refresh_codex(&mut self) {
-        if !on_path("codex") { return; }
+        if !on_path("codex") && self.agent_paths.get("codex").is_none() { return; }
         let result = std::env::current_dir().map_err(|err| err.to_string()).and_then(|cwd| {
             super::providers::codex_rpc(self, &cwd, |call| {
                 let account = call("account/read", serde_json::json!({}))?;
@@ -475,6 +495,9 @@ impl Config {
         if let Some(pinned) = self.models.iter().find(|m| m.enabled && self.pinned.as_deref() == Some(m.id.as_str()) && !avoid.contains(&m.id)) {
             return Some(pinned);
         }
+        if let Some(model) = self.role("primary", avoid).or_else(|| self.role("fallback", avoid)).filter(|m| !edits || m.edits) {
+            return Some(model);
+        }
         let effective = match self.mode.as_str() {
             "eco" => level.down(),
             "max" => level.up(),
@@ -501,10 +524,25 @@ impl Config {
         })
     }
 
+    /// The program to run for an agent CLI: its configured path, else the name (found on PATH).
+    pub fn agent_path(&self, program: &str) -> String {
+        self.agent_paths.get(program).cloned().unwrap_or_else(|| program.to_owned())
+    }
+
+    /// The enabled model a role names (`primary`, `fallback`, `subagent`), unless avoided.
+    pub fn role(&self, role: &str, avoid: &[String]) -> Option<&ModelSpec> {
+        let id = match role { "primary" => &self.primary, "fallback" => &self.fallback, "subagent" => &self.subagent, _ => return None };
+        let id = id.as_deref()?;
+        self.models.iter().find(|m| m.id == id && m.enabled && !avoid.contains(&m.id))
+    }
+
     /// Who plans and combines: an orchestrator-capable model that covers the whole task's level.
     pub fn pick_orchestrator(&self, level: Level) -> Option<&ModelSpec> {
         if let Some(pinned) = self.models.iter().find(|m| m.enabled && self.pinned.as_deref() == Some(m.id.as_str())) {
             return Some(pinned);
+        }
+        if let Some(primary) = self.role("primary", &[]) {
+            return Some(primary);
         }
         let capable = |m: &&ModelSpec| self.auto_model(m) && m.orchestrator;
         let by_cost = |a: &&ModelSpec, b: &&ModelSpec| a.blended().total_cmp(&b.blended());
@@ -538,6 +576,22 @@ mod tests {
             ..Config::default()
         }
     }
+    #[test]
+    fn roles_beat_cost_picking_and_fall_back_when_avoided() {
+        let mut config = Config::default();
+        config.models.push(spec("cheap", "command", "", (1, 4), (1.0, 1.0), true, true));
+        config.models.push(spec("fancy", "command", "", (1, 4), (50.0, 50.0), true, true));
+        assert_eq!(config.pick_for(Level::Light, &[], false).unwrap().id, "cheap");
+        config.primary = Some("fancy".into());
+        config.fallback = Some("cheap".into());
+        assert_eq!(config.pick_for(Level::Light, &[], false).unwrap().id, "fancy");
+        assert_eq!(config.pick_for(Level::Light, &["fancy".into()], false).unwrap().id, "cheap");
+        assert_eq!(config.pick_orchestrator(Level::Heavy).unwrap().id, "fancy");
+        config.agent_paths.insert("codex".into(), "/opt/codex".into());
+        assert_eq!(config.agent_path("codex"), "/opt/codex");
+        assert_eq!(config.agent_path("claude"), "claude");
+    }
+
     #[test]
     fn codex_and_agy_catalogs_become_one_model_each() {
         let model: CodexModel = serde_json::from_str(r#"{"model":"gpt-test","hidden":true,"isDefault":false,"defaultReasoningEffort":"low","supportedReasoningEfforts":[{"reasoningEffort":"low","description":"fast"}]}"#).unwrap();
