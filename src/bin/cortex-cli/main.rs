@@ -4,6 +4,7 @@
 
 mod agents_cmd;
 mod backup_cmd;
+mod grid;
 mod tui;
 
 use cortexos::Record;
@@ -33,7 +34,8 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli update [check]       install the newest release (or just check); also runs by itself once a day
   cortex-cli auto-update install|notify|off
                                   what the daily check does (default install)
-  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli agents [watch|show|open <run> <id>]
+  cortex-cli night [on|off|status|ideas|run|report|skip WORD|wake HH:MM]\n                                  while you sleep, continue unfinished projects with leftover usage\n  cortex-cli pilot [start|once|status|orders|skills|playbooks|plan|add|run|swarm|arena|go|retry|drop|event|log|stop|reset|mode]\n                                  work through a backlog on its own: skills with schedule:, orders, parallel stages\n  cortex-cli grid [LOADOUT]       every task in its own terminal, all visible at once (loadouts in ~/.config/cortexos/loadouts.json; Alt+? help)
+  cortex-cli agents [watch|show|open <run> <id>]
                                   what each agent is doing, over time
   cortex-cli tag               tag every node with a small local model
   cortex-cli nodes <words>     one-line lookup by topic or keyword
@@ -98,6 +100,9 @@ fn real_main() -> Result<(), Box<dyn Error>> {
         out
     };
     let json = arguments.iter().any(|a| a == "--json");
+    if arguments.first().map(String::as_str) == Some("grid") {
+        return grid::run(arguments.get(1).cloned());
+    }
     let mut config = Config::load()?;
     match arguments.first().map(String::as_str) {
         None | Some("tui") => return tui::run(config),
