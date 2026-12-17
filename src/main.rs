@@ -1,6 +1,11 @@
 use cortexos::Record;
 use std::{error::Error, path::PathBuf};
 
+const USAGE: &str = "Usage: cortexos <database> [FTS5 query | --import-shell-history <format> <path> | --import-git <repo> | --watch-files <root>]
+       cortexos --default-record [options]   use the default record location
+       cortexos agent|background|backup|grab|open|mcp [args]
+       cortexos --help | -h                  show this text";
+
 fn main() -> Result<(), Box<dyn Error>> {
     {
         let first: Vec<String> = std::env::args().skip(1).take(1).collect();
@@ -33,11 +38,13 @@ fn main() -> Result<(), Box<dyn Error>> {
             _ => {}
         }
     }
+    if matches!(std::env::args().nth(1).as_deref(), Some("--help" | "-h")) {
+        println!("{USAGE}");
+        return Ok(());
+    }
     let mut arguments = std::env::args_os().skip(1).peekable();
     let Some(path) = arguments.next().map(PathBuf::from) else {
-        eprintln!(
-            "Usage: cortexos <database> [FTS5 query | --import-shell-history <format> <path> | --import-git <repo> | --watch-files <root>]"
-        );
+        eprintln!("{USAGE}");
         std::process::exit(2);
     };
     let path = match path.to_str() {
