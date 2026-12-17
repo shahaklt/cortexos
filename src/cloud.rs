@@ -103,7 +103,7 @@ impl Record {
         Ok(S3 {
             endpoint: self.cloud_get("endpoint").ok_or("Cloud sync is not set up")?,
             bucket: self.cloud_get("bucket").unwrap_or_default(),
-            region: "auto".into(),
+            region: crate::s3::region_for(&self.cloud_get("endpoint").unwrap_or_default()),
             access: self.cloud_get("access").unwrap_or_default(),
             secret: String::from_utf8(secret)?,
         })

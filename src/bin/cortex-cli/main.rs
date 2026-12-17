@@ -499,7 +499,7 @@ fn cloud_command(record: &cortexos::Record, plain: &[&str], json: bool, flag: &d
                     let access = flag("--key-id").ok_or("--key-id is required")?;
                     let secret = match std::env::var("CORTEX_R2_SECRET") { Ok(s) => s, Err(_) => cortexos::backup::read_passphrase("R2 secret access key: ")? };
                     let passphrase = cortexos::backup::read_passphrase("Encryption passphrase (12+ characters; the cloud never sees it, and it cannot be recovered): ")?;
-                    let store = cortexos::s3::S3 { endpoint: endpoint.clone(), bucket: bucket.clone(), region: "auto".into(), access: access.clone(), secret: secret.clone() };
+                    let store = cortexos::s3::S3 { endpoint: endpoint.clone(), bucket: bucket.clone(), region: cortexos::s3::region_for(&endpoint), access: access.clone(), secret: secret.clone() };
                     println!("{}", record.cloud_setup(&store, &endpoint, &bucket, &access, &secret, &passphrase)?);
                     let report = record.cloud_sync(&store)?;
                     println!("first sync: pushed {} segment(s), pulled {} segment(s)", report.pushed_segments, report.pulled_segments);

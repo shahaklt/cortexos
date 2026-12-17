@@ -77,6 +77,17 @@ pub fn authorization(method: &str, path: &str, query: &[(String, String)], heade
     format!("AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={names}, Signature={}", hex(&hmac(&key, to_sign.as_bytes())))
 }
 
+/// SigV4 region for an endpoint: AWS S3 hosts name it (`s3.us-east-1.amazonaws.com`); R2 and
+/// other S3 services take "auto".
+pub fn region_for(endpoint: &str) -> String {
+    let host = endpoint.trim_start_matches("https://").trim_start_matches("http://").split('/').next().unwrap_or_default();
+    match host.strip_suffix(".amazonaws.com").and_then(|rest| rest.strip_prefix("s3.").or_else(|| rest.strip_prefix("s3-"))) {
+        Some(region) if !region.is_empty() => region.to_owned(),
+        Some(_) | None if host == "s3.amazonaws.com" => "us-east-1".to_owned(),
+        _ => "auto".to_owned(),
+    }
+}
+
 pub struct S3 {
     /// `https://<account>.r2.cloudflarestorage.com`
     pub endpoint: String,
@@ -222,6 +233,13 @@ impl Store for DirStore {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn region_from_endpoint() {
+        assert_eq!(super::region_for("https://s3.us-east-1.amazonaws.com"), "us-east-1");
+        assert_eq!(super::region_for("https://s3.amazonaws.com"), "us-east-1");
+        assert_eq!(super::region_for("https://abc123.r2.cloudflarestorage.com"), "auto");
+    }
+
     use super::*;
 
     #[test]
