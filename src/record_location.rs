@@ -112,6 +112,27 @@ fn open_directory(directory: &Path) -> io::Result<fs::File> {
     }
 }
 
+/// The vault mount point from `~/.config/cortexos/data-home`, if set. The volume holds a
+/// `.cortexos-vault` marker, so a locked (unmounted) vault is refused instead of used.
+#[cfg(target_os = "macos")]
+fn configured_vault() -> io::Result<Option<PathBuf>> {
+    let Some(home) = env::var_os("HOME").map(PathBuf::from) else { return Ok(None) };
+    vault_for_home(&home)
+}
+
+#[cfg(target_os = "macos")]
+fn vault_for_home(home: &Path) -> io::Result<Option<PathBuf>> {
+    let Ok(text) = fs::read_to_string(home.join(".config/cortexos/data-home")) else { return Ok(None) };
+    let vault = PathBuf::from(text.trim());
+    if !vault.is_absolute() {
+        return Ok(None);
+    }
+    if !vault.join(".cortexos-vault").is_file() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("The cortexOS vault at {} is locked. Run: cortex-vault unlock", vault.display())));
+    }
+    Ok(Some(vault))
+}
+
 fn platform_data_root() -> io::Result<PathBuf> {
     #[cfg(target_os = "macos")]
     {
@@ -120,6 +141,11 @@ fn platform_data_root() -> io::Result<PathBuf> {
             .filter(|path| path.is_absolute())
         {
             return Ok(override_dir);
+        }
+        // An encrypted vault, when one is configured: ~/.config/cortexos/data-home names its mount
+        // point. Fail closed while it is locked, so nothing is ever written outside it.
+        if let Some(vault) = configured_vault()? {
+            return Ok(vault);
         }
         return env::var_os("HOME")
             .map(PathBuf::from)
@@ -326,6 +352,23 @@ fn has_baloo_exclusion(directory: &Path, output: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_configured_vault_is_used_only_while_mounted() {
+        let home = tempfile::tempdir().unwrap();
+        let vault = tempfile::tempdir().unwrap();
+        // No pointer file: the normal location applies.
+        assert_eq!(vault_for_home(home.path()).unwrap(), None);
+        fs::create_dir_all(home.path().join(".config/cortexos")).unwrap();
+        fs::write(home.path().join(".config/cortexos/data-home"), format!("{}\n", vault.path().display())).unwrap();
+        // Pointer set but the marker is missing (volume not mounted): refuse rather than fall back.
+        let error = vault_for_home(home.path()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        // Mounted: the vault is the data home.
+        fs::write(vault.path().join(".cortexos-vault"), b"").unwrap();
+        assert_eq!(vault_for_home(home.path()).unwrap(), Some(vault.path().to_path_buf()));
+    }
 
     #[test]
     fn detects_known_cloud_sync_roots_across_platforms() {

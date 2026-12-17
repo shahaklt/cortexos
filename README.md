@@ -46,6 +46,13 @@ does both once.
 Pause everything or one source at any time from the Capture panel, or with
 `cortexos --default-record --capture-pause [source]`.
 
+## Keep the record on an encrypted volume (macOS)
+
+To keep the record on an encrypted volume, create one (for example an encrypted disk image), put
+an empty `.cortexos-vault` file at its top level, and write its mount point into
+`~/.config/cortexos/data-home`. cortexOS then stores its record there. While the volume is
+unmounted it refuses to start instead of writing anywhere else.
+
 ## Link your devices
 
 Keep one device always on (the hub) and pair the others to it. They stream to each other directly,
