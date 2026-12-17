@@ -26,8 +26,8 @@ use ratatui::crossterm::event::{KeyboardEnhancementFlags, PopKeyboardEnhancement
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
-use render::{label, markdown, uw, wrap_hard, wrap_spans};
+use ratatui::widgets::{Block, Borders, Clear, Paragraph};
+use render::{uw, wrap_hard};
 use std::collections::VecDeque;
 use std::error::Error;
 use std::path::PathBuf;
@@ -37,6 +37,9 @@ use std::time::{Duration, Instant};
 use theme::Theme;
 
 mod agents_view;
+mod view;
+#[cfg(test)]
+mod testkit;
 
 pub(crate) const SPINNER: [&str; 8] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"];
 
@@ -61,7 +64,6 @@ pub(crate) struct Agent {
     pub role: String,
     pub model: String,
     pub level: u8,
-    #[allow(dead_code)]
     pub task: String,
     pub state: AgentState,
     pub text: String,
@@ -117,6 +119,32 @@ enum Dash {
 enum Bg {
     Shell(usize, String),
     Update(Result<String, String>),
+    /// Startup work that used to block the first frame, finished off the UI thread.
+    Stats(Stats),
+    Skills(Vec<String>),
+    Branch(String),
+    Held(Vec<String>),
+    /// The model list after the slow probes (Codex, agy) ran.
+    Models(Box<Config>),
+}
+
+/// Usage numbers for the dashboard and the welcome screen.
+struct Stats {
+    week: Vec<u64>,
+    runs: Vec<(i64, String)>,
+    day_spent: f64,
+}
+
+impl Stats {
+    fn load(record: &Record) -> Option<Stats> {
+        let report = record.cortex_usage(now() - 7 * 86_400, 12).ok()?;
+        let days: Vec<u64> = report["by_day"].as_array().map(|a| a.iter().map(|d| d["tokens"].as_u64().unwrap_or(0)).collect()).unwrap_or_default();
+        let take = days.len().min(7);
+        let mut week = vec![0u64; 7];
+        week.splice(7 - take.., days[days.len() - take..].iter().copied());
+        let runs = report["recent_runs"].as_array().map(|a| a.iter().filter_map(|r| Some((r["id"].as_i64()?, r["task"].as_str()?.chars().take(60).collect()))).collect()).unwrap_or_default();
+        Some(Stats { week, runs, day_spent: record.cortex_spent_since(now() - 86_400).unwrap_or(0.0) })
+    }
 }
 
 #[derive(Default)]
@@ -232,6 +260,11 @@ pub(crate) struct App {
     pub feed: VecDeque<Feed>,
     pub week: Vec<u64>,
     pub day_spent: f64,
+    /// False until the first usage numbers arrive, so the screen never shows a made-up $0.00.
+    stats_loaded: bool,
+    /// Startup messages still on their way (stats, skills, branch, models).
+    startup_pending: u8,
+    cache: view::SharedCache,
     pub frame: usize,
     branch: String,
     born: Instant,
@@ -271,24 +304,17 @@ impl App {
     }
 
     fn refresh_stats(&mut self) {
-        let since = now() - 7 * 86_400;
-        if let Ok(report) = self.record.cortex_usage(since, 12) {
-            let today = (now() / 86_400) as i64;
-            let mut week = vec![0u64; 7];
-            for day in report["by_day"].as_array().into_iter().flatten() {
-                if let Some(date) = day["day"].as_str() {
-                    // days are local dates; place them by position from the newest
-                    let _ = date;
-                }
-            }
-            let days: Vec<u64> = report["by_day"].as_array().map(|a| a.iter().map(|d| d["tokens"].as_u64().unwrap_or(0)).collect()).unwrap_or_default();
-            let take = days.len().min(7);
-            week.splice(7 - take.., days[days.len() - take..].iter().copied());
-            let _ = today;
-            self.week = week;
-            self.runs = report["recent_runs"].as_array().map(|a| a.iter().filter_map(|r| Some((r["id"].as_i64()?, r["task"].as_str()?.chars().take(60).collect()))).collect()).unwrap_or_default();
+        if let Some(stats) = Stats::load(&self.record) {
+            self.apply_stats(stats);
         }
-        self.day_spent = self.record.cortex_spent_since(now() - 86_400).unwrap_or(0.0);
+    }
+
+    fn apply_stats(&mut self, stats: Stats) {
+        self.week = stats.week;
+        self.runs = stats.runs;
+        self.day_spent = stats.day_spent;
+        self.stats_loaded = true;
+        self.dirty = true;
     }
 
     fn refresh_skills(&mut self) {
@@ -445,8 +471,13 @@ impl App {
         self.popup = popup;
     }
 
+    /// Looks for held changes on a thread: it runs git, which must not stall the screen.
     fn refresh_held(&mut self) {
-        self.held_files = cortexos::cortex::held::find(None).map(|h| cortexos::cortex::held::files(&h)).unwrap_or_default();
+        let tx = self.bg_tx.clone();
+        std::thread::spawn(move || {
+            let files = cortexos::cortex::held::find(None).map(|h| cortexos::cortex::held::files(&h)).unwrap_or_default();
+            let _ = tx.send(Bg::Held(files));
+        });
     }
 
     /// Takes the highlighted entry. Returns true when the prompt should now be submitted.
@@ -645,6 +676,7 @@ impl App {
             "agents" => self.agents_view = Some(agents_view::AgentsView::new()),
             "clear" => {
                 self.items.clear();
+                self.cache.get_mut().clear();
                 self.items.push(Item::Welcome);
                 self.last_exchange = None;
                 self.attached.clear();
@@ -774,7 +806,7 @@ impl App {
             "todo" | "connect" => self.user_tool_command(&name, &rest),
             "theme" => match Theme::named(&arg) {
                 Some(theme) => { self.theme = theme; self.dirty = true; }
-                None => self.notice(format!("theme: {} (dark, light or mono)", self.theme.name)),
+                None => self.notice(format!("theme: {} (dark, light or mono; start with NO_COLOR=1 or CORTEX_THEME=light to pick one up front)", self.theme.name)),
             },
             "permissions" | "plan" | "approval" => {
                 let value = if name == "plan" { "plan" } else { arg.as_str() };
@@ -1110,255 +1142,17 @@ impl App {
             _ => {}
         }
     }
+}
 
-    // ───────────────────────── drawing
-
-    fn run_lines(&self, run: &Run, w: usize, out: &mut Vec<Line<'static>>) {
-        let th = &self.theme;
-        let dim = Style::default().fg(th.dim);
-        let text = Style::default().fg(th.text);
-        if let Some((score, level, why)) = &run.assessed {
-            out.push(Line::from(vec![
-                Span::styled("◆ ", Style::default().fg(th.accent)),
-                Span::styled(format!("difficulty {score} → {}", level.name()), Style::default().fg(th.level(level.number())).add_modifier(Modifier::BOLD)),
-                Span::styled(format!("  {}", truncate(why, w.saturating_sub(30))), dim),
-            ]));
+impl App {
+    fn new(config: Config, record: Arc<Record>, cwd: PathBuf, history: Vec<String>, history_path: Option<PathBuf>) -> App {
+        let (bg_tx, bg_rx) = channel();
+        App {
+            cfg: config, cwd, record, theme: Theme::detect(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
+            history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
+            verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), agents_view: None, feed: VecDeque::new(),
+            week: vec![], day_spent: 0.0, stats_loaded: false, startup_pending: 0, cache: Default::default(), frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now(), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None, setup: None,
         }
-        if let Some(memory) = &run.memory {
-            out.push(Line::from(vec![Span::styled("  ⎿ ", dim), Span::styled("memory  ", Style::default().fg(th.ok)), Span::styled(truncate(memory, w.saturating_sub(14)), dim)]));
-        }
-        if run.plan.len() > 1 {
-            out.push(Line::from(Span::styled(format!("  plan: {} subtasks", run.plan.len()), dim)));
-            for (id, task, level) in &run.plan {
-                out.push(Line::from(vec![Span::styled(format!("   ▸ {id} "), Style::default().fg(th.level(*level))), Span::styled(truncate(task, w.saturating_sub(12)), dim)]));
-            }
-        }
-        for note in &run.notes {
-            out.push(Line::from(Span::styled(format!("  ! {note}"), Style::default().fg(th.warn))));
-        }
-        for a in &run.agents {
-            let (icon, color) = match a.state {
-                AgentState::Running => (SPINNER[self.frame % SPINNER.len()], th.accent),
-                AgentState::Done => ("✓", th.ok),
-                AgentState::Failed => ("✗", th.bad),
-            };
-            let elapsed = a.ended.unwrap_or_else(Instant::now).duration_since(a.started).as_secs_f32();
-            let dots = format!("{}{}", "▰".repeat(a.level as usize), "▱".repeat(4usize.saturating_sub(a.level as usize)));
-            out.push(Line::from(vec![
-                Span::styled(format!("  {icon} "), Style::default().fg(color)),
-                Span::styled(format!("{:<8}", truncate(&a.id, 8)), text.add_modifier(Modifier::BOLD)),
-                Span::styled(format!("{:<14}", truncate(&a.model, 14)), Style::default().fg(self.model_color(&a.model))),
-                Span::styled(format!("{dots} "), Style::default().fg(th.level(a.level))),
-                Span::styled(if a.cached { "cached".to_owned() } else { format!("{} tok", compact(a.tin + a.tout)) }, text),
-                Span::styled(format!("  {elapsed:.1}s"), dim),
-            ]));
-            let mut counts: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
-            for (kind, _) in a.acts.iter().filter(|(k, _)| !matches!(k.as_str(), "think" | "usage")) { *counts.entry(kind.as_str()).or_default() += 1; }
-            let shown: Vec<&(String, String)> = if self.verbose || a.state == AgentState::Running { a.acts.iter().filter(|(k, _)| k != "think").collect() } else { vec![] };
-            let skip = if self.verbose { 0 } else { shown.len().saturating_sub(3) };
-            for (kind, detail) in shown.into_iter().skip(skip) {
-                out.push(Line::from(vec![Span::styled("      ⎿ ", dim), Span::styled(format!("{kind:<7}"), Style::default().fg(th.kind(kind))), Span::styled(truncate(detail, w.saturating_sub(18)), text)]));
-            }
-            if a.state != AgentState::Running && !self.verbose && !counts.is_empty() {
-                let summary = counts.iter().map(|(k, n)| format!("{n} {k}")).collect::<Vec<_>>().join(" · ");
-                out.push(Line::from(vec![Span::styled("      ⎿ ", dim), Span::styled(summary, dim)]));
-            }
-            if self.verbose && a.state != AgentState::Running && !a.text.is_empty() {
-                for line in a.text.lines().take(14) { out.push(Line::from(Span::styled(format!("      │ {}", truncate(line, w.saturating_sub(10))), dim))); }
-            }
-        }
-        if let Some((ok, result)) = &run.result {
-            out.push(Line::default());
-            if *ok { out.extend(markdown(result, th, w, "  ")); } else { out.extend(markdown(result, &Theme { text: th.bad, ..*th }, w, "  ")); }
-        }
-        if let Some(footer) = &run.footer {
-            out.push(Line::from(Span::styled(format!("  {footer}"), dim)));
-        }
-    }
-
-    fn transcript(&self, width: usize) -> Vec<Line<'static>> {
-        let th = &self.theme;
-        let dim = Style::default().fg(th.dim);
-        let w = width.saturating_sub(2).max(20);
-        let mut out: Vec<Line<'static>> = Vec::new();
-        for item in &self.items {
-            match item {
-                Item::Welcome => {
-                    let t = self.seconds();
-                    let animate = self.animated() && t < 3.0;
-                    let shown = |k: f32| !animate || t >= k;
-                    out.push(Line::raw(""));
-                    if !self.animated() { out.push(Line::from(Span::styled("cortex", Style::default().add_modifier(Modifier::BOLD)))); }
-                    else if w >= fx::LOGO_WIDTH + 1 { out.extend(fx::logo(t, th.brand[0], th.text, animate, false)); }
-                    else if w >= fx::SMALL_WIDTH + 1 { out.extend(fx::logo(t, th.brand[0], th.text, animate, true)); }
-                    else { out.push(Line::from(fx::wordmark(t, &th.brand, animate))); }
-                    out.push(Line::from(Span::styled("many models, one memory, the least usage", dim)));
-                    out.push(Line::raw(""));
-                    let row = |k: &str, v: Vec<Span<'static>>| { let mut spans = vec![Span::styled(format!("{k:<8}"), dim)]; spans.extend(v); Line::from(spans) };
-                    if shown(0.7) {
-                        let mut models: Vec<Span<'static>> = Vec::new();
-                        for m in self.cfg.models.iter().filter(|m| m.enabled) {
-                            models.push(Span::styled(m.id.clone(), Style::default().fg(self.model_color(&m.id))));
-                            models.push(Span::styled(format!(" L{}-{}  ", m.min_level, m.max_level), dim));
-                        }
-                        if models.is_empty() { models.push(Span::styled("none found: /login, then /models detect", Style::default().fg(th.warn))); }
-                        out.push(row("models", models));
-                    }
-                    if shown(0.85) {
-                        let mut place = vec![Span::styled(truncate(&self.cwd.display().to_string().replacen(&std::env::var("HOME").unwrap_or_default(), "~", 1), 48), Style::default().fg(th.text))];
-                        if !self.branch.is_empty() { place.push(Span::styled(format!("  {}", self.branch), Style::default().fg(th.text))); }
-                        out.push(row("folder", place));
-                    }
-                    if shown(1.0) {
-                        let power = if self.cfg.power { "power on" } else { "power off" };
-                        out.push(row("mode", vec![Span::styled(format!("{}  {}  ", self.cfg.mode, self.cfg.approval), Style::default().fg(th.text)), Span::styled(power, Style::default().fg(if self.cfg.power { th.warn } else { th.dim }))]));
-                    }
-                    if shown(1.15) {
-                        out.push(row("today", vec![Span::styled(format!("${:.2}", self.day_spent), Style::default().fg(th.text)), Span::styled(self.cfg.budget_usd_day.map_or(String::new(), |b| format!(" of ${b:.2}")), dim), Span::styled(format!("   week {} tok", compact(self.week.iter().sum())), dim)]));
-                    }
-                    if shown(1.3) { out.push(row("keys", vec![Span::styled("/ commands   @ file   ! shell   # remember   ? help", dim)])); }
-                    out.push(Line::raw(""));
-                }
-                Item::User(text) => {
-                    for (i, line) in text.lines().enumerate() {
-                        out.extend(wrap_spans(&[Span::styled(line.to_owned(), Style::default().fg(th.text).add_modifier(Modifier::BOLD))], w, if i == 0 { "› " } else { "  " }, "  ", Style::default().fg(th.accent)));
-                    }
-                }
-                Item::Notice(text) => out.extend(wrap_spans(&[Span::styled(text.clone(), dim)], w, "  ", "  ", dim)),
-                Item::Error(text) => out.extend(wrap_spans(&[Span::styled(text.clone(), Style::default().fg(th.bad))], w, "✗ ", "  ", Style::default().fg(th.bad))),
-                Item::Text(text) => out.extend(markdown(text, th, w, "  ")),
-                Item::Table(title, rows) => {
-                    out.push(Line::from(Span::styled(format!("  {}", label(title)), Style::default().fg(th.accent).add_modifier(Modifier::BOLD))));
-                    let key_w = rows.iter().map(|(k, _)| uw(k)).max().unwrap_or(0).min(34);
-                    for (k, v) in rows {
-                        let pad = " ".repeat(key_w.saturating_sub(uw(k)));
-                        out.extend(wrap_spans(&[Span::styled(v.clone(), dim)], w, &format!("  {k}{pad}  "), &format!("  {}  ", " ".repeat(key_w)), Style::default().fg(th.text)));
-                    }
-                }
-                Item::Shell { cmd, out: output, running } => {
-                    out.push(Line::from(vec![Span::styled("! ", Style::default().fg(th.ok)), Span::styled(cmd.clone(), Style::default().fg(th.text))]));
-                    if *running { out.push(Line::from(Span::styled("  running…", dim))); }
-                    for line in output.lines().take(60) { out.push(Line::from(Span::styled(format!("  {}", truncate(line, w.saturating_sub(2))), dim))); }
-                    if output.lines().count() > 60 { out.push(Line::from(Span::styled(format!("  … {} more lines", output.lines().count() - 60), dim))); }
-                }
-                Item::Run(run) => self.run_lines(run, w, &mut out),
-            }
-            out.push(Line::default());
-        }
-        out
-    }
-
-    fn draw(&self, frame: &mut Frame) {
-        let th = &self.theme;
-        let area = frame.area();
-        if th.name != "mono" { frame.render_widget(Block::default().style(Style::default().bg(th.bg)), area); }
-        let dim = Style::default().fg(th.dim);
-        let (rows, cursor_row, cursor_col) = self.input.layout((area.width as usize).saturating_sub(6));
-        let shown = rows.len().clamp(1, 6);
-        let layout = Layout::default().direction(Direction::Vertical).constraints([Constraint::Min(3), Constraint::Length(shown as u16 + 2), Constraint::Length(1)]).split(area);
-        let wide = area.width >= 100;
-        let show_dash = wide && match self.dash { Dash::On => true, Dash::Auto => self.running, Dash::Off => false };
-        let (body, side) = if show_dash {
-            let parts = Layout::default().direction(Direction::Horizontal).constraints([Constraint::Min(50), Constraint::Length(46)]).split(layout[0]);
-            (parts[0], Some(parts[1]))
-        } else { (layout[0], None) };
-
-        // transcript
-        let lines = self.transcript(body.width as usize);
-        let height = body.height as usize;
-        let max_scroll = lines.len().saturating_sub(height);
-        let scroll = self.scroll.min(max_scroll);
-        let start = lines.len().saturating_sub(height + scroll);
-        let visible: Vec<Line> = lines.into_iter().skip(start).take(height).collect();
-        frame.render_widget(Paragraph::new(visible), body);
-        if scroll > 0 {
-            let tag = format!(" ↓ {scroll} lines below · PgDn ");
-            let rect = Rect { x: body.x + body.width.saturating_sub(tag.chars().count() as u16 + 1), y: body.y + body.height.saturating_sub(1), width: tag.chars().count() as u16, height: 1 };
-            frame.render_widget(Paragraph::new(Span::styled(tag, Style::default().fg(th.accent).bg(th.sel))), rect);
-        }
-        if let Some(side) = side {
-            let block = Block::default().borders(Borders::LEFT).border_style(dim);
-            let inner = block.inner(side);
-            frame.render_widget(block, side);
-            frame.render_widget(Paragraph::new(self.dashboard_lines(inner.width as usize)), inner);
-        }
-
-        // prompt
-        let t = self.seconds();
-        let border = if self.running && self.animated() { fx::lerp(th.dim, th.text, fx::breathe(t, 0.5)) } else if self.running { th.dim } else if !self.input.is_empty() { th.text } else { th.dim };
-        let took = self.run_started.map_or(String::new(), |at| format!(" {}", fx::elapsed(at.elapsed().as_secs())));
-        let title: Vec<Span> = if self.running { let mut v = vec![Span::raw(" ")]; v.extend(if self.animated() { fx::shimmer(&format!("working{took}"), t, th.dim, th.text) } else { vec![Span::styled(format!("working{took}"), dim)] }); v.push(Span::styled("  esc stops, type to queue ", dim)); v } else { vec![] };
-        let block = Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(Style::default().fg(border)).title(Line::from(title));
-        let top = cursor_row.saturating_sub(shown - 1);
-        let mut prompt_lines: Vec<Line> = Vec::new();
-        for (i, row) in rows.iter().enumerate().skip(top).take(shown) {
-            prompt_lines.push(Line::from(vec![Span::styled(if i == 0 { "› " } else { "  " }, Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(row.clone(), Style::default().fg(th.text))]));
-        }
-        if self.input.is_empty() {
-            prompt_lines = vec![Line::from(vec![Span::styled("› ", Style::default().fg(th.text).add_modifier(Modifier::BOLD)), Span::styled(if self.running { "queue another task…" } else { "ask anything · / commands · @file · !shell" }, dim)])];
-        }
-        frame.render_widget(Paragraph::new(prompt_lines).block(block), layout[1]);
-        // The cursor is drawn as a reversed cell. The terminal's own cursor stays hidden: moving it
-        // through every changed cell on each animated frame made it flash.
-        if self.agents_view.is_none()
-            && let Some(cell) = frame.buffer_mut().cell_mut((layout[1].x + 3 + cursor_col as u16, layout[1].y + 1 + (cursor_row - top) as u16))
-        {
-            cell.modifier.insert(Modifier::REVERSED);
-        }
-
-        // popup
-        if let Some(popup) = &self.popup {
-            let visible_count = popup.items.len().min(8);
-            let height = visible_count as u16 + 2;
-            let width = area.width.saturating_sub(2).min(78);
-            let y = layout[1].y.saturating_sub(height);
-            let rect = Rect { x: area.x + 1, y, width, height };
-            let first = self.popup_sel.saturating_sub(visible_count.saturating_sub(1)).min(popup.items.len().saturating_sub(visible_count));
-            let label_w = popup.items.iter().map(|e| uw(&e.label)).max().unwrap_or(8).min(24) + 2;
-            let rows: Vec<Line> = popup.items.iter().enumerate().skip(first).take(visible_count).map(|(i, e)| {
-                let selected = i == self.popup_sel;
-                let style = if selected { Style::default().bg(th.sel) } else { Style::default().bg(th.overlay) };
-                Line::from(vec![
-                    Span::styled(format!(" {:<w$}", truncate(&e.label, label_w - 1), w = label_w - 1), style.fg(if selected { th.accent } else { th.text }).add_modifier(if selected { Modifier::BOLD } else { Modifier::empty() })),
-                    Span::styled(truncate(&e.desc, (width as usize).saturating_sub(label_w + 4)), style.fg(th.dim)),
-                ])
-            }).collect();
-            frame.render_widget(Clear, rect);
-            frame.render_widget(Paragraph::new(rows).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(dim).style(Style::default().bg(th.overlay))), rect);
-        }
-
-        self.draw_agents(frame, layout[0]);
-
-        // status line: words, not widgets. Colour carries the state.
-        let mode_color = match self.cfg.mode.as_str() { "eco" => th.ok, "max" => th.warn, _ => th.text };
-        let runs: Vec<&Run> = self.items.iter().filter_map(|i| if let Item::Run(r) = i { Some(&**r) } else { None }).collect();
-        let live: u64 = runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| a.tin + a.tout).sum(), |t| t.2)).sum();
-        let saved: f64 = 0.0 + runs.iter().map(|r| r.totals.map_or_else(|| r.agents.iter().map(|a| (a.baseline - a.cost).max(0.0)).sum(), |t| (t.1 - t.0).max(0.0))).sum::<f64>();
-        let flash = |base: Color| match self.pulse { Some((at, c)) if at.elapsed() < Duration::from_millis(700) => fx::lerp(c, base, at.elapsed().as_secs_f32() / 0.7), _ => base };
-        let sep = || Span::styled("  ", dim);
-        let mut left = vec![Span::raw(" "), Span::styled(self.cfg.mode.clone(), Style::default().fg(flash(mode_color)).add_modifier(Modifier::BOLD))];
-        let approval_color = match self.cfg.approval.as_str() { "plan" => th.warn, "ask" => th.brand[2], "auto" => th.ok, _ => th.dim };
-        left.push(sep());
-        left.push(Span::styled(self.cfg.approval.clone(), Style::default().fg(approval_color)));
-        if self.cfg.power { left.push(sep()); left.push(Span::styled("power", Style::default().fg(th.warn))); }
-        if let Some(pinned) = &self.cfg.pinned { left.push(sep()); left.push(Span::styled(format!("pinned {pinned}"), Style::default().fg(th.warn))); }
-        if !self.held_files.is_empty() { left.push(sep()); left.push(Span::styled(format!("{} held", self.held_files.len()), Style::default().fg(th.warn))); }
-        left.push(sep());
-        left.push(Span::styled(self.cwd.file_name().map_or(String::new(), |n| n.to_string_lossy().into_owned()), dim));
-        if !self.branch.is_empty() { left.push(Span::styled(format!(" {}", self.branch), Style::default().fg(th.text))); }
-        left.push(sep());
-        left.push(Span::styled(format!("{} tok", compact(live)), Style::default().fg(th.text)));
-        left.push(sep());
-        left.push(Span::styled(format!("saved ${saved:.2}"), Style::default().fg(th.ok)));
-        if !self.queue.is_empty() { left.push(sep()); left.push(Span::styled(format!("{} queued", self.queue.len()), Style::default().fg(th.warn))); }
-        let right = if let Some((text, at)) = &self.notice.as_ref().filter(|(_, at)| at.elapsed() < Duration::from_secs(3)) { let _ = at; text.clone() } else if let Some(note) = &self.update_note { note.clone() } else if self.input.is_empty() && !self.running { "? help".to_owned() } else { String::new() };
-        let used: usize = left.iter().map(|s| uw(&s.content)).sum();
-        // The hint goes first when the line is full.
-        let right = if used + uw(&right) + 2 > area.width as usize { String::new() } else { right };
-        let pad = (area.width as usize).saturating_sub(used + uw(&right) + 1);
-        left.push(Span::raw(" ".repeat(pad)));
-        left.push(Span::styled(right, if self.notice.as_ref().is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(3)) { Style::default().fg(th.accent) } else { dim }));
-        frame.render_widget(Paragraph::new(Line::from(left)), layout[2]);
     }
 }
 
@@ -1366,19 +1160,33 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
     let record = Arc::new(crate::open_record()?);
     let history_path = Config::path().ok().and_then(|p| p.parent().map(|d| d.join("cortex-cli-history")));
     let history: Vec<String> = history_path.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| t.lines().filter_map(|l| serde_json::from_str::<String>(l).ok()).rev().take(500).collect::<Vec<_>>().into_iter().rev().collect()).unwrap_or_default();
-    let (bg_tx, bg_rx) = channel();
-    let mut app = App {
-        cfg: config, cwd: std::env::current_dir()?, record, theme: Theme::dark(), items: vec![Item::Welcome], input: Input::default(), popup: None, popup_sel: 0,
-        history, history_pos: None, history_draft: String::new(), history_path, scroll: 0, running: false, rx: None, bg_tx, bg_rx, queue: VecDeque::new(),
-        verbose: false, dash: Dash::Auto, session_context: true, last_exchange: None, attached: vec![], skills: vec![], runs: vec![], held_files: vec![], popup_token: String::new(), agents_view: None, feed: VecDeque::new(),
-        week: vec![], day_spent: 0.0, frame: 0, branch: String::new(), born: Instant::now(), anim_until: Instant::now() + Duration::from_millis(2600), pulse: None, run_started: None, dirty: true, quit: false, last_ctrl_c: None, last_esc: None, notice: None, update_note: None, setup: None,
-    };
-    app.branch = cortexos::cortex::gate::git(&app.cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
+    let mut app = App::new(config, Arc::clone(&record), std::env::current_dir()?, history, history_path);
     if !app.cfg.setup_done {
         app.start_setup();
     }
-    app.refresh_stats();
-    app.refresh_skills();
+    // Everything slow runs off the UI thread; the first frame does not wait for any of it.
+    app.startup_pending = 4;
+    {
+        let (tx, record, cwd) = (app.bg_tx.clone(), Arc::clone(&record), app.cwd.clone());
+        std::thread::spawn(move || {
+            let branch = cortexos::cortex::gate::git(&cwd, &["rev-parse", "--abbrev-ref", "HEAD"]).trim().to_owned();
+            let _ = tx.send(Bg::Branch(branch));
+            let _ = match Stats::load(&record) {
+                Some(stats) => tx.send(Bg::Stats(stats)),
+                None => tx.send(Bg::Stats(Stats { week: vec![], runs: vec![], day_spent: 0.0 })),
+            };
+            let skills = record.skills().map(|rows| rows.into_iter().map(|r| r.bundle.name).collect()).unwrap_or_default();
+            let _ = tx.send(Bg::Skills(skills));
+        });
+    }
+    {
+        // The Codex and agy model probes start other programs and take about 0.3 s.
+        let (tx, mut config) = (app.bg_tx.clone(), app.cfg.clone());
+        std::thread::spawn(move || {
+            let _ = config.refresh_slow();
+            let _ = tx.send(Bg::Models(Box::new(config)));
+        });
+    }
     // Check for a newer release in the background, at most once a day.
     if app.cfg.auto_update != "off" {
         let (tx, mode) = (app.bg_tx.clone(), app.cfg.auto_update.clone());
@@ -1394,6 +1202,10 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
     }
     let mut terminal = ratatui::init();
     let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
+    // Draw before asking the terminal about keyboard support: a terminal that never answers
+    // (some multiplexers) would otherwise hold the first frame back for two seconds.
+    terminal.draw(|frame| app.draw(frame))?;
+    app.dirty = false;
     let enhanced = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
     if enhanced {
         let _ = ratatui::crossterm::execute!(std::io::stdout(), PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES));
@@ -1407,20 +1219,68 @@ pub fn run(config: Config) -> Result<(), Box<dyn Error>> {
     outcome
 }
 
+impl App {
+    fn on_background(&mut self, message: Bg) {
+        self.dirty = true;
+        match message {
+            Bg::Shell(index, out) => if let Some(Item::Shell { out: slot, running, .. }) = self.items.get_mut(index) { *slot = out; *running = false; },
+            Bg::Update(Ok(text)) => { self.update_note = Some(text.clone()); self.notice(text); }
+            Bg::Update(Err(error)) => self.error(format!("update: {error}")),
+            Bg::Stats(stats) => { self.startup_pending = self.startup_pending.saturating_sub(1); self.apply_stats(stats); }
+            Bg::Skills(skills) => { self.startup_pending = self.startup_pending.saturating_sub(1); self.skills = skills; }
+            Bg::Held(files) => self.held_files = files,
+            Bg::Branch(branch) => { self.startup_pending = self.startup_pending.saturating_sub(1); self.branch = branch; }
+            Bg::Models(fresh) => {
+                self.startup_pending = self.startup_pending.saturating_sub(1);
+                for model in fresh.models {
+                    if self.cfg.get(&model.id).is_none() {
+                        self.cfg.models.push(model);
+                    }
+                }
+                self.cfg.codex_catalog = fresh.codex_catalog;
+                self.cfg.codex_discovery_error = fresh.codex_discovery_error;
+            }
+        }
+    }
+
+    /// Handles one terminal event.
+    fn on_terminal(&mut self, event: Key) {
+        match event {
+            Key::Key(key) if key.kind != KeyEventKind::Release => self.on_key(key),
+            Key::Paste(text) => { self.input.insert_str(&text); self.refresh_popup(); self.dirty = true; }
+            Key::Resize(..) => self.dirty = true,
+            _ => {}
+        }
+    }
+
+    /// How long the loop may sleep: a spinner tick while agents work, a short wait while startup
+    /// work is still arriving, otherwise until a key (or the next notice expiry) wakes it.
+    fn wait_time(&self) -> Duration {
+        if self.animating() {
+            return Duration::from_millis(80);
+        }
+        if self.startup_pending > 0 || !self.queue.is_empty() {
+            return Duration::from_millis(30);
+        }
+        match &self.notice {
+            Some((_, at)) => Duration::from_secs(3).saturating_sub(at.elapsed()).max(Duration::from_millis(20)),
+            None => Duration::from_millis(500),
+        }
+    }
+}
+
 fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<dyn Error>> {
     while !app.quit {
         if app.dirty {
             terminal.draw(|frame| app.draw(frame))?;
             app.dirty = false;
         }
-        // Wake for a spinner tick only while agents run; otherwise sleep until something arrives.
-        let wait = if app.animating() { Duration::from_millis(70) } else { Duration::from_millis(500) };
-        if event::poll(wait)? {
-            match event::read()? {
-                Key::Key(key) if key.kind != KeyEventKind::Release => app.on_key(key),
-                Key::Paste(text) => { app.input.insert_str(&text); app.refresh_popup(); app.dirty = true; }
-                Key::Resize(..) => app.dirty = true,
-                _ => {}
+        if event::poll(app.wait_time())? {
+            app.on_terminal(event::read()?);
+            // A held key or a fast paste arrives as a burst: handle it all before the next draw.
+            for _ in 0..256 {
+                if !event::poll(Duration::ZERO)? { break; }
+                app.on_terminal(event::read()?);
             }
         }
         if app.agents_view.as_mut().is_some_and(|v| v.refresh()) {
@@ -1433,12 +1293,7 @@ fn event_loop(terminal: &mut DefaultTerminal, app: &mut App) -> Result<(), Box<d
         let events: Vec<Event> = app.rx.as_ref().map(|rx| rx.try_iter().collect()).unwrap_or_default();
         for event in events { app.apply(event); }
         while let Ok(message) = app.bg_rx.try_recv() {
-            app.dirty = true;
-            match message {
-                Bg::Shell(index, out) => if let Some(Item::Shell { out: slot, running, .. }) = app.items.get_mut(index) { *slot = out; *running = false; },
-                Bg::Update(Ok(text)) => { app.update_note = Some(text.clone()); app.notice(text); }
-                Bg::Update(Err(error)) => app.error(format!("update: {error}")),
-            }
+            app.on_background(message);
         }
         if app.notice.as_ref().is_some_and(|(_, at)| at.elapsed() >= Duration::from_secs(3)) { app.notice = None; app.dirty = true; }
     }

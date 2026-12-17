@@ -4,7 +4,7 @@
 
 use super::render::uw;
 use super::{AgentState, App, Item};
-use ratatui::style::{Color, Modifier, Style};
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -26,12 +26,10 @@ pub fn spark(values: &[u64]) -> String {
 }
 
 impl App {
-    fn heading(&self, text: &str, width: usize) -> Line<'static> {
-        let dim = Style::default().fg(self.theme.dim);
-        Line::from(vec![
-            Span::styled(format!(" {} ", text.to_uppercase()), Style::default().fg(self.theme.accent).add_modifier(Modifier::BOLD)),
-            Span::styled("─".repeat(width.saturating_sub(uw(text) + 3)), dim),
-        ])
+    /// A quiet label: small, dim, bold. Sections are separated by space, not rules.
+    fn heading(&self, text: &str, _width: usize) -> Line<'static> {
+        let (label, rest) = text.split_once(" · ").map_or((text, String::new()), |(a, b)| (a, format!(" · {b}")));
+        Line::from(Span::styled(format!(" {}{rest}", label.to_uppercase()), Style::default().fg(self.theme.dim).add_modifier(Modifier::BOLD)))
     }
 
     /// Lines for the dashboard column, `width` columns wide.
@@ -69,7 +67,7 @@ impl App {
         let saved = (base - cost).max(0.0);
         let pct = if base > 0.0 { saved / base } else { 0.0 };
         let (spent_bar, saved_bar) = bar(if base > 0.0 { cost / base } else { 0.0 }, inner.saturating_sub(2).min(40));
-        out.push(Line::from(vec![Span::styled(" ", dim), Span::styled(spent_bar, Style::default().fg(th.warn)), Span::styled(saved_bar, Style::default().fg(th.ok))]));
+        out.push(Line::from(vec![Span::styled(" ", dim), Span::styled(spent_bar, Style::default().fg(th.accent)), Span::styled(saved_bar, Style::default().fg(th.ok))]));
         out.push(Line::from(vec![
             Span::styled(" spent ", dim), Span::styled(format!("${cost:.3}"), Style::default().fg(th.warn)),
             Span::styled("  saved ", dim), Span::styled(format!("${saved:.3} ({:.0}%)", pct * 100.0), Style::default().fg(th.ok)),
@@ -163,7 +161,6 @@ impl App {
                 Span::styled(super::truncate(&f.detail, room), if matches!(f.kind.as_str(), "think" | "tool") { dim } else { text }),
             ]));
         }
-        let _ = Color::Reset;
         out
     }
 }

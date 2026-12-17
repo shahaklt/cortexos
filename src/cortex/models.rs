@@ -419,6 +419,17 @@ impl Config {
 
     /// Loads the saved registry, or detects one and saves it.
     pub fn load() -> Result<Config, String> {
+        let fresh = !Config::path().is_ok_and(|p| p.exists());
+        let mut config = Config::load_fast()?;
+        if !fresh {
+            config.refresh_slow()?;
+        }
+        Ok(config)
+    }
+
+    /// Like `load`, but without the probes that start other programs (the Codex model list and
+    /// `agy models`, about 0.3 s together). The TUI draws with this and runs `refresh_slow` on a thread.
+    pub fn load_fast() -> Result<Config, String> {
         let path = Config::path().map_err(|err| err.to_string())?;
         match std::fs::read_to_string(&path) {
             Ok(text) => {
@@ -426,16 +437,6 @@ impl Config {
                 // Older files only know `permission`.
                 if config.permission == "plan" && config.approval != "plan" {
                     config.set_approval("plan");
-                }
-                config.refresh_codex();
-                let mut added = false;
-                if !config.models.iter().any(|m| m.id.starts_with("agy-")) {
-                    let found = agy_models();
-                    added |= !found.is_empty();
-                    config.models.extend(found);
-                }
-                if added {
-                    config.save()?;
                 }
                 Ok(config)
             }
@@ -445,6 +446,19 @@ impl Config {
                 Ok(config)
             }
         }
+    }
+
+    /// The probes `load_fast` skips: the Codex model list and `agy` models. Saves when it added any.
+    pub fn refresh_slow(&mut self) -> Result<(), String> {
+        self.refresh_codex();
+        if !self.models.iter().any(|m| m.id.starts_with("agy-")) {
+            let found = agy_models();
+            if !found.is_empty() {
+                self.models.extend(found);
+                self.save()?;
+            }
+        }
+        Ok(())
     }
 
     pub fn save(&self) -> Result<(), String> {

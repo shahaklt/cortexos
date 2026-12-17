@@ -98,7 +98,8 @@ fn real_main() -> Result<(), Box<dyn Error>> {
         out
     };
     let json = arguments.iter().any(|a| a == "--json");
-    let mut config = Config::load()?;
+    let tui = matches!(arguments.first().map(String::as_str), None | Some("tui"));
+    let mut config = if tui { Config::load_fast()? } else { Config::load()? };
     match arguments.first().map(String::as_str) {
         None | Some("tui") => return tui::run(config),
         Some("help" | "--help" | "-h") => println!("{USAGE}"),

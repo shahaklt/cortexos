@@ -6,7 +6,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Clear, Paragraph};
 use std::time::Instant;
 
 pub(super) struct AgentsView {
@@ -65,15 +65,16 @@ impl App {
         let th = &self.theme;
         let dim = Style::default().fg(th.dim);
         let text = Style::default().fg(th.text);
+        // A title row and a hairline on top; no frame around the rest.
         let width = area.width.saturating_sub(2) as usize;
         let height = area.height.saturating_sub(2) as usize;
         let opened = view.open.as_ref().and_then(|(run, id, up)| view.board.iter().find(|a| a.run == *run && &a.id == id).map(|a| (a, *up)));
-        let (title, lines): (&str, Vec<Line>) = match opened {
+        let (title, hint, lines): (&str, &str, Vec<Line>) = match opened {
             Some((agent, up)) => {
                 let all: Vec<String> = agents::story(agent).iter().flat_map(|l| super::wrap_hard(l, width.max(10))).collect();
                 let up = up.min(all.len().saturating_sub(height));
                 let end = all.len() - up;
-                (" agent · ↑↓ scroll · o new window · esc back ", all[end.saturating_sub(height)..end].iter().map(|l| Line::from(Span::styled(l.clone(), text))).collect())
+                ("agent", "↑↓ scroll · o new window · esc back", all[end.saturating_sub(height)..end].iter().map(|l| Line::from(Span::styled(l.clone(), text))).collect())
             }
             None => {
                 let rows = agents::rows(&view.board, width);
@@ -93,10 +94,16 @@ impl App {
                 if lines.is_empty() {
                     lines.push(Line::from(Span::styled("no agent has run yet", dim)));
                 }
-                (" agents · ↑↓ pick · enter open · o new window · esc close ", lines)
+                ("agents", "↑↓ pick · enter open · o new window · esc close", lines)
             }
         };
         frame.render_widget(Clear, area);
-        frame.render_widget(Paragraph::new(lines).block(Block::default().borders(Borders::ALL).border_type(BorderType::Rounded).border_style(dim).title(title)), area);
+        if th.paints() {
+            frame.render_widget(Paragraph::new("").style(Style::default().bg(th.bg)), area);
+        }
+        let head = Line::from(vec![Span::styled(format!(" {title}"), text.add_modifier(Modifier::BOLD)), Span::styled(format!("  {hint}"), dim)]);
+        frame.render_widget(Paragraph::new(vec![head, Line::from(Span::styled("─".repeat(area.width as usize), Style::default().fg(th.faint)))]), area);
+        let body = Rect { x: area.x + 1, y: area.y + 2, width: area.width.saturating_sub(2), height: area.height.saturating_sub(2) };
+        frame.render_widget(Paragraph::new(lines), body);
     }
 }
