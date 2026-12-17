@@ -284,7 +284,8 @@ fn codex_sandbox(config: &Config, native: &Value, requirements: &Value) -> Resul
 fn codex_result(output: &str) -> Result<(String, (u64, u64)), String> {
     let mut answer = None;
     let mut usage = None;
-    for line in output.lines() {
+    // Newer Codex builds can print plain warnings among the JSON events; only `{` lines are events.
+    for line in output.lines().map(str::trim).filter(|line| line.starts_with('{')) {
         let event: Value = serde_json::from_str(line).map_err(|err| format!("invalid Codex event: {err}"))?;
         match event["type"].as_str() {
             Some("item.completed") if event["item"]["type"] == "agent_message" => {
@@ -401,7 +402,7 @@ pub fn complete_with(spec: &ModelSpec, config: &Config, system: &str, prompt: &s
                 codex_sandbox(config, &response["config"], &requirements["requirements"])
             })?;
             let mut command = agent_cli("codex", config, cwd);
-            command.args(["exec", "--skip-git-repo-check"]);
+            command.args(["exec", "--skip-git-repo-check", "--json"]);
             if config.power && config.permission != "plan" {
                 command.arg("--dangerously-bypass-approvals-and-sandbox");
             }
@@ -516,6 +517,8 @@ mod tests {
             "{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":100,\"cached_input_tokens\":80,\"output_tokens\":12,\"reasoning_output_tokens\":8}}",
         );
         assert_eq!(codex_result(output).unwrap(), ("OK".into(), (100, 12)));
+        let noisy = format!("warning: Skill descriptions were shortened\n{output}");
+        assert_eq!(codex_result(&noisy).unwrap(), ("OK".into(), (100, 12)), "plain warning lines are skipped");
     }
 
     #[test]
