@@ -111,6 +111,10 @@ In cortex-cli, `/todo`, `/connect`, `/today`, `/setup` and `/doctor` do the same
 [DECISIONS.md](DECISIONS.md) records how and why things work as they do: privacy rules, tiers,
 retention, the linking protocol and the low-load measures.
 
+## Talk to your desktop (OpenSky)
+
+`cortex-cli sky say open downloads` or `cortex-cli sky listen` runs a command on your desktop through [OpenSky](https://github.com/saadkamal/opensky), answers a question from your record, or starts a cortex task, and writes each one to the record. A warm session and local speech recognition keep a spoken `scroll down` near 165 ms. Nothing leaves the computer unless you give OpenSky a model. See [docs/sky.md](docs/sky.md).
+
 ## Personal settings and token savings (cortex-cli)
 
 - **Profile** (`cortex-cli me`, `/me`): what cortexOS knows about you (for example `stack`, `editor`) goes into the shared brief once, so every agent gets it in the same stable prefix. `me set <key> <value>`, `me forget <key>` (it is not learned again), `me on|off`. Secret-looking values are refused. Stored in `profile.json` beside the record.

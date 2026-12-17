@@ -4,6 +4,8 @@
 
 mod agents_cmd;
 mod backup_cmd;
+#[cfg(unix)]
+mod sky_cmd;
 mod tui;
 
 use cortexos::Record;
@@ -64,6 +66,8 @@ const USAGE: &str = "cortex-cli: combine your models, one shared memory, spend a
   cortex-cli connect mcp add|list|remove ...   register MCP servers with your agents
   cortex-cli devtools <repo-map|symbol-search|run-checks|git-overview|related-history> <root> [symbol]
                                   look at a project without a full read (run-checks runs its tests)
+  cortex-cli sky [start|stop|status|say <text>|listen|log|bench|set]
+                                  talk to your desktop (OpenSky) and to cortex: `sky say open downloads`, `sky listen`
   cortex-cli config               where the config lives
 
 Models run through your own logins (claude, codex, gemini) or a local Ollama. API keys in your
@@ -99,6 +103,10 @@ fn real_main() -> Result<(), Box<dyn Error>> {
     };
     let json = arguments.iter().any(|a| a == "--json");
     let mut config = Config::load()?;
+    #[cfg(unix)]
+    if arguments.first().map(String::as_str) == Some("sky") {
+        return sky_cmd::run(&arguments[1..], &mut config);
+    }
     match arguments.first().map(String::as_str) {
         None | Some("tui") => return tui::run(config),
         Some("help" | "--help" | "-h") => println!("{USAGE}"),
@@ -247,6 +255,8 @@ fn real_main() -> Result<(), Box<dyn Error>> {
             }
         }
         Some("backup") => backup_cmd::run(&plain)?,
+        #[cfg(not(unix))]
+        Some("sky") => return Err("sky needs macOS or Linux".into()),
         Some("mcp") => {
             let stdin = std::io::stdin();
             cortexos::cortex::remote::serve(&cortexos::cortex::remote::exec_self, stdin.lock(), std::io::stdout())?;

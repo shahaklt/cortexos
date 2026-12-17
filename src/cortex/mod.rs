@@ -27,6 +27,7 @@ pub mod persist;
 pub mod pilot;
 pub mod playbook;
 pub mod remote;
+pub mod sky;
 pub mod studio;
 pub mod difficulty;
 pub mod memory;

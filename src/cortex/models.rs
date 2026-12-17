@@ -129,6 +129,9 @@ pub struct Config {
     pub pilot: super::pilot::PilotConfig,
     #[serde(default)]
     pub persist: super::persist::PersistConfig,
+    /// OpenSky desktop control and voice (`cortex-cli sky`).
+    #[serde(default)]
+    pub sky: super::sky::SkyConfig,
     /// Lets agents run any command and use the web without asking (opt-in: `cortex power on`).
     #[serde(default = "yes")]
     pub power: bool,
@@ -202,6 +205,7 @@ impl Default for Config {
             night: Default::default(),
             pilot: Default::default(),
             persist: Default::default(),
+            sky: Default::default(),
             power: true,
             guard: false,
             test_gate: true,
